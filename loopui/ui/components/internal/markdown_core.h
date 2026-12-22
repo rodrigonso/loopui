@@ -6,6 +6,7 @@ namespace UI::MarkdownCore
 {
     inline constexpr u32 MaxDepth = 8;
     inline constexpr u32 MaxInlineLines = 64;
+    inline constexpr u32 MaxColumns = 32;
 
     enum class ContainerKind : u32 { Quote, Bullet, Ordered };
 
@@ -129,5 +130,5 @@ namespace UI::MarkdownCore
         u32 Start = 0;
         u32 End = 0;
     };
-    u32 SplitCells(const SChar* text, const Line& line, Cell* cells, u32 capacity);
+    u32 SplitCells(const SChar* text, const Line& line, Cell (&cells)[MaxColumns]);
 }

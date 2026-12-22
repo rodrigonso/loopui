@@ -105,6 +105,7 @@ namespace UI::TextCore
         u16 SpaceAfter = 0;
         u16 LineHeight = 0;
         Opt<u16> FixedHeight = {};
+        u16 FixedWidth = 0;
     };
 
     struct Layout
@@ -165,6 +166,7 @@ namespace UI::TextCore
         u32 Start = 0;
         u32 Length = 0;
         const SChar* Text = nullptr;
+        f32 LineHeight = 0.0f;
     };
 
     inline constexpr SChar HiddenChar = 0x200B;
@@ -175,6 +177,7 @@ namespace UI::TextCore
         u32 Length = 0;
         SChar Char = HiddenChar;
     };
+    void ApplyReplacements(SChar* text, u32 length, const TextReplacement* replacements, u32 count);
 
     struct ParagraphStyle
     {
@@ -185,11 +188,14 @@ namespace UI::TextCore
         ParagraphBox Box = {};
     };
 
+    struct Block;
+
     struct StyleProvider
     {
         void* Context = nullptr;
-        void (*Update)(void* context, State* state) = nullptr;
+        void (*Update)(void* context, f32 wrapWidth) = nullptr;
         void (*Resolve)(void* context, const ParagraphText& paragraph, SArena* arena, ParagraphStyle* style) = nullptr;
+        u32 (*OffsetInRow)(void* context, const Block& block, u32 row, Point32 point) = nullptr;
     };
     void SetStyleProvider(State* state, const StyleProvider& provider);
     u32 ParagraphAt(State* state, u32 offset);

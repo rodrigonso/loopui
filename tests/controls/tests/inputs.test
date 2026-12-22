@@ -160,3 +160,11 @@ key --action edit.undo
 click notes_read --wait
 assert notes text == "# Plan\n- [ ] first\n  - [ ] seconds"
 assert notes lineCount == 3
+
+test "a Markdown table is laid out in columns whose text can be selected" --reduced-motion --size 1280x1400
+scroll page down 4000 --wait
+type notes "| Item | Count |\n|---|--:|\n| *Pens* | 12 |"
+click notes_read --wait
+click notes --count 2 --offset 20,50
+assert notes selectionStart == 30
+assert notes selectionEnd == 34

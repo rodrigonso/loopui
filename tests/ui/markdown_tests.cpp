@@ -56,6 +56,10 @@ namespace UiTests
         static inline SChar Clicked[128] = {};
         static inline bool Editing = false;
         static inline u32 Changes = 0;
+        static inline UI::Markdown::ImageLoader Loader = nullptr;
+        static inline UI::Markdown::ImageSource Picture = {};
+        static inline SChar Requested[128] = {};
+        static inline u32 Requests = 0;
 
         static void Initialize(SArena*, SArena*, const SChar*)
         {
@@ -65,16 +69,37 @@ namespace UiTests
             Clicked[0] = 0;
             Editing = false;
             Changes = 0;
+            Loader = nullptr;
+            Picture = {};
+            Requests = 0;
         }
 
-        static void Shutdown() { UI::Markdown::ReleaseState(View); }
+        static void Shutdown()
+        {
+            UI::Markdown::ReleaseState(View);
+            Image::Release(&Picture.Handle);
+        }
+
+        static UI::Markdown::ImageSource FindPicture(void*, const SChar* url)
+        {
+            SStr_Format(Requested, S("%ls"), url);
+            ++Requests;
+            return Picture;
+        }
+
+        static Image::Handle MakePicture()
+        {
+            static u32 s_pixels[40 * 20];
+            for (u32& pixel : s_pixels) pixel = 0xFF0000FF;
+            return Image::LoadFromPixels({ 40, 20, 160, (const u8*)s_pixels, Image::PixelFormat::RGBA8Premultiplied }).Image;
+        }
 
         static void Build()
         {
             UI::BeginContainer(S("scroll"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(8)
                 .Overflow(Editing ? UI::Overflow::Visible : UI::Overflow::Scroll));
             const UI::Markdown::Result result = UI::Markdown::Build(S("doc"), View,
-                UI::Markdown::Options{}.ReadOnly(!Editing).CodeHighlights(Highlighter).Shortcuts(Actions).Bare());
+                UI::Markdown::Options{}.ReadOnly(!Editing).CodeHighlights(Highlighter).Images(Loader).Shortcuts(Actions).Bare());
             Changes += result.Changed;
             if (result.ClickedUrl) SStr_Format(Clicked, S("%ls"), result.ClickedUrl);
             UI::EndContainer();
@@ -84,6 +109,25 @@ namespace UiTests
         {
             UI::Markdown::SetText(View, text, SStr_Length(text));
             DO(app->Engine, "step 2");
+        }
+
+        static void EditAt(Session* app, const SChar* text, u32 caret)
+        {
+            Editing = true;
+            UI::Markdown::SetText(View, text, SStr_Length(text));
+            DO(app->Engine, "step 1");
+            UI::TextEditor::SelectRange(UI::Markdown::Editor(View), caret, caret);
+            DO(app->Engine, "step 2");
+        }
+
+        static bool Copies(Session* app, const SChar* expected)
+        {
+            DO(app->Engine, "key --action edit.copy");
+            const SArenaTemp scratch = SArena_BeginScratch();
+            const SChar* text = Clipboard::GetText(scratch.Arena);
+            const bool same = text && SStr_Compare(text, expected) == 0;
+            SArena_EndScratch(scratch);
+            return same;
         }
 
         static void Edit(Session* app, const SChar* marked)
@@ -167,6 +211,12 @@ namespace UiTests
             S(""),
             S("***\n\n    a\n\n    b\n1. c"),
             S("***\n    a\n\n    b\n10000. c"),
+            S("a | b\n-|-\n1 | 2\n3 | 4\n\nend"),
+            S("a | b\n-|-\n1 | 2\n3 | wider than before\n5 | 6\n\nend"),
+            S("top\n\na | b\n-|-:\n1 | 2\n3 | wider than before\n5 | 6\n\nend"),
+            S("top\n\na | b\n-|-:\n1 | 2\n\nx | y | z\n-|-|-\n5 | 6\n\nend"),
+            S("top\na | b\n---\n1 | 2\n\nx | y | z\n-|-|-\n5 | 6\n\nend"),
+            S("top\n\nx | y | z\n-|-|-\n5 | 6\n\nend"),
         };
         for (const SChar* text : texts)
         {
@@ -240,11 +290,7 @@ namespace UiTests
         MarkdownApp::Load(app, S("# A *title*\nsoft\nbreak &lt; [link](url)\n\n> quoted\n\n- [x] done\n1. `one`\n\n```c\nint x;\n```\n[a]: b"));
         DO(app->Engine, "click doc");
         DO(app->Engine, "key --action edit.selectAll");
-        DO(app->Engine, "key --action edit.copy");
-        const SArenaTemp scratch = SArena_BeginScratch();
-        const SChar* text = Clipboard::GetText(scratch.Arena);
-        CHECK(text && SStr_Compare(text, S("A title\nsoft break < link\n\nquoted\n\n- [x] done\n1. one\n\nint x;")) == 0);
-        SArena_EndScratch(scratch);
+        CHECK(MarkdownApp::Copies(app, S("A title\nsoft break < link\n\nquoted\n\n- [x] done\n1. one\n\nint x;")));
         Close(app);
     }
 
@@ -440,6 +486,158 @@ namespace UiTests
         DO(app->Engine, "perf text.paragraphs <= 200");
         DO(app->Engine, "perf text.shaped <= 200");
         SArena_EndScratch(scratch);
+        Close(app);
+    }
+
+    void Markdown_TableCells_SelectCopyAndLink()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
+        Automation::Engine* engine = app->Engine;
+        MarkdownApp::Load(app, S("| Name | Link |\n|---|:-:|\n| one \\| two | [there](https://t.example) |\n| `a\\|b` | c |"));
+        DO(engine, "click doc");
+        DO(engine, "key --action edit.selectAll");
+        CHECK(MarkdownApp::Copies(app, S("Name\tLink\none | two\tthere\na|b\tc")));
+
+        const Rect32 doc = QueryBorderBox(engine, S("doc"));
+        const i32 row = (doc.Bottom - doc.Top) / 3;
+        const auto at = [&](const SChar* command, i32 x, i32 line)
+        {
+            SChar text[96];
+            SStr_Format(text, command, x, row * line + row / 2);
+            Do(engine, text, __LINE__);
+        };
+        at(S("click doc --count 2 --offset %d,%d"), 8, 1);
+        CHECK(MarkdownApp::Copies(app, S("one")));
+        at(S("click doc --offset %d,%d"), 100, 1);
+        CHECK(MarkdownApp::WasClicked(S("https://t.example")));
+        at(S("hover doc --offset %d,%d"), 8, 1);
+        DO(engine, "assert doc hoveredLink == null");
+        DO(engine, "step 60");
+        at(S("drag doc --offset %d,%d --by 0,40"), 1, 1);
+        CHECK(MarkdownApp::Copies(app, S("one | two\tthere\n")));
+        Close(app);
+    }
+
+    void Markdown_WideTable_WrapsCellsToFit()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 600, 400 });
+        MarkdownApp::Load(app, S("a | b\n-|-\n1 | a cell with enough words to need several rows once the window is narrow"));
+        const auto height = [&] { const Rect32 doc = QueryBorderBox(app->Engine, S("doc")); return doc.Bottom - doc.Top; };
+        const i32 wide = height();
+        DO(app->Engine, "resize 200x400");
+        DO(app->Engine, "step 2");
+        const i32 narrow = height();
+        CHECK(narrow > wide + 30);
+        DO(app->Engine, "resize 600x400");
+        DO(app->Engine, "step 2");
+        CHECK(height() == wide);
+        Close(app);
+    }
+
+    void Markdown_CaretInTable_ShowsItsSource()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
+        const SChar* text = S("top\n\na | b\n-|-\n1 | 2\n3 | 4\n\nend");
+        MarkdownApp::EditAt(app, text, 0);
+        UI::TextEditor::State* editor = UI::Markdown::Editor(MarkdownApp::View);
+        const auto end = [&] { return UI::TextEditor::CaretRect(editor, 30).Or(Rect32{}).Top; };
+        const i32 drawn = end();
+        DO(app->Engine, "key arrow-down");
+        DO(app->Engine, "key arrow-down");
+        CHECK(UI::TextEditor::Selection(editor).End == 5);
+        const i32 source = end();
+        CHECK(source < drawn);
+        DO(app->Engine, "key arrow-down");
+        DO(app->Engine, "type \"-\"");
+        CHECK(end() == source);
+        DO(app->Engine, "key --action edit.moveDocumentStart");
+        CHECK(end() == drawn);
+        CHECK(MarkdownApp::LooksFresh(app));
+        Close(app);
+    }
+
+    void Markdown_StreamIntoLongTable_LaysOutOnlyTheLastRow()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
+        UI::Markdown::Append(MarkdownApp::View, S("a | b\n-|-\n"), 10);
+        for (u32 i = 0; i < 300; ++i) UI::Markdown::Append(MarkdownApp::View, S("one | *two*\n"), 12);
+        DO(app->Engine, "step 2");
+        DO(app->Engine, "perf --reset");
+        for (u32 i = 0; i < 20; ++i)
+        {
+            UI::Markdown::Append(MarkdownApp::View, S("x | word\n"), 9);
+            DO(app->Engine, "step 1");
+        }
+        DO(app->Engine, "perf text.markdownLines <= 60");
+        DO(app->Engine, "perf text.paragraphs <= 80");
+        DO(app->Engine, "perf text.shaped <= 80");
+        UI::Markdown::Finish(MarkdownApp::View);
+        DO(app->Engine, "step 1");
+        CHECK(MarkdownApp::LooksFresh(app));
+        Close(app);
+    }
+
+    void Markdown_LateImage_KeepsReservedSpace()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
+        MarkdownApp::Loader = MarkdownApp::FindPicture;
+        const auto height = [&] { const Rect32 doc = QueryBorderBox(app->Engine, S("doc")); return doc.Bottom - doc.Top; };
+        MarkdownApp::Load(app, S("![a cat](cat.png)\n\nend"));
+        const i32 unknown = height();
+
+        MarkdownApp::Picture = { .Width = 100, .Height = 80 };
+        DO(app->Engine, "step 2");
+        const i32 reserved = height();
+        CHECK(reserved > unknown + 50);
+
+        MarkdownApp::Picture.Handle = MarkdownApp::MakePicture();
+        DO(app->Engine, "step 2");
+        CHECK(height() == reserved);
+        const Rect32 doc = QueryBorderBox(app->Engine, S("doc"));
+        const Color ink = InkAt(app->Engine, doc.Left + 90, doc.Top + 70);
+        CHECK(ink.R > 200 && ink.B < 60);
+        const u32 requests = MarkdownApp::Requests;
+        DO(app->Engine, "step 3");
+        CHECK(MarkdownApp::Requests == requests);
+        CHECK(MarkdownApp::LooksFresh(app));
+
+        MarkdownApp::Picture.Width = MarkdownApp::Picture.Height = 0;
+        MarkdownApp::Load(app, S("[![a cat](small.png)](https://cat.example)\n\nend"));
+        CHECK(height() < reserved - 50);
+        DO(app->Engine, "click doc --offset 20,10");
+        CHECK(MarkdownApp::WasClicked(S("https://cat.example")));
+        Close(app);
+    }
+
+    void Markdown_StreamedImage_IsRequestedOnceComplete()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
+        MarkdownApp::Loader = MarkdownApp::FindPicture;
+        MarkdownApp::Picture.Handle = MarkdownApp::MakePicture();
+        const SChar* text = S("![a](https://a.example/cat.png)\n\nend");
+        for (const SChar* at = text; *at; ++at)
+        {
+            UI::Markdown::Append(MarkdownApp::View, at, 1);
+            DO(app->Engine, "step 1");
+        }
+        CHECK(MarkdownApp::Requests == 1);
+        CHECK(SStr_Compare(MarkdownApp::Requested, S("https://a.example/cat.png")) == 0);
+        Close(app);
+    }
+
+    void Markdown_CaretInImage_ShowsSourceAboveIt()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
+        MarkdownApp::Loader = MarkdownApp::FindPicture;
+        MarkdownApp::Picture = { .Width = 100, .Height = 80 };
+        MarkdownApp::EditAt(app, S("top\n\n![a](b)\n\nend"), 0);
+        UI::TextEditor::State* editor = UI::Markdown::Editor(MarkdownApp::View);
+        const auto end = [&] { return UI::TextEditor::CaretRect(editor, 16).Or(Rect32{}).Top; };
+        const i32 drawn = end();
+        UI::TextEditor::SelectRange(editor, 8, 8);
+        DO(app->Engine, "step 2");
+        CHECK(end() > drawn + 15 && end() < drawn + 40);
+        CHECK(UI::TextEditor::CaretRect(editor, 8).Or(Rect32{}).Bottom < end() - 80);
         Close(app);
     }
 }

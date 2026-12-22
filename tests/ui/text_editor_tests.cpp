@@ -141,8 +141,9 @@ namespace UiTests
             return paragraph;
         }
 
-        static void Update(void*, UI::TextCore::State* state)
+        static void Update(void*, f32)
         {
+            UI::TextCore::State* state = UI::TextEditor::EditState(Editor);
             const u32 paragraph = CaretParagraph(state);
             if (paragraph == Active) return;
             UI::TextCore::MarkStylesDirty(state, Active, Active + 1);

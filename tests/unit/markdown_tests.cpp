@@ -161,9 +161,22 @@ namespace UnitTests
         const SChar* source = S("| a \\| b | | c");
         Document document = {};
         Parse(&document, source, SStr_Length(source));
-        Cell cells[4] = {};
-        Expect(SplitCells(source, document.Lines.Data[0], cells, 4) == 3, "an escaped bar stays in its cell");
+        Cell cells[MaxColumns] = {};
+        Expect(SplitCells(source, document.Lines.Data[0], cells) == 3, "an escaped bar stays in its cell");
         Expect(cells[0].Start == 2 && cells[0].End == 8 && cells[1].Start == cells[1].End && cells[2].Start == 13, "cells are trimmed");
+        const auto columns = [&](u32 count)
+        {
+            SChar table[MaxColumns * 4 + 8];
+            u32 length = 0;
+            for (const SChar* part : { S("a|"), S("-|") })
+            {
+                for (u32 i = 0; i < count; ++i, length += 2) memcpy(table + length, part, 2 * sizeof(SChar));
+                table[length++] = u'\n';
+            }
+            Parse(&document, table, length);
+            return document.Lines.Data[0].Kind == BlockKind::TableHeader ? document.Lines.Data[0].Level : 0;
+        };
+        Expect(columns(MaxColumns) == MaxColumns && columns(MaxColumns + 1) == 0, "a table with too many columns is text");
         Release(&document);
     }
 

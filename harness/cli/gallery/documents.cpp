@@ -26,14 +26,25 @@ namespace Harness::Cli::GalleryApp
             "UI::Markdown::Build(S(\"notes\"), view, UI::Markdown::Options{}.ReadOnly());\n"
             "```\n"
             "\n"
+            "| Block | While it streams | Rows |\n"
+            "|:---|:---|---:|\n"
+            "| Table | Shown once its second line has arrived, and *formatted* from then on | 1,024 |\n"
+            "| Image | Shown once its address is complete | [1](https://github.com/rodrigonso/loopui) |\n"
+            "\n"
+            "![A colour gradient](gradient)\n"
+            "\n"
             "***\n"
             "Links are reported to the app, which decides what to open.\n");
 
         constexpr u64 c_charactersPerSecond = 220;
 
+        constexpr u32 c_gradientWidth = 480;
+        constexpr u32 c_gradientHeight = 96;
+
         struct State
         {
             GalleryHost* Host = nullptr;
+            ::Image::Handle Gradient = {};
             UI::Markdown::State* Document = nullptr;
             UI::Markdown::Actions Actions = {};
             bool Editing = false;
@@ -52,7 +63,28 @@ namespace Harness::Cli::GalleryApp
             UI::Markdown::SetText(g->Document, c_document, SStr_Length(c_document));
         }
 
-        void Shutdown() { UI::Markdown::ReleaseState(g->Document); }
+        void Shutdown()
+        {
+            UI::Markdown::ReleaseState(g->Document);
+            ::Image::Release(&g->Gradient);
+        }
+
+        UI::Markdown::ImageSource FindImage(void*, const SChar* url)
+        {
+            if (SStr_Compare(url, S("gradient")) != 0) return {};
+            if (!::Image::IsValid(g->Gradient))
+            {
+                const SArenaTemp scratch = SArena_BeginScratch();
+                u32* pixels = SArena_PushArray<u32>(scratch.Arena, c_gradientWidth * c_gradientHeight);
+                for (u32 y = 0; y < c_gradientHeight; ++y)
+                    for (u32 x = 0; x < c_gradientWidth; ++x)
+                        pixels[y * c_gradientWidth + x] = 0xFF000000u | (230 - y) << 16 | (90 + x / 6) << 8 | (60 + x / 3);
+                g->Gradient = ::Image::LoadFromPixels({ c_gradientWidth, c_gradientHeight, c_gradientWidth * 4, (const u8*)pixels,
+                    ::Image::PixelFormat::RGBA8Premultiplied }).Image;
+                SArena_EndScratch(scratch);
+            }
+            return { .Handle = g->Gradient };
+        }
 
         void Stream()
         {
@@ -95,14 +127,6 @@ namespace Harness::Cli::GalleryApp
             StoryHeader(S("Formatted documents from Markdown source, to read, stream or edit in place."));
             Stream();
 
-            BeginStage(S("md_stage"), 260, false);
-            auto options = UI::Markdown::Options{}.ReadOnly(!g->Editing).Shortcuts(g->Actions).CodeHighlights(HighlightComments);
-            if (g->Editing) options.Height(UI::SizePixels(UI::Sp(440))).AutoFocus();
-            const auto document = UI::Markdown::Build(S("stage_markdown"), g->Document, options);
-            if (document.ClickedUrl)
-                UI::Toast::Show(g->Host->Toasts, { .Title = Label(S("Link clicked")), .Message = Label(document.ClickedUrl), .Kind = UI::Toast::Kind::Info });
-            EndStage();
-
             BeginControls();
             if (UI::Toggle::Build(S("ctrl_md_edit"), g->Editing, Label(S("Edit"))).Toggled) g->Editing = !g->Editing;
             if (g->Editing) FormatButtons();
@@ -115,6 +139,14 @@ namespace Harness::Cli::GalleryApp
                 g->Editing = false;
             }
             EndControls();
+
+            BeginStage(S("md_stage"), 260, false);
+            auto options = UI::Markdown::Options{}.ReadOnly(!g->Editing).Shortcuts(g->Actions).CodeHighlights(HighlightComments).Images(FindImage);
+            if (g->Editing) options.Height(UI::SizePixels(UI::Sp(440))).AutoFocus();
+            const auto document = UI::Markdown::Build(S("stage_markdown"), g->Document, options);
+            if (document.ClickedUrl)
+                UI::Toast::Show(g->Host->Toasts, { .Title = Label(S("Link clicked")), .Message = Label(document.ClickedUrl), .Kind = UI::Toast::Kind::Info });
+            EndStage();
         }
 
         void BuildPage(PageId page)

@@ -749,6 +749,8 @@ namespace
             MaybeCapture(engine, S("04_markdown_stream.png"));
             DO(engine, "wait");
             CHECK(QueryBorderBox(engine, S("stage_markdown")).Bottom == height);
+            DO(engine, "scroll content_scroll --by 0,5000 --wait");
+            MaybeCapture(engine, S("04_markdown_end.png"));
         } },
         { "Markdown_Editing_FormatsFromTheKeyboardAndButtons", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::Markdown);

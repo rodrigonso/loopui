@@ -1562,18 +1562,7 @@ namespace UI::TextCore
                 run->Bytes += arena->Used - before;
             }
 
-            const SChar* ApplyReplacements(SArena* arena, const SChar* text, u32 length, const ParagraphStyle& style)
-            {
-                if (!style.ReplacementCount || !length) return text;
-                SChar* display = SArena_PushCopy(arena, text, length);
-                for (u32 i = 0; i < style.ReplacementCount; ++i)
-                {
-                    const TextReplacement& replacement = style.Replacements[i];
-                    const u32 end = min(length, replacement.Start + replacement.Length);
-                    for (u32 at = replacement.Start; at < end; ++at) display[at] = replacement.Char;
-                }
-                return display;
-            }
+
 
             Renderer::Text::ShapeRequest ParagraphRequest(SArena* arena, const Layout& layout, u32 index)
             {
@@ -1583,7 +1572,7 @@ namespace UI::TextCore
                 if (const StyleProvider& styles = layout.Cache->Styles; styles.Resolve)
                 {
                     ParagraphStyle style = {};
-                    styles.Resolve(styles.Context, { index, paraStart, paragraph.Length, request.Text }, arena, &style);
+                    styles.Resolve(styles.Context, { index, paraStart, paragraph.Length, request.Text, layout.LineHeight }, arena, &style);
                     ParagraphBox& box = layout.Cache->Boxes.Data[index];
                     if (!box.LineHeight)
                     {
@@ -1591,7 +1580,12 @@ namespace UI::TextCore
                         if (!box.LineHeight) box.LineHeight = (u16)max(1.0f, ceilf(layout.LineHeight));
                     }
                     if (style.Box.FixedHeight) return {};
-                    request.Text = ApplyReplacements(arena, request.Text, request.Length, style);
+                    if (style.ReplacementCount && request.Length)
+                    {
+                        SChar* shown = SArena_PushCopy(arena, request.Text, request.Length);
+                        ApplyReplacements(shown, request.Length, style.Replacements, style.ReplacementCount);
+                        request.Text = shown;
+                    }
                     request.Spans = style.Spans;
                     request.SpanCount = style.SpanCount;
                     return request;
@@ -1898,7 +1892,11 @@ namespace UI::TextCore
                     if (!box.LineHeight) temporary = ShapeParagraph(layout, i, mode);
                     inset = (f32)(box.InsetLeft + box.InsetRight);
                     if (width > 0.0f) width = max(1.0f, width - inset);
-                    hasText = hasText && !box.FixedHeight;
+                    if (box.FixedHeight)
+                    {
+                        hasText = false;
+                        shape.NaturalWidth = box.FixedWidth ? inset + (f32)box.FixedWidth : 0.0f;
+                    }
                 }
                 if (scan && !shape.Retained && !shape.Reflow && p.Length)
                 {
@@ -1911,7 +1909,8 @@ namespace UI::TextCore
                 }
                 if ((width <= 0.0f && shape.NaturalWidth >= 0.0f) || !hasText)
                 {
-                    SArray_Push(lines, Line{ p.Start, p.Length, 0, max(0.0f, shape.NaturalWidth), i, true });
+                    const f32 natural = max(0.0f, shape.NaturalWidth);
+                    SArray_Push(lines, Line{ p.Start, p.Length, 0, width > 0.0f ? min(natural, width + inset) : natural, i, true });
                     return;
                 }
                 if (shape.Reflow)
@@ -2093,7 +2092,7 @@ namespace UI::TextCore
         const f32 resolvedLineHeightOverride = lineHeightOverride > 0.0f ? lineHeightOverride : 0.0f;
         Content::EnsureContent(state);
         Content::EnsureParagraphs(state);
-        if (state->Styles.Update) state->Styles.Update(state->Styles.Context, state);
+        if (state->Styles.Update) state->Styles.Update(state->Styles.Context, wrapWidth);
         FlowCache& flow = state->Flow;
         const bool implicitLines = deferUnwrapped && wrapWidth <= 0 && !spanCount && !state->Styles.Resolve;
         const u32 metricsGeneration = Renderer::GetFontMetricsGeneration();
@@ -2132,6 +2131,15 @@ namespace UI::TextCore
         flow.FontGeneration = fontGeneration;
         flow.SpansHash = spansHash;
         return flow.Current;
+    }
+
+    void ApplyReplacements(SChar* text, u32 length, const TextReplacement* replacements, u32 count)
+    {
+        for (u32 i = 0; i < count; ++i)
+        {
+            const u32 end = min(length, replacements[i].Start + replacements[i].Length);
+            for (u32 at = replacements[i].Start; at < end; ++at) text[at] = replacements[i].Char;
+        }
     }
 
     void SetStyleProvider(State* state, const StyleProvider& provider)
@@ -2894,7 +2902,13 @@ namespace UI::TextCore
         const u32 line = hit.WrappedLine;
 
         const Line lineInfo = layout->LineAt(line);
-        if (lineInfo.Length == 0 || layout->BoxAt(line).FixedHeight) return lineInfo.Start;
+        if (lineInfo.Length == 0) return lineInfo.Start;
+        if (layout->BoxAt(line).FixedHeight)
+        {
+            const StyleProvider& styles = layout->Cache->Styles;
+            if (!styles.OffsetInRow) return lineInfo.Start;
+            return styles.OffsetInRow(styles.Context, block, line, { point.X + (i32)roundf(block.ScrollX), point.Y + (i32)roundf(block.ScrollY) });
+        }
 
         const SArenaTemp scratch = SArena_BeginScratch();
         PreparedLines prepared = {};
@@ -3363,7 +3377,8 @@ namespace UI::TextCore
         {
             const u64 nowUs = UI::GetFrameTimeUs();
             const u64 sinceLastUs = nowUs - frame.LastActivityTimeUs;
-            const bool caretVisible = ((sinceLastUs / Painting::c_caretBlinkUs) % 2) == 0;
+            const bool drawnAsText = !layout->BoxAt(CaretFromIndex(layout, frame.Cursor, &prepared).LineIndex).FixedHeight;
+            const bool caretVisible = drawnAsText && ((sinceLastUs / Painting::c_caretBlinkUs) % 2) == 0;
             if (caretVisible)
             {
                 Renderer::FillRect(CaretRect(block, frame.Cursor, &prepared), data.Palette.Caret);

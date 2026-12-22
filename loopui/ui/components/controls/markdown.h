@@ -1,4 +1,5 @@
 #pragma once
+#include "loopui/renderer/image.h"
 #include "loopui/ui/components/controls/text_editor.h"
 
 namespace UI::Markdown
@@ -14,6 +15,14 @@ namespace UI::Markdown
         u32 VisibleEnd = 0;
     };
     using CodeHighlighter = void (*)(void* userData, const CodeBlock& code, TextHighlightSink* sink);
+
+    struct ImageSource
+    {
+        ::Image::Handle Handle = {};
+        u32 Width = 0;
+        u32 Height = 0;
+    };
+    using ImageLoader = ImageSource (*)(void* userData, const SChar* url);
 
     struct Actions
     {
@@ -31,6 +40,8 @@ namespace UI::Markdown
     {
         CodeHighlighter _CodeHighlights = nullptr;
         void* _CodeHighlightsUserData = nullptr;
+        ImageLoader _Images = nullptr;
+        void* _ImagesUserData = nullptr;
         const SChar* _Placeholder = nullptr;
         Actions _Actions = {};
         u8 _ReadOnly : 1 = false;
@@ -67,6 +78,12 @@ namespace UI::Markdown
         {
             _CodeHighlights = highlighter;
             _CodeHighlightsUserData = userData;
+            return *this;
+        }
+        Options& Images(ImageLoader loader, void* userData = nullptr)
+        {
+            _Images = loader;
+            _ImagesUserData = userData;
             return *this;
         }
     };

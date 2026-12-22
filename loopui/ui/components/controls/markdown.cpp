@@ -15,6 +15,18 @@ namespace UI::Markdown
 {
     using namespace MarkdownCore;
 
+    struct Embed
+    {
+        LineRange Lines = {};
+        u8 Columns = 1;
+        bool IsTable = false;
+        bool Measured = false;
+        u16 Natural[MaxColumns] = {};
+        u16 Widths[MaxColumns] = {};
+        Renderer::TextAlign Aligns[MaxColumns] = {};
+        ImageSource Image = {};
+    };
+
     struct State
     {
         bool Editing = false;
@@ -29,6 +41,10 @@ namespace UI::Markdown
         u64 EditorRevision = 0;
         bool Streaming = false;
 
+        SArray<Embed> Embeds = {};
+        bool EmbedsChanged = false;
+        f32 EmbedWidth = 0.0f;
+
         TextCore::Selection Selection = {};
         Internal::LinkPress Press = {};
         Opt<u32> HoveredLink = {};
@@ -41,8 +57,12 @@ namespace UI::Markdown
 
         Renderer::FontSpec Font = {};
         Font::Family CodeFont = {};
+        u64 FontGeneration = 0;
+        Color TextColor = {};
         CodeHighlighter CodeHighlights = nullptr;
         void* CodeHighlightsUserData = nullptr;
+        ImageLoader Images = nullptr;
+        void* ImagesUserData = nullptr;
 
         TextCore::State* Shown() const { return Editing ? TextEditor::EditState(Editor) : Display; }
         const SChar* Text() const { return TextCore::PeekText(Shown()).Data->Base; }
@@ -90,6 +110,28 @@ namespace UI::Markdown
             }
             bool IsRevealed(const State& state, const Line& line) { return IsRevealed(state, line.Start, line.End()); }
 
+            const Embed* EmbedAt(const State& state, u32 line)
+            {
+                u32 low = 0;
+                u32 high = state.Embeds.Count;
+                while (low < high)
+                {
+                    const u32 middle = (low + high) / 2;
+                    if (state.Embeds.Data[middle].Lines.End <= line) low = middle + 1;
+                    else high = middle;
+                }
+                const Embed* embed = state.Embeds.Data + low;
+                return low < state.Embeds.Count && line >= embed->Lines.First ? embed : nullptr;
+            }
+
+            const Embed* DrawnAt(const State& state, u32 line)
+            {
+                const Embed* embed = EmbedAt(state, line);
+                if (!embed || (!embed->IsTable && !embed->Image.Width)) return nullptr;
+                const Line* lines = state.Doc.Lines.Data;
+                return IsRevealed(state, lines[embed->Lines.First].Start, lines[embed->Lines.End - 1].End()) ? nullptr : embed;
+            }
+
             bool JoinsPrevious(const Document& document, u32 line)
             {
                 const Line* lines = document.Lines.Data;
@@ -129,29 +171,6 @@ namespace UI::Markdown
                 return inset;
             }
 
-            TextCore::ParagraphBox BoxOf(const State& state, u32 index)
-            {
-                const Line& line = state.Doc.Lines.Data[index];
-                if (IsCollapsed(state, line)) return { .FixedHeight = (u16)0 };
-
-                TextCore::ParagraphBox box = { .InsetLeft = Inset(state, line, line.Depth), .SpaceBefore = state.Em(SpaceBefore(state, index)) };
-                const u16 padding = state.Em(c_codePadding);
-                const bool last = EndsBlock(state.Doc, index);
-                if (line.Kind == BlockKind::Heading) box.LineHeight = state.Em(c_headingSizes[line.Level - 1] * c_headingLineHeight);
-                if (IsCode(line))
-                {
-                    box.InsetLeft += padding;
-                    box.InsetRight = padding;
-                    if (line.Kind == BlockKind::Code && !line.Continues) box.SpaceBefore += padding;
-                    if (line.Kind == BlockKind::Code && last) box.SpaceAfter = padding;
-                }
-                if (state.Editing) return box;
-                if (line.Kind == BlockKind::Rule) box.FixedHeight = state.Em(1.0f);
-                if (line.Kind == BlockKind::FenceOpen) box.FixedHeight = (u16)(last ? padding * 2 : padding);
-                if (line.Kind == BlockKind::FenceClose) box.FixedHeight = padding;
-                return box;
-            }
-
             struct Replacements
             {
                 SArray<TextCore::TextReplacement> Items = {};
@@ -176,6 +195,7 @@ namespace UI::Markdown
                     const bool plain = !state.Editing || (marked && !IsRevealed(state, line));
                     out.Add(line.Start, line.Start + (plain ? line.TextStart : MarkdownEdits::ContentStart(line)));
                     if (plain) out.Add(line.Start + (line.Kind == BlockKind::Rule ? 0 : line.TextEnd), line.End());
+                    if (IsTable(line) && !DrawnAt(state, i)) continue;
 
                     const InlineBlock& inlines = InlinesOf(&state.Doc, text, i);
                     if (i != max(lines.First, inlines.Lines.First)) continue;
@@ -190,6 +210,9 @@ namespace UI::Markdown
                             continue;
                         }
                         out.Add(item.Start, item.TextStart);
+                        if (item.Kind == InlineKind::Code && IsTable(line))
+                            for (u32 at = item.TextStart; at + 1 < item.TextEnd; ++at)
+                                if (text[at] == u'\\' && text[at + 1] == u'|') out.Add(at, at + 1);
                         out.Add(item.TextEnd, item.End);
                     }
                 }
@@ -258,7 +281,9 @@ namespace UI::Markdown
                         span.FontSize = fontSize;
                         span.FontWeight = Renderer::FontWeight::SemiBold;
                     }
-                    if (IsCode(line) || IsTable(line))
+                    const bool tableSource = IsTable(line) && !DrawnAt(state, i);
+                    if (line.Kind == BlockKind::TableHeader && !tableSource) span.FontWeight = Renderer::FontWeight::SemiBold;
+                    if (IsCode(line) || tableSource)
                     {
                         span.FontFamily = state.CodeFont;
                         span.FontSize = state.Em(c_codeSize);
@@ -266,6 +291,7 @@ namespace UI::Markdown
                     if (state.Editing && IsMarkup(line)) span.TextColor = Theme::GetColor(Theme::ColorToken::TextMuted);
                     SArray_Push(out, span);
                     if (line.Kind == BlockKind::Heading && IsRevealed(state, line)) AddMarkers(line.Start, line.Start + line.TextStart, line.Start + line.TextEnd, line.End(), out);
+                    if (tableSource) continue;
 
                     const InlineBlock& inlines = InlinesOf(&state.Doc, text, i);
                     if (i != max(lines.First, inlines.Lines.First)) continue;
@@ -280,31 +306,331 @@ namespace UI::Markdown
 
             LineRange LinesIn(const Document& document, u32 start, u32 end) { return { LineAt(document, start), LineAt(document, end) + 1 }; }
 
-            void ResolveParagraph(void* context, const TextCore::ParagraphText& paragraph, SArena* arena, TextCore::ParagraphStyle* style)
+            TextCore::FlattenedSpans Flatten(State& state, const SChar* text, LineRange lines, u32 start, u32 end, bool styles, SArena* arena)
             {
-                State& state = *(State*)context;
-                const u32 end = paragraph.Start + paragraph.Length;
-                const LineRange lines = LinesIn(state.Doc, paragraph.Start, end);
-                style->Box = BoxOf(state, lines.First);
-                if (style->Box.FixedHeight || !paragraph.Length) return;
-
-                const SChar* text = paragraph.Text - paragraph.Start;
-                const Replacements replacements = ReplacementsIn(state, text, lines, paragraph.Start, end, arena);
-                style->Replacements = replacements.Items.Data;
-                style->ReplacementCount = replacements.Items.Count;
-
                 const SArenaTemp scratch = SArena_BeginScratch(arena);
                 SArray<TextSpan> spans = SArray_Make<TextSpan>(scratch.Arena);
                 AddSpans(state, text, lines, &spans);
                 TextCore::FlattenedSpans flat = {};
-                TextCore::FlattenSpans(arena, paragraph.Start, end, state.Font, {}, spans.Data, spans.Count, true, &flat);
+                TextCore::FlattenSpans(arena, start, end, state.Font, {}, spans.Data, spans.Count, styles, &flat);
                 SArena_EndScratch(scratch);
-                for (u32 i = 0; i < flat.StyleCount; ++i) flat.Styles[i].Start -= paragraph.Start;
-                style->Spans = flat.Styles;
-                style->SpanCount = flat.StyleCount;
+                return flat;
+            }
+
+            TextCore::ParagraphStyle StyleOf(State& state, const SChar* text, LineRange lines, u32 start, u32 end, SArena* arena)
+            {
+                const SArray<TextCore::TextReplacement> replacements = ReplacementsIn(state, text, lines, start, end, arena).Items;
+                const TextCore::FlattenedSpans flat = Flatten(state, text, lines, start, end, true, arena);
+                for (u32 i = 0; i < flat.StyleCount; ++i) flat.Styles[i].Start -= start;
+                return { flat.Styles, flat.StyleCount, replacements.Data, replacements.Count };
             }
         }
 
+        namespace Embeds
+        {
+            constexpr u32 c_measuredRows = 64;
+
+            u16 ColumnGap(const State& state) { return state.Em(1.5f); }
+            u16 RowPadding(const State& state) { return state.Em(0.4f); }
+            u16 ImageGap(const State& state) { return state.Em(0.5f); }
+            u16 Clamp(f32 pixels) { return (u16)min(pixels, (f32)UINT16_MAX); }
+
+            u32 WidthOf(const State& state, const Embed& embed, const u16* widths)
+            {
+                u32 width = (embed.Columns - 1) * ColumnGap(state);
+                for (u32 i = 0; i < embed.Columns; ++i) width += widths[i];
+                return width;
+            }
+
+            u16 ImageHeight(const Embed& image)
+            {
+                return Clamp(max(1.0f, roundf((f32)image.Widths[0] * (f32)image.Image.Height / (f32)image.Image.Width)));
+            }
+
+            const TextCore::Layout* LayoutCell(State& state, const SChar* text, u32 line, Cell cell, f32 width)
+            {
+                const SArenaTemp scratch = SArena_BeginScratch();
+                const u32 length = cell.End - cell.Start;
+                const TextCore::ParagraphStyle style = Look::StyleOf(state, text, { line, line + 1 }, cell.Start, cell.End, scratch.Arena);
+                SChar* shown = SArena_PushCopy(scratch.Arena, text + cell.Start, length);
+                TextCore::ApplyReplacements(shown, length, style.Replacements, style.ReplacementCount);
+                const TextCore::Layout* layout = TextCore::LayoutOf(TextCore::AcquireLayout(
+                    { shown, length, state.Font, width, style.Spans, style.SpanCount }, scratch.Arena));
+                SArena_EndScratch(scratch);
+                return layout;
+            }
+
+            u32 CellsOf(const State& state, const SChar* text, const Embed& table, u32 line, Cell (&cells)[MaxColumns])
+            {
+                return min(SplitCells(text, state.Doc.Lines.Data[line], cells), (u32)table.Columns);
+            }
+
+            void MeasureColumns(State& state, Embed* table)
+            {
+                const SChar* text = state.Text();
+                Cell cells[MaxColumns];
+                CellsOf(state, text, *table, table->Lines.First + 1, cells);
+                for (u32 i = 0; i < table->Columns; ++i)
+                {
+                    const bool left = text[cells[i].Start] == u':';
+                    const bool right = text[cells[i].End - 1] == u':';
+                    table->Aligns[i] = !right ? Renderer::TextAlign::TopLeft : left ? Renderer::TextAlign::TopCenter : Renderer::TextAlign::TopRight;
+                    table->Natural[i] = state.Em(1.0f);
+                }
+                const u32 end = min(table->Lines.End, table->Lines.First + 2 + c_measuredRows);
+                for (u32 line = table->Lines.First; line < end; ++line)
+                {
+                    if (state.Doc.Lines.Data[line].Kind == BlockKind::TableDelimiter) continue;
+                    const u32 columns = CellsOf(state, text, *table, line, cells);
+                    for (u32 i = 0; i < columns; ++i)
+                    {
+                        if (cells[i].Start == cells[i].End) continue;
+                        const f32 width = TextCore::UnwrappedContentWidth(LayoutCell(state, text, line, cells[i], 0.0f));
+                        table->Natural[i] = max(table->Natural[i], Clamp(ceilf(width)));
+                    }
+                }
+                table->Measured = true;
+            }
+
+            bool Fit(const State& state, Embed* embed, f32 available)
+            {
+                u16 widths[MaxColumns];
+                memcpy(widths, embed->Natural, sizeof(widths));
+                if (available > 0.0f && (f32)WidthOf(state, *embed, widths) > available)
+                {
+                    u32 left = (u32)max(available - (f32)((embed->Columns - 1) * ColumnGap(state)), 0.0f);
+                    u32 sharing = embed->Columns;
+                    bool given[MaxColumns] = {};
+                    for (bool again = true; again && sharing;)
+                    {
+                        again = false;
+                        const u32 share = left / sharing;
+                        for (u32 i = 0; i < embed->Columns; ++i)
+                        {
+                            if (given[i] || widths[i] > share) continue;
+                            given[i] = again = true;
+                            left -= widths[i];
+                            --sharing;
+                        }
+                    }
+                    for (u32 i = 0; i < embed->Columns; ++i)
+                        if (!given[i]) widths[i] = (u16)max(left / sharing, (u32)state.Em(2.0f));
+                }
+                if (memcmp(widths, embed->Widths, sizeof(widths)) == 0) return false;
+                memcpy(embed->Widths, widths, sizeof(widths));
+                return true;
+            }
+
+            u16 RowHeight(State& state, const SChar* text, const Embed& table, u32 line, f32 lineHeight)
+            {
+                if (state.Doc.Lines.Data[line].Kind == BlockKind::TableDelimiter) return 0;
+                Cell cells[MaxColumns];
+                const u32 columns = CellsOf(state, text, table, line, cells);
+                u32 rows = 1;
+                for (u32 i = 0; i < columns; ++i)
+                    if (cells[i].Start < cells[i].End) rows = max(rows, LayoutCell(state, text, line, cells[i], table.Widths[i])->LineCount);
+                return Clamp((f32)rows * lineHeight + (f32)RowPadding(state) * 2.0f);
+            }
+
+            struct PlacedCell
+            {
+                Cell Source = {};
+                TextCore::Block Block = {};
+            };
+
+            PlacedCell PlaceCell(State& state, const TextCore::Block& block, const Embed& table, u32 line, Cell cell, u32 column, const Rect32& row, i32 left)
+            {
+                const Rect32 rect = { left, row.Top + RowPadding(state), left + table.Widths[column], row.Bottom - RowPadding(state) };
+                const TextCore::Layout* layout = cell.Start < cell.End ? LayoutCell(state, block.Layout->Text, line, cell, table.Widths[column]) : nullptr;
+                return { cell, TextCore::PlaceBlock(layout, rect, block.LineHeight, table.Aligns[column]) };
+            }
+
+            Opt<PlacedCell> CellAt(State& state, const TextCore::Block& block, const Embed& table, u32 line, u32 row, Point32 point)
+            {
+                Cell cells[MaxColumns];
+                const u32 columns = CellsOf(state, block.Layout->Text, table, line, cells);
+                const Rect32 rect = TextCore::LineRect(block, row);
+                i32 left = rect.Left;
+                for (u32 i = 0; i < columns; ++i)
+                {
+                    const i32 next = left + table.Widths[i] + ColumnGap(state);
+                    if (point.X < next - ColumnGap(state) / 2) return PlaceCell(state, block, table, line, cells[i], i, rect, left);
+                    left = next;
+                }
+                return {};
+            }
+
+            struct Picture
+            {
+                const Inline* Image = nullptr;
+                const Inline* Link = nullptr;
+            };
+
+            Picture PictureOn(State& state, const SChar* text, u32 index)
+            {
+                const Line& line = state.Doc.Lines.Data[index];
+                u32 start = line.Start + line.TextStart;
+                u32 end = line.Start + line.TextEnd;
+                if (end - start < 4) return {};
+                const SChar* at = text + start;
+                if (!(at[0] == u'!' && at[1] == u'[') && !(at[0] == u'[' && at[1] == u'!' && at[2] == u'[')) return {};
+                const InlineBlock& inlines = InlinesOf(&state.Doc, text, index);
+                Picture found = {};
+                for (u32 i = 0; i < inlines.Count; ++i)
+                {
+                    const Inline& item = inlines.Items[i];
+                    if (item.Start != start || item.End != end) return {};
+                    if (item.Kind == InlineKind::Image)
+                    {
+                        found.Image = &item;
+                        return found;
+                    }
+                    if (item.Kind != InlineKind::Link) return {};
+                    found.Link = &item;
+                    start = item.TextStart;
+                    end = item.TextEnd;
+                }
+                return {};
+            }
+
+            TextCore::Selection SelectionOf(const State& state)
+            {
+                if (!state.Editing) return state.Selection;
+                if (!TextEditor::IsFocused(state.Editor)) return {};
+                return { .Cursor = TextCore::GetCursor(state.Shown()), .Mark = TextCore::GetMark(state.Shown()) };
+            }
+
+            void DrawCell(State& state, const SChar* text, u32 line, const PlacedCell& cell)
+            {
+                const u32 start = cell.Source.Start;
+                const u32 end = cell.Source.End;
+                const SArenaTemp scratch = SArena_BeginScratch();
+                const TextCore::FlattenedSpans flat = Look::Flatten(state, text, { line, line + 1 }, start, end, false, scratch.Arena);
+                for (u32 i = 0; i < flat.PaintCount; ++i) flat.Paints[i].Start -= start;
+                for (u32 i = 0; i < flat.BackgroundCount; ++i) flat.Backgrounds[i].Start -= start;
+
+                const TextCore::Selection selection = SelectionOf(state);
+                TextCore::PaintLayers layers = {};
+                layers.Paints = flat.Paints;
+                layers.PaintCount = flat.PaintCount;
+                layers.Backgrounds = flat.Backgrounds;
+                layers.BackgroundCount = flat.BackgroundCount;
+                layers.SelectionStart = max(selection.Low(), start) - start;
+                layers.SelectionEnd = max(min(selection.High(), end), start) - start;
+                layers.SelectionColor = Theme::GetColor(Theme::ColorToken::Selection);
+
+                TextCore::PreparedLines prepared = {};
+                TextCore::PrepareLines(cell.Block.Layout, 0, cell.Block.LineCount, &prepared, scratch.Arena);
+                TextCore::DrawLines(cell.Block, prepared, state.TextColor, Renderer::TextOverflow::Visible, layers);
+                TextCore::ReleasePreparedLines(&prepared);
+                SArena_EndScratch(scratch);
+            }
+
+            void DrawRow(State& state, const TextCore::Block& block, const Embed& table, u32 line, u32 row)
+            {
+                const BlockKind kind = state.Doc.Lines.Data[line].Kind;
+                if (kind == BlockKind::TableDelimiter) return;
+                const SChar* text = block.Layout->Text;
+                Cell cells[MaxColumns];
+                const u32 columns = CellsOf(state, text, table, line, cells);
+                const Rect32 rect = TextCore::LineRect(block, row);
+                i32 left = rect.Left;
+                for (u32 i = 0; i < columns; ++i)
+                {
+                    const PlacedCell cell = PlaceCell(state, block, table, line, cells[i], i, rect, left);
+                    if (cell.Block.Layout) DrawCell(state, text, line, cell);
+                    left += table.Widths[i] + ColumnGap(state);
+                }
+                const bool header = kind == BlockKind::TableHeader;
+                if (!header && line + 1 == table.Lines.End) return;
+                Renderer::FillRect({ rect.Left, rect.Bottom - 1, rect.Left + (i32)WidthOf(state, table, table.Widths), rect.Bottom },
+                    Theme::GetColor(header ? Theme::ColorToken::BorderStrong : Theme::ColorToken::Border));
+            }
+
+            void DrawImage(State& state, const SChar* text, const Embed& embed, i32 left, i32 top)
+            {
+                const Picture picture = PictureOn(state, text, embed.Lines.First);
+                if (!picture.Image) return;
+                const Rect32 rect = { left, top, left + embed.Widths[0], top + ImageHeight(embed) };
+                const u16 radius = ControlCornerRadius();
+                if (::Image::GetInfo(embed.Image.Handle).Status == ::Image::Status::Ready)
+                {
+                    Renderer::PushClipRect(rect, radius, radius, radius, radius);
+                    Renderer::DrawImage(embed.Image.Handle, { (f32)rect.Left, (f32)rect.Top, (f32)rect.Right, (f32)rect.Bottom });
+                    Renderer::PopClipRect();
+                }
+                else
+                {
+                    const u32 length = picture.Image->TextEnd - picture.Image->TextStart;
+                    Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::SurfaceSunken), radius, radius, radius, radius);
+                    Renderer::DrawString(SString_Make(GetArena(), length + 1, text + picture.Image->TextStart, length), rect,
+                        Theme::GetColor(Theme::ColorToken::TextSecondary), state.Font, Renderer::TextAlign::Center, Renderer::TextOverflow::Ellipsis);
+                }
+                const TextCore::Selection selection = SelectionOf(state);
+                if (selection.Low() < picture.Image->End && selection.High() > picture.Image->Start)
+                    Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::Selection), radius, radius, radius, radius);
+                if (picture.Link && state.FocusedLink && state.FocusedLink.Value == picture.Link->Start) DrawFocusRing(rect, { radius, radius, radius, radius }, 1.0f);
+            }
+
+            u32 OffsetInRow(void* context, const TextCore::Block& block, u32 row, Point32 point)
+            {
+                State& state = *(State*)context;
+                const TextCore::Line source = block.Layout->LineAt(row);
+                const u32 line = LineAt(state.Doc, source.Start);
+                const Embed* embed = Look::DrawnAt(state, line);
+                if (!embed) return source.Start;
+                if (!embed->IsTable) return point.X < TextCore::LineRect(block, row).Left + embed->Widths[0] / 2 ? source.Start : source.VisibleEnd();
+                const Opt<PlacedCell> cell = CellAt(state, block, *embed, line, row, point);
+                return cell ? cell->Source.Start + TextCore::IndexAt(cell->Block, point) : source.VisibleEnd();
+            }
+        }
+
+        namespace Flow
+        {
+            TextCore::ParagraphBox BoxOf(State& state, const TextCore::ParagraphText& paragraph, u32 index)
+            {
+                const Line& line = state.Doc.Lines.Data[index];
+                if (Look::IsCollapsed(state, line)) return { .FixedHeight = (u16)0 };
+
+                TextCore::ParagraphBox box = { .InsetLeft = Look::Inset(state, line, line.Depth), .SpaceBefore = state.Em(Look::SpaceBefore(state, index)) };
+                if (const Embed* embed = Look::DrawnAt(state, index))
+                {
+                    box.FixedWidth = Embeds::Clamp((f32)Embeds::WidthOf(state, *embed, embed->Natural));
+                    box.FixedHeight = embed->IsTable ? Embeds::RowHeight(state, paragraph.Text - paragraph.Start, *embed, index, paragraph.LineHeight)
+                                                     : Embeds::ImageHeight(*embed);
+                    return box;
+                }
+                if (const Embed* embed = Look::EmbedAt(state, index); embed && embed->Image.Width)
+                    box.SpaceAfter = Embeds::Clamp((f32)(Embeds::ImageGap(state) + Embeds::ImageHeight(*embed)));
+
+                const u16 padding = state.Em(Look::c_codePadding);
+                const bool last = Look::EndsBlock(state.Doc, index);
+                if (line.Kind == BlockKind::Heading) box.LineHeight = state.Em(Look::c_headingSizes[line.Level - 1] * Look::c_headingLineHeight);
+                if (Look::IsCode(line))
+                {
+                    box.InsetLeft += padding;
+                    box.InsetRight = padding;
+                    if (line.Kind == BlockKind::Code && !line.Continues) box.SpaceBefore += padding;
+                    if (line.Kind == BlockKind::Code && last) box.SpaceAfter = padding;
+                }
+                if (state.Editing) return box;
+                if (line.Kind == BlockKind::Rule) box.FixedHeight = state.Em(1.0f);
+                if (line.Kind == BlockKind::FenceOpen) box.FixedHeight = (u16)(last ? padding * 2 : padding);
+                if (line.Kind == BlockKind::FenceClose) box.FixedHeight = padding;
+                return box;
+            }
+
+            void ResolveParagraph(void* context, const TextCore::ParagraphText& paragraph, SArena* arena, TextCore::ParagraphStyle* style)
+            {
+                State& state = *(State*)context;
+                const u32 end = paragraph.Start + paragraph.Length;
+                const LineRange lines = Look::LinesIn(state.Doc, paragraph.Start, end);
+                const TextCore::ParagraphBox box = BoxOf(state, paragraph, lines.First);
+                if (!box.FixedHeight && paragraph.Length)
+                    *style = Look::StyleOf(state, paragraph.Text - paragraph.Start, lines, paragraph.Start, end, arena);
+                style->Box = box;
+            }
+        }
         namespace Sync
         {
             u32 Moved(u32 offset, const Edit& edit)
@@ -386,6 +712,120 @@ namespace UI::Markdown
                     TextCore::ParagraphAt(shown, state->Doc.Lines.Data[lines.End - 1].Start) + 1);
             }
 
+            void FindEmbeds(State* state, LineRange changed, u32 oldCount)
+            {
+                const Document& document = state->Doc;
+                const Line* lines = document.Lines.Data;
+                const u32 count = document.Lines.Count;
+                const i64 shift = (i64)count - oldCount;
+                const u32 firstChange = changed.First;
+                SArray<Embed>& embeds = state->Embeds;
+
+                if (changed.First) --changed.First;
+                while (changed.First && lines[changed.First].Continues) --changed.First;
+                u32 first = 0;
+                while (first < embeds.Count && embeds.Data[first].Lines.End <= changed.First) ++first;
+                if (first < embeds.Count) changed.First = min(changed.First, embeds.Data[first].Lines.First);
+                while (changed.End < count && lines[changed.End].Continues) ++changed.End;
+                u32 end = first;
+                while (end < embeds.Count && embeds.Data[end].Lines.First + shift < changed.End) ++end;
+
+                const SArenaTemp scratch = SArena_BeginScratch();
+                SArray<Embed> found = SArray_Make<Embed>(scratch.Arena);
+                u32 old = first;
+                const auto oldLine = [&] { return embeds.Data[old].Lines.First + (embeds.Data[old].Lines.First < firstChange ? 0 : shift); };
+                for (u32 i = changed.First, next = i; i < changed.End; i = next)
+                {
+                    ++next;
+                    while (next < changed.End && lines[next].Continues) ++next;
+                    Embed embed = { .Lines = { i, next }, .IsTable = lines[i].Kind == BlockKind::TableHeader };
+                    if (embed.IsTable) embed.Columns = lines[i].Level;
+                    else
+                    {
+                        const bool open = document.Streaming && (next == count || (next + 1 == count && !lines[next].Length));
+                        if (open || next - i > 1 || lines[i].Kind != BlockKind::Paragraph || !Embeds::PictureOn(*state, state->Text(), i).Image) continue;
+                    }
+
+                    while (old < end && oldLine() < i) ++old;
+                    if (old < end && oldLine() == i && embeds.Data[old].IsTable == embed.IsTable && embeds.Data[old].Columns == embed.Columns)
+                    {
+                        const bool same = firstChange >= i + (embed.IsTable ? 2 + Embeds::c_measuredRows : 1);
+                        if (same || embed.IsTable)
+                        {
+                            embed = embeds.Data[old];
+                            embed.Lines = { i, next };
+                            embed.Measured &= same;
+                        }
+                    }
+                    SArray_Push(&found, embed);
+                }
+
+                const u32 tail = embeds.Count - end;
+                SArray_Reserve(&embeds, first + found.Count + tail);
+                memmove(embeds.Data + first + found.Count, embeds.Data + end, tail * sizeof(Embed));
+                memcpy(embeds.Data + first, found.Data, found.Count * sizeof(Embed));
+                embeds.Count = first + found.Count + tail;
+                for (u32 i = first + found.Count; i < embeds.Count; ++i)
+                {
+                    embeds.Data[i].Lines.First += (u32)shift;
+                    embeds.Data[i].Lines.End += (u32)shift;
+                }
+                state->EmbedsChanged = true;
+                SArena_EndScratch(scratch);
+            }
+
+            void FindImages(State* state)
+            {
+                if (!state->Images) return;
+                for (u32 i = 0; i < state->Embeds.Count; ++i)
+                {
+                    Embed& embed = state->Embeds.Data[i];
+                    if (embed.IsTable || ::Image::GetInfo(embed.Image.Handle).Status == ::Image::Status::Ready) continue;
+                    const Embeds::Picture picture = Embeds::PictureOn(*state, state->Text(), embed.Lines.First);
+                    if (!picture.Image) continue;
+                    const SArenaTemp scratch = SArena_BeginScratch();
+                    ImageSource source = state->Images(state->ImagesUserData, MarkdownCore::UrlOf(state->Text(), *picture.Image, scratch.Arena));
+                    SArena_EndScratch(scratch);
+                    if (!source.Width || !source.Height)
+                    {
+                        const ::Image::Info info = ::Image::GetInfo(source.Handle);
+                        source.Width = info.Width;
+                        source.Height = info.Height;
+                    }
+                    const bool resized = source.Width != embed.Image.Width || source.Height != embed.Image.Height;
+                    embed.Image = source;
+                    if (!resized) continue;
+                    embed.Natural[0] = Embeds::Clamp((f32)source.Width);
+                    state->EmbedsChanged = true;
+                    Restyle(state, embed.Lines);
+                }
+            }
+
+            void SetImages(State* state, ImageLoader loader, void* userData)
+            {
+                state->ImagesUserData = userData;
+                if (state->Images == loader) return;
+                state->Images = loader;
+                for (u32 i = 0; i < state->Embeds.Count; ++i) state->Embeds.Data[i].Image = {};
+                TextCore::MarkStylesDirty(state->Shown(), 0, UINT32_MAX);
+            }
+
+            void FitEmbeds(State* state, f32 wrapWidth)
+            {
+                if (!state->EmbedsChanged && state->EmbedWidth == wrapWidth) return;
+                state->EmbedsChanged = false;
+                state->EmbedWidth = wrapWidth;
+                for (u32 i = 0; i < state->Embeds.Count; ++i)
+                {
+                    Embed& embed = state->Embeds.Data[i];
+                    if (embed.IsTable ? !Look::DrawnAt(*state, embed.Lines.First) : !embed.Image.Width) continue;
+                    if (embed.IsTable && !embed.Measured) Embeds::MeasureColumns(*state, &embed);
+                    const Line& line = state->Doc.Lines.Data[embed.Lines.First];
+                    const f32 available = wrapWidth > 0.0f ? max(wrapWidth - (f32)Look::Inset(*state, line, line.Depth), 1.0f) : 0.0f;
+                    if (Embeds::Fit(*state, &embed, available)) Restyle(state, embed.Lines);
+                }
+            }
+
             void TakeEdits(State* state)
             {
                 const u64 revision = TextEditor::Revision(state->Editor);
@@ -408,9 +848,12 @@ namespace UI::Markdown
                 state->Pending = {};
                 const TextEditor::TextView source = Markdown::Text(state);
                 if (finished) Extend(&edit, { .Start = source.Length });
+                const u32 oldCount = state->Doc.Lines.Count;
+                if (!oldCount) SArray_Clear(&state->Embeds);
                 const LineRange changed = MarkdownCore::Update(&state->Doc, source.Data, source.Length, edit, streaming);
                 if (state->Reveal) state->Reveal = min(Moved(state->Reveal.Value, edit), source.Length);
                 if (!state->Editing) UpdateDisplay(state, edit, changed);
+                FindEmbeds(state, changed, oldCount);
 
                 const u32 count = state->Doc.Lines.Count;
                 u32 last = changed.End;
@@ -424,24 +867,42 @@ namespace UI::Markdown
                 Opt<u32> reveal = {};
                 if (state->Editing && TextEditor::IsFocused(state->Editor)) reveal = TextCore::GetCursor(state->Shown());
                 if (reveal == state->Reveal) return;
+                const auto tableAt = [&](Opt<u32> caret) -> const Embed*
+                {
+                    const Embed* embed = caret ? Look::EmbedAt(*state, LineAt(state->Doc, caret.Value)) : nullptr;
+                    return embed && embed->IsTable ? embed : nullptr;
+                };
                 const Opt<u32> carets[] = { state->Reveal, reveal };
                 state->Reveal = reveal;
+                if (tableAt(carets[0]) && tableAt(carets[0]) == tableAt(carets[1])) return;
                 for (const Opt<u32>& caret : carets)
-                    if (caret) Restyle(state, ParagraphOf(state->Doc, LineAt(state->Doc, caret.Value)));
+                {
+                    if (!caret) continue;
+                    const Embed* table = tableAt(caret);
+                    Restyle(state, table ? table->Lines : ParagraphOf(state->Doc, LineAt(state->Doc, caret.Value)));
+                    if (table) state->EmbedsChanged = true;
+                }
             }
 
             void Update(State* state)
             {
                 Parse(state);
                 UpdateReveal(state);
+                FindImages(state);
             }
 
             void SetFonts(State* state, const Renderer::FontSpec& font)
             {
-                state->Font = font;
                 const Font::Family codeFont = Theme::MonoFontFamily();
-                if (state->CodeFont == codeFont) return;
+                const u64 generation = (u64)Renderer::GetFontMetricsGeneration() << 32 | Renderer::GetDefaultFontGeneration();
+                const bool newCodeFont = state->CodeFont != codeFont;
+                if (state->Font == font && !newCodeFont && state->FontGeneration == generation) return;
+                state->Font = font;
                 state->CodeFont = codeFont;
+                state->FontGeneration = generation;
+                for (u32 i = 0; i < state->Embeds.Count; ++i) state->Embeds.Data[i].Measured = false;
+                state->EmbedsChanged = true;
+                if (!newCodeFont) return;
                 TextCore::MarkStylesDirty(state->Shown(), 0, UINT32_MAX);
             }
         }
@@ -510,7 +971,7 @@ namespace UI::Markdown
                 }
             };
 
-            void DrawBlocks(const State& state, const TextCore::Block& block, u32 firstRow, u32 endRow)
+            void DrawBlocks(State& state, const TextCore::Block& block, u32 firstRow, u32 endRow)
             {
                 const TextCore::Layout& layout = *block.Layout;
                 const i32 left = block.Content.Left;
@@ -538,6 +999,13 @@ namespace UI::Markdown
                     {
                         const i32 middle = (text.Top + text.Bottom) / 2;
                         Renderer::FillRect({ inset, middle, right, middle + 1 }, Theme::GetColor(Theme::ColorToken::BorderStrong));
+                    }
+                    if (const Embed* embed = Look::EmbedAt(state, index))
+                    {
+                        const bool drawn = Look::DrawnAt(state, index) != nullptr;
+                        if (embed->IsTable && drawn) Embeds::DrawRow(state, block, *embed, index, i);
+                        if (embed->Image.Width && lastOfLine)
+                            Embeds::DrawImage(state, layout.Text, *embed, text.Left, drawn ? text.Top : text.Bottom + Embeds::ImageGap(state));
                     }
                     for (u32 depth = 0; depth < line.Depth; ++depth)
                     {
@@ -642,15 +1110,35 @@ namespace UI::Markdown
             {
                 const Opt<u32> offset = TextCore::OffsetAtPoint(block, point, true);
                 if (!offset) return {};
-                const InlineBlock& inlines = InlinesOf(&state->Doc, state->Text(), LineAt(state->Doc, offset.Value));
+                const u32 line = LineAt(state->Doc, offset.Value);
+                TextCore::Block text = block;
+                u32 origin = 0;
+                if (const Embed* embed = Look::DrawnAt(*state, line))
+                {
+                    const u32 row = TextCore::FirstLineOfParagraph(block.Layout, TextCore::ParagraphAt(state->Shown(), offset.Value));
+                    point = { point.X + (i32)roundf(block.ScrollX), point.Y + (i32)roundf(block.ScrollY) };
+                    if (!embed->IsTable)
+                    {
+                        Rect32 rect = TextCore::LineRect(block, row);
+                        rect.Right = rect.Left + embed->Widths[0];
+                        const Embeds::Picture picture = Embeds::PictureOn(*state, state->Text(), line);
+                        return picture.Link && PointInRect(point, rect) ? Opt<u32>(picture.Link->Start) : Opt<u32>{};
+                    }
+                    const Opt<Embeds::PlacedCell> cell = Embeds::CellAt(*state, block, *embed, line, row, point);
+                    if (!cell || !cell->Block.Layout) return {};
+                    text = cell->Block;
+                    origin = cell->Source.Start;
+                }
+                const InlineBlock& inlines = InlinesOf(&state->Doc, state->Text(), line);
                 const SArenaTemp scratch = SArena_BeginScratch();
                 SArray<TextCore::LinkMark> marks = SArray_Make<TextCore::LinkMark>(scratch.Arena);
                 for (u32 i = 0; i < inlines.Count; ++i)
                 {
                     const Inline& item = inlines.Items[i];
-                    if (item.Kind == InlineKind::Link) SArray_Push(&marks, { .Start = item.TextStart, .Length = item.TextEnd - item.TextStart, .LinkId = item.Start });
+                    if (item.Kind == InlineKind::Link && item.TextStart >= origin)
+                        SArray_Push(&marks, { .Start = item.TextStart - origin, .Length = item.TextEnd - item.TextStart, .LinkId = item.Start });
                 }
-                const Opt<u32> link = TextCore::LinkAtPoint(block, marks.Data, marks.Count, point);
+                const Opt<u32> link = TextCore::LinkAtPoint(text, marks.Data, marks.Count, point);
                 SArena_EndScratch(scratch);
                 return link;
             }
@@ -682,7 +1170,8 @@ namespace UI::Markdown
             for (u32 i = lines.First; i < lines.End; ++i)
             {
                 const Line& line = state->Doc.Lines.Data[i];
-                if ((Look::IsCollapsed(*state, line) && line.Kind != BlockKind::Blank) || line.Kind == BlockKind::FenceOpen || line.Kind == BlockKind::FenceClose) continue;
+                const bool marker = line.Kind == BlockKind::FenceOpen || line.Kind == BlockKind::FenceClose || line.Kind == BlockKind::TableDelimiter;
+                if (marker || (Look::IsCollapsed(*state, line) && line.Kind != BlockKind::Blank)) continue;
                 if (started) copy[length++] = Look::JoinsPrevious(state->Doc, i) ? u' ' : u'\n';
                 started = true;
 
@@ -690,19 +1179,24 @@ namespace UI::Markdown
                 if (line.FirstOpened < line.Depth && line.Containers[line.Depth - 1].Kind != ContainerKind::Quote)
                     for (u32 at = max(low, line.Start); at < min(high, textStart); ++at) copy[length++] = text[at];
 
-                const u32 start = max(low, textStart);
-                const u32 end = min(high, line.Start + line.TextEnd);
-                if (start >= end) continue;
-                SChar* shown = copy + length;
-                SStr_CopyRaw(shown, text + start, end - start);
-                const Look::Replacements replacements = Look::ReplacementsIn(*state, text, { i, i + 1 }, start, end, scratch.Arena);
-                for (u32 j = 0; j < replacements.Items.Count; ++j)
+                Cell parts[MaxColumns] = { { textStart, line.Start + line.TextEnd } };
+                const u32 count = Look::IsTable(line) ? SplitCells(text, line, parts) : 1;
+                bool separate = false;
+                for (u32 j = 0; j < count; ++j)
                 {
-                    const TextCore::TextReplacement& item = replacements.Items.Data[j];
-                    for (u32 k = 0; k < item.Length; ++k) shown[item.Start + k] = item.Char;
+                    if (parts[j].End < low || parts[j].Start > high) continue;
+                    if (separate) copy[length++] = u'\t';
+                    separate = true;
+                    const u32 start = max(low, parts[j].Start);
+                    const u32 end = min(high, parts[j].End);
+                    if (start >= end) continue;
+                    SChar* shown = copy + length;
+                    SStr_CopyRaw(shown, text + start, end - start);
+                    const SArray<TextCore::TextReplacement> hidden = Look::ReplacementsIn(*state, text, { i, i + 1 }, start, end, scratch.Arena).Items;
+                    TextCore::ApplyReplacements(shown, end - start, hidden.Data, hidden.Count);
+                    for (u32 at = 0; at < end - start; ++at)
+                        if (shown[at] != TextCore::HiddenChar) copy[length++] = shown[at];
                 }
-                for (u32 at = 0; at < end - start; ++at)
-                    if (shown[at] != TextCore::HiddenChar) copy[length++] = shown[at];
             }
             if (length) Clipboard::SetText(copy, length);
             SArena_EndScratch(scratch);
@@ -896,8 +1390,13 @@ namespace UI::Markdown
                         TextEditor::SetHooks(state->Editor, &state->Hooks);
                         TextCore::SetStyleProvider(TextEditor::EditState(state->Editor), {
                             .Context = state,
-                            .Update = [](void* context, TextCore::State*) { Sync::Update((State*)context); },
-                            .Resolve = Look::ResolveParagraph,
+                            .Update = [](void* context, f32 wrapWidth)
+                            {
+                                Sync::Update((State*)context);
+                                Sync::FitEmbeds((State*)context, wrapWidth);
+                            },
+                            .Resolve = Flow::ResolveParagraph,
+                            .OffsetInRow = Embeds::OffsetInRow,
                         });
                     }
                     const TextEditor::TextView edited = TextEditor::Text(state->Editor);
@@ -945,6 +1444,7 @@ namespace UI::Markdown
             editor.Placeholder(options._Placeholder).AutoFocus(options._AutoFocus).Bare(options._Bare).ScrollPastEnd(false);
             const ElementText text = IsComponentPart(id) ? editor.Text : editor.Text.WithDefaults(GetInheritedStyle().Text);
             Sync::SetFonts(state, text.ToFontSpec((u16)Theme::FontSize()));
+            state->TextColor = text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text));
             Sync::Update(state);
 
             Result result = {};
@@ -965,6 +1465,7 @@ namespace UI::Markdown
             if (state->Editor) TextEditor::ReleaseState(state->Editor);
             TextCore::ReleaseState(state->Display);
             MarkdownCore::Release(&state->Doc);
+            SArray_ReleaseOwned(&state->Embeds);
             SString_Release(state->Source);
         }
 
@@ -982,7 +1483,13 @@ namespace UI::Markdown
             .BufferReserve = SString_DefaultGrowableReserve,
             .UndoBudgetBytes = 1,
         });
-        TextCore::SetStyleProvider(state->Display, { .Context = state, .Resolve = Look::ResolveParagraph });
+        state->Embeds = SArray_MakeOwned<Embed>(16, "markdown embeds");
+        TextCore::SetStyleProvider(state->Display, {
+            .Context = state,
+            .Update = [](void* context, f32 wrapWidth) { Sync::FitEmbeds((State*)context, wrapWidth); },
+            .Resolve = Flow::ResolveParagraph,
+            .OffsetInRow = Embeds::OffsetInRow,
+        });
         return state;
     }
 
@@ -1072,6 +1579,7 @@ namespace UI::Markdown
         state->CodeHighlights = options._CodeHighlights;
         state->CodeHighlightsUserData = options._CodeHighlightsUserData;
         Typing::SetEditing(state, !options._ReadOnly);
+        Sync::SetImages(state, options._Images, options._ImagesUserData);
         if (state->Editing) return BuildEditor(id, state, options);
         Sync::Update(state);
 
@@ -1088,6 +1596,7 @@ namespace UI::Markdown
 
         Internal::InitRetainedText(&data.Text, state->Display, resolved, IsComponentPart(id) ? nullptr : &GetInheritedStyle());
         Sync::SetFonts(state, data.Text.Font);
+        state->TextColor = data.Text.TextColor;
 
         Result result = MakeResult<Result>(ResultFromElement(&element));
         if (disabled)

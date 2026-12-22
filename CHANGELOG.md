@@ -22,7 +22,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   now up to 300000 ms.
 - [`UI::Markdown`](docs/ui.md#markdown) shows Markdown as formatted, selectable text. `SetText` parses
   and lays out only what changed. `Append` and `Finish` show text as it arrives, such as a reply from
-  a model. See Gallery's **Markdown** page.
+  a model. Tables wrap to fit, and an [`Images`](docs/ui.md#images-in-markdown) callback supplies images
+  without anything moving when they arrive. See Gallery's **Markdown** page.
 - `UI::Markdown` also [edits in place](docs/ui.md#editing-markdown): text stays formatted while you type,
   and only the markers around the caret are shown. Enter, Backspace and Tab understand lists and quotes,
   `ToggleFormat` and `SetHeading` serve toolbars, and `RegisterActions` adds keyboard shortcuts.

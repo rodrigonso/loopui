@@ -395,7 +395,7 @@ if (result.ClickedUrl) OpenLink(result.ClickedUrl);
 ```
 
 It covers headings, emphasis, strikethrough, inline code, links, autolinks, link references, lists,
-task lists, quotes, code blocks and rules. Tables show as source, and HTML as text.
+task lists, quotes, code blocks, rules, tables and images. HTML shows as text.
 
 - **Size.** With `ReadOnly` it is as tall as its content, so put it in a scrolling container when it
   can outgrow the window. While editing it fills its parent and scrolls by itself.
@@ -409,11 +409,32 @@ task lists, quotes, code blocks and rules. Tables show as source, and HTML as te
 - **Copying** gives the text as shown, without markup.
 - **`CodeHighlights`** colours code blocks. The callback runs while drawing, for the part of a block
   that is in view, and gets the block's language. Its user data must last until the frame ends.
+- **Tables** size their columns to the first 64 rows and wrap cells when they do not fit. They can have
+  up to 32 columns, and one with more shows as text. Copying puts tabs between cells.
+
+### Images in Markdown
+
+An image on a line of its own is shown when you say where to find it. `UI::Markdown` never loads
+anything by itself:
+
+```cpp
+UI::Markdown::ImageSource FindImage(void* userData, const SChar* url)
+{
+    const Photo* photo = FindOrStartLoading((Photos*)userData, url); // returns at once
+    return { .Handle = photo->Handle, .Width = photo->Width, .Height = photo->Height };
+}
+
+UI::Markdown::Build(S("notes"), notes, UI::Markdown::Options{}.Images(FindImage, &photos));
+```
+
+The callback is asked on every build until the image is ready. If you know the size before that, return
+it, so that the space is kept and nothing moves when the image arrives. Otherwise leave it at zero.
+Images that are wider than the text are scaled down. Images within a line show their description.
 
 ### Editing Markdown
 
 Without `ReadOnly`, the text can be edited while it stays formatted. Only the markers around the caret
-are shown. `Result::Changed` says when the user changed the text, and `Text` returns the source.
+are shown, and a table or image shows its source while the caret is in it. `Result::Changed` says when the user changed the text, and `Text` returns the source.
 
 - Enter continues a list or quote, and leaves it from an empty item. Backspace at the start of an item
   removes its marker. Tab and Shift+Tab nest list items, and move the focus everywhere else.

@@ -300,7 +300,7 @@ namespace UI::MarkdownCore
                     if (start < end && cursor.Text[end - 1] == u':') --end;
                     valid = valid && start < end && RunLength(cursor.Text, start, end) == end - start && cursor.Text[start] == u'-';
                 });
-                return valid && columns <= UINT8_MAX ? columns : 0;
+                return valid && columns <= MaxColumns ? columns : 0;
             }
 
             Opt<u32> DefinitionLabelEnd(const SChar* text, u32 start, u32 end)
@@ -588,12 +588,13 @@ namespace UI::MarkdownCore
         return paragraph;
     }
 
-    u32 SplitCells(const SChar* text, const Line& line, Cell* cells, u32 capacity)
+    u32 SplitCells(const SChar* text, const Line& line, Cell (&cells)[MaxColumns])
     {
-        return Blocks::ForEachCell(text, line.Start + line.TextStart, line.Start + line.TextEnd, [&](u32 index, u32 start, u32 end)
+        const u32 count = Blocks::ForEachCell(text, line.Start + line.TextStart, line.Start + line.TextEnd, [&](u32 index, u32 start, u32 end)
         {
-            if (index < capacity) cells[index] = { start, end };
+            if (index < MaxColumns) cells[index] = { start, end };
         });
+        return min(count, MaxColumns);
     }
 
     namespace
