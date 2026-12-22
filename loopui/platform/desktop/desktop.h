@@ -29,7 +29,7 @@ namespace Desktop
     struct FileFilter
     {
         const SChar* Name = nullptr;
-        const SChar* const* Extensions = nullptr; // Bare extensions, e.g. "png", not "*.png".
+        const SChar* const* Extensions = nullptr;
         u32 ExtensionCount = 0;
     };
 
@@ -76,13 +76,11 @@ namespace Desktop
         const SChar* Message = nullptr;
         const SChar* Detail = nullptr;
         MessageKind Kind = MessageKind::Information;
-        const MessageButton* Buttons = nullptr; // Empty uses the system OK button.
+        const MessageButton* Buttons = nullptr;
         u32 ButtonCount = 0;
         u32 DefaultButton = 0;
     };
 
-    // Frame thread only. Inputs are copied except userData. A valid request completes on a later
-    // frame unless its context is destroyed. Result storage lasts through the callback only.
     RequestId OpenFile(const OpenFileOptions& options, Callback callback, void* userData = nullptr);
     RequestId SaveFile(const SaveFileOptions& options, Callback callback, void* userData = nullptr);
     RequestId PickFolder(const PickFolderOptions& options, Callback callback, void* userData = nullptr);

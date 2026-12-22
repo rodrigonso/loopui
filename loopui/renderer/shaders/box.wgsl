@@ -1,4 +1,3 @@
-// Radii run clockwise from top left, in screen coordinates.
 fn quadrant_radius(p: vec2f, radii: vec4f) -> f32 {
     let pair = select(radii.xw, radii.yz, p.x > 0.0);
     return select(pair.x, pair.y, p.y > 0.0);

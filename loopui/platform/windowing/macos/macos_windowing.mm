@@ -32,13 +32,13 @@ namespace
         void* MainWindow = nullptr;
         void* ContentView = nullptr;
         void* ContentLayer = nullptr;
-        void* BackdropView = nullptr; // Owned by the content view's superview, main thread only.
+        void* BackdropView = nullptr;
         bool InLiveResize = false;
         bool InFullScreen = false;
         u32 AppBarHeight = 0;
         u32 AppBarControlInset = Windowing::DefaultControlInset;
         Windowing::Internal::SurfaceFrame PendingResize = {};
-        Opt<Color> LayerBackground = {}; // Main thread only.
+        Opt<Color> LayerBackground = {};
         u32 SystemDark = 1;
         u32 ReducedMotion = 0;
         u32 Maximized = 0;
@@ -77,7 +77,7 @@ namespace
     };
 
     State* g_state = nullptr;
-    dispatch_group_t g_sheets = nullptr; // Main thread only.
+    dispatch_group_t g_sheets = nullptr;
 
     void OnDisplayLinkTick(f64 targetTimestamp, f64 duration);
     void WakeDisplayPacing();
@@ -133,7 +133,6 @@ namespace
                 && parent != window.contentView.superview && ![parent isDescendantOf:window.contentView];
             if (!canPosition || parent != ActiveParent) Restore();
 
-            // AppKit can reset one button independently. Measure each at its native position.
             NSRect bounds = NSZeroRect;
             for (size_t i = 0; i < Count; ++i)
             {
@@ -176,7 +175,6 @@ namespace
                 return metrics;
             }
 
-            // Moving the parent would also move AppKit's window-edge decoration.
             ActiveParent = parent;
             Position(shift, offset);
             bounds = moved;
@@ -909,7 +907,6 @@ namespace
     void PresentOnMain(CALayer* layer, Windowing::Internal::SurfaceFrame frame)
     {
         const Color background = frame.Background;
-        // A queued surface can arrive after a live resize has already presented a newer frame.
         const bool opaque = background.A == 255;
         if (opaque != (g_state->Metrics.Backdrop.ForFrame() == Windowing::Backdrop::Solid)) return;
         if (frame.Token.Backdrop && !frame.Surface) return g_state->RetryBackdrop(frame.Token.Backdrop);
@@ -1255,8 +1252,6 @@ namespace
         SAtomicStore(&g_state->DestroyScheduled, 1);
         WakeDisplayPacing();
         OnMainThreadAsync(^{
-            // Ending a sheet can deliver its completion after the dismissal animation.
-            // Keep the run loop alive until that callback releases its presentation.
             if (g_sheets) dispatch_group_notify(g_sheets, dispatch_get_main_queue(), ^{ DestroyWindowOnMain(); });
             else DestroyWindowOnMain();
         });
@@ -1660,9 +1655,6 @@ void Windowing::Internal::WaitForDisplayPacing(f32 estimatedWorkMs)
         return std::clamp(c_compositorMarginSec + workSec, c_compositorMarginSec, std::max(c_compositorMarginSec, frameDuration - 0.0005));
     };
 
-    // Wake immediately from true idle (>1 VBlank since last commit); pace continuous and back-to-back input streams.
-    // If an idle wake arrives after the current tick's composition cutoff, it will present on tick+1, so reserve tick+1
-    // to prevent the next frame from stacking +1 VBlank behind it.
     if (g_pacing.TickSeq == 0 || g_pacing.LastPacedTickSeq == 0 || g_pacing.TickSeq > g_pacing.LastPacedTickSeq + 1)
     {
         const bool missedCurrentCutoff = g_pacing.TickSeq != 0 && CACurrentMediaTime() > (g_pacing.TargetTimestamp - ComputeLeadSec(duration));

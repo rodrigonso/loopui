@@ -39,8 +39,6 @@ namespace Http
     _CallbackQueue.maxConcurrentOperationCount = 1;
 
     NSURLSessionConfiguration* configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-    // A request fails once it goes 15 seconds without progress, as on Windows. A transfer that keeps
-    // making progress has no limit, so the whole-transfer timeout stays at its default of days.
     configuration.timeoutIntervalForRequest = (NSTimeInterval)Http::Internal::c_timeoutMs / 1000.0;
     configuration.HTTPMaximumConnectionsPerHost = Http::Internal::c_maxRequestSlots;
     configuration.URLCache = nil;
@@ -88,7 +86,6 @@ namespace Http
     }
 }
 
-// The session's last delegate message: no task callback follows it.
 - (void)URLSession:(NSURLSession*)session didBecomeInvalidWithError:(NSError*)error
 {
     (void)session;

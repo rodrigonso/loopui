@@ -17,7 +17,6 @@ namespace Host
         Query, Screenshot, Ink, Wait, Assert, Perf, Preferences, Clock, HttpRequests, FileChanges,
     };
 
-    // Read only the union member matching Kind. Observations and ScrollIntoView have no payload.
     struct AutomationAction
     {
         AutomationActionKind Kind = AutomationActionKind::None;
@@ -50,9 +49,7 @@ namespace Host
         void (*Build)() = nullptr;
         void (*End)() = nullptr;
         void (*Driven)(bool driven) = nullptr;
-        // Live commands only, on the frame thread. A reported action can still be interrupted.
         void (*OnAutomationAction)(const AutomationAction& action) = nullptr;
-        // Overrides native close requests. Call Host::RequestShutdown() to confirm, now or later.
         void (*CloseRequested)() = nullptr;
         void (*Shutdown)() = nullptr;
     };

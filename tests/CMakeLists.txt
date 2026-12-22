@@ -108,7 +108,6 @@ add_subdirectory(controls)
 loopui_add_harness_test(LoopUIControlsTests COMMAND test Controls --session ctest-controls
     PROPERTIES TIMEOUT 300 RESOURCE_LOCK LoopUIBuild)
 
-# The app template loopui new copies, built and tested as an app named LoopUITemplateApp.
 loopui_add_app(LoopUITemplateApp
     SOURCES
         "${PROJECT_SOURCE_DIR}/templates/app/src/app.cpp"
@@ -156,7 +155,6 @@ if(LOOPUI_HOT_RELOAD AND TARGET LoopUICli)
     set_tests_properties(LoopUIHotReloadTests PROPERTIES TIMEOUT 120 RESOURCE_LOCK LoopUIBuild)
 endif()
 
-# Offscreen GPU/WARP tests contend heavily on 3-4 vCPU CI runners when run concurrently.
 set(_gpu_tests LoopUIUiTests LoopUICrashTests LoopUIControlsTests LoopUITemplateTests)
 if(APPLE)
     loopui_add_test(LoopUIAppBarTests SOURCES macos_app_bar_tests.mm)
@@ -173,12 +171,19 @@ if(TARGET LoopUICli)
             "-DNINJA=${CMAKE_MAKE_PROGRAM}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/test_cli_protocol.cmake")
     set_tests_properties(LoopUIProtocolTests PROPERTIES TIMEOUT 60 RESOURCE_LOCK LoopUIBuild)
+    add_test(NAME LoopUISkillTests
+        COMMAND "${CMAKE_COMMAND}"
+            "-DCLI=$<TARGET_FILE:LoopUICli>"
+            "-DSKILL=${PROJECT_SOURCE_DIR}/skills/loopui/SKILL.md"
+            "-DSCRIPT=${CMAKE_CURRENT_BINARY_DIR}/skill-$<CONFIG>.txt"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/test_skill.cmake")
+    set_tests_properties(LoopUISkillTests PROPERTIES TIMEOUT 60 RESOURCE_LOCK LoopUIBuild)
     loopui_add_test(LoopUIAttachTests SOURCES attach_tests.cpp)
     add_dependencies(LoopUIAttachTests LoopUICli)
     set_tests_properties(LoopUIAttachTests PROPERTIES ENVIRONMENT "LOOPUI_TEST_CLI=$<TARGET_FILE:LoopUICli>" TIMEOUT 90 LABELS "window")
     add_test(NAME LoopUIBackdropTests COMMAND LoopUIAttachTests --backdrops)
     set_tests_properties(LoopUIBackdropTests PROPERTIES TIMEOUT 30 LABELS "window")
-    list(APPEND _gpu_tests LoopUIAttachTests LoopUIBackdropTests LoopUIProtocolTests)
+    list(APPEND _gpu_tests LoopUIAttachTests LoopUIBackdropTests LoopUIProtocolTests LoopUISkillTests)
 endif()
 if(TARGET LoopUIGalleryTests)
     list(APPEND _gpu_tests LoopUIGalleryTests)

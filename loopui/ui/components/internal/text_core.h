@@ -116,12 +116,10 @@ namespace UI::TextCore
         bool ImplicitLines = false;
         bool WidthDirty = false;
 
-        // Unwrapped editors derive each line from its paragraph and measured width.
         Line LineAt(u32 index) const;
         u32 ParagraphAtLine(u32 index) const { return ImplicitLines ? index : StoredLines[index].ParagraphIndex; }
         bool HasUnmeasuredWidth() const { return UnknownWidths != 0; }
 
-        // Includes whitespace consumed at a wrap, but never the paragraph separator.
         u32 ConsumedEnd(u32 lineIndex) const;
     };
 
@@ -144,7 +142,6 @@ namespace UI::TextCore
         const Renderer::Text::StyleSpan* spans = nullptr, u32 spanCount = 0, f32 lineHeightOverride = 0.0f,
         bool deferUnwrapped = false);
     const Layout* GetLayout(const State* state);
-    // Returns true while more frames are needed to reach or clamp the target.
     bool AdvanceContentWidth(const Layout* layout, f32 target);
 
     f32 UnwrappedContentWidth(const Layout* layout, u32 maxParagraphs = 0);
@@ -158,7 +155,6 @@ namespace UI::TextCore
         u32 EllipsizedLine = UINT32_MAX;
         PreparedRange** Leases = nullptr;
     };
-    // Prepares each line's range in arena, which must outlive prepared; release with ReleasePreparedLines.
     void PrepareLines(const Layout* layout, u32 firstLine, u32 lastLine, PreparedLines* prepared, SArena* arena,
         Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible, u32 ellipsizedLine = UINT32_MAX);
     void ReleasePreparedLines(PreparedLines* prepared);

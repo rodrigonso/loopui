@@ -776,7 +776,6 @@ namespace Renderer
                 return ShapeUncached(normalized, arena, outText);
             }
 
-            // A shape that can't be cached gives back what it took from the cache.
             const SArenaTemp cacheStart = SArena_BeginTemp(g_shapeCache.Arena);
             ShapedText shaped = {};
             if (!ShapeUncached(normalized, g_shapeCache.Arena, &shaped))

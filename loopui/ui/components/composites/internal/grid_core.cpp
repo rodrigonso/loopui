@@ -40,7 +40,7 @@ namespace UI::GridCore
 
     struct State
     {
-        SArena* Arena = nullptr; // column sizes and records, made on first use
+        SArena* Arena = nullptr;
         f32* FlexWeights = nullptr;
         f32* DragStartWeights = nullptr;
         f32* PixelWidths = nullptr;
@@ -168,7 +168,6 @@ namespace UI::GridCore
         const Corners corners = InnerClipRadii(&outer);
         const Padding pad = outer.Layout.Padding;
         const u16 lineInset = ComponentPadding(EffectiveComponentSize(params.ComponentSize)).Top + c_controlBorderWidth;
-        // Full-width cells meet the arc at the line box, not at the row's outer edge.
         auto side = [&](u16 top, u16 bottom, u16 inset) {
             const i32 required = max(Chrome::CornerClearance(top, lineInset + pad.Top), Chrome::CornerClearance(bottom, lineInset + pad.Bottom));
             return (u16)max((i32)base.Left, required - inset);
@@ -232,7 +231,6 @@ namespace UI::GridCore
 
     static void TakeEdgePadding(State* state, ElementOptions& row)
     {
-        // Keep the full column span for layout, resizing and frozen cells.
         state->_FrameEdgePadding = row.Layout.Padding;
         if (row.Layout.Padding) row.Layout.Padding->Left = row.Layout.Padding->Right = 0;
     }
@@ -577,8 +575,6 @@ namespace UI::GridCore
         {
             if (!ReorderCore::Begin(&state->ColumnDrag, model, (u64)sourceCol + 1, (f32)drag.PressPosition.X)) return;
             state->ColumnDragElemID = drag.SourceID;
-            // Recognition happens while building the source header. Project all columns
-            // together on the next build, but commit an already-released drag now.
             if (!drag.Released)
             {
                 UI::RequestNextFrame(UI::FrameReason::Input);
@@ -1068,7 +1064,6 @@ namespace UI::GridCore
         cell.DataAs<CellResult>() = { col,
             col >= 0 && (u32)col < state->_FrameColumnCount ? state->_FrameParams.Columns[col].ColumnKey : 0, false };
         BeginParent(&cell);
-        // The column's alignment, one line and the ellipsis reach the text built in the cell.
         Internal::ApplyInheritedStyle(cell, merged, true);
         return cell;
     }

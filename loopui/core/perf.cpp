@@ -79,7 +79,6 @@ namespace
     {
         if (g_state.Initialized) return;
         g_state.Initialized = true;
-        // They last the process, so they are left out of the live-arena check.
         for (SArena** arena : { &g_state.EntryArena, &g_state.IndexArenas[0], &g_state.IndexArenas[1], &g_state.IdArena })
         {
             *arena = SArena_Create({ .Name = "perf", .Flags = SArenaFlag::Untracked });

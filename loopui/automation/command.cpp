@@ -268,7 +268,6 @@ namespace Automation
                     if (!SplitText(Json::AsString(&names.ArrayValue.Items[i]), u'.', &path)) return Invalid(message);
                     Json::ArrayPush(Arena, &fields, path);
                 }
-                // Keep each parent immediately before its descendants, regardless of argument order.
                 auto* begin = fields.ArrayValue.Items;
                 auto* end = begin + fields.ArrayValue.Count;
                 std::sort(begin, end, [](const Json::Value& a, const Json::Value& b) {
@@ -940,7 +939,6 @@ namespace Automation
 
     bool ParseScale(const SChar* text, f32* scale)
     {
-        // Hundredths, so 1.25 is exact and nothing finer than a real display scale gets through.
         u32 hundredths = 0, i = 0, decimals = 0;
         bool point = false;
         if (!text || !text[0]) return false;
@@ -972,7 +970,6 @@ namespace Automation
 
     bool ParseClock(const SChar* text, Time::DateTime* time)
     {
-        // Fixed-width fields: YYYY-MM-DD, then THH:MM and :SS.
         auto digits = [&](u32 at, u32 count, u32* value)
         {
             *value = 0;

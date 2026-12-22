@@ -17,7 +17,6 @@ namespace Renderer::Internal
     using SizedShaderBuilder = Shader (*)(const void*, f32 width, f32 height, GlyphContrast* contrast);
     Shader MakeSizedShader(SizedShaderBuilder build, const void* frameData);
 
-    // Resolve a static pass graph at draw time, when the logical surface size is known.
     template <typename T>
     Shader MakeSizedShader(const T& build)
     {

@@ -445,7 +445,6 @@ namespace Renderer
             u32 RunCapacity;
         };
 
-        // The atlas key and DirectWrite face must use the same ceiled physical em size.
         u16 PhysicalSize64ForDraw(f32 logicalSize)
         {
             f32 physical = ceilf(logicalSize * g_frameState->DpiScale);
@@ -926,7 +925,6 @@ namespace Renderer
         bool ShapeDirectWrite(const Text::ShapeRequest& request, SArena* arena, Text::ShapedText* outText)
         {
             if (!g_rendererState || !arena || !outText) return false;
-            // The shaped text stays in the arena; a failure gives back what it took.
             const SArenaTemp start = SArena_BeginTemp(arena);
             Text::ShapedText shaped = {};
 
@@ -1158,7 +1156,6 @@ namespace Renderer
             RECT clearTypeBounds = {};
             RECT grayscaleBounds = {};
             HRESULT clearTypeBoundsHr = clearTypeAnalysis->GetAlphaTextureBounds(DWRITE_TEXTURE_CLEARTYPE_3x1, &clearTypeBounds);
-            // A grayscale analysis exposes its antialiased one-byte mask through the 1x1 texture type.
             HRESULT grayscaleBoundsHr = grayscaleAnalysis->GetAlphaTextureBounds(DWRITE_TEXTURE_ALIASED_1x1, &grayscaleBounds);
             if (FAILED(clearTypeBoundsHr) || FAILED(grayscaleBoundsHr))
             {
@@ -1186,8 +1183,6 @@ namespace Renderer
                 unionBounds.bottom = unionBounds.bottom > grayscaleBounds.bottom ? unionBounds.bottom : grayscaleBounds.bottom;
             }
 
-            // The atlas can't hold a glyph larger than a page, so one is refused before its pixels
-            // are allocated; sizes are computed in size_t, which a 0xFFFF-square glyph would overflow in u32.
             u32 rasterW = (u32)(unionBounds.right - unionBounds.left);
             u32 rasterH = (u32)(unionBounds.bottom - unionBounds.top);
             if (rasterW > GlyphAtlas::c_pageDimension || rasterH > GlyphAtlas::c_pageDimension || unionBounds.left < INT16_MIN

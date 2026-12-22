@@ -33,7 +33,6 @@ namespace Renderer
     {
         S_FAIL_IF(!g_frameState, S("Graphics is not initialized"));
         Internal::BeginRecording(size, scale, background);
-        // A zero-sized or unavailable surface still records a frame, but never opens an atlas batch.
         g_frameState->TargetReady = Backend::Prepare(target, size, background);
         if (!g_frameState->TargetReady) return;
         GlyphAtlas::BeginFrame(g_frameState->FrameArena, g_frameState->DpiScale);

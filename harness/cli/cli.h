@@ -189,7 +189,6 @@ namespace Harness::Cli
         void MarkCurrent(const SChar* path) const;
     };
 
-    // A failure reports the compiler's errors and warnings with paths relative to root.
     bool RunBuild(const SChar* const* arguments, u32 count, const SChar* root, BuildTiming* timing,
         const Platform::EnvVar* env = nullptr, u32 envCount = 0);
     bool Build(const Manifest& manifest, const SChar* target, BuildTiming* timing,

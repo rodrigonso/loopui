@@ -36,7 +36,6 @@ namespace Renderer
     InlineMetrics MeasureInlineFaceMetrics(FontSpec font = {});
 
     void PushClipRect(Rect32 rect, u16 crTL = 0, u16 crTR = 0, u16 crBR = 0, u16 crBL = 0);
-    // Fade inwards from either edge in logical pixels. Pair with PopClipRect.
     void PushFadeClipRect(Rect32 rect, u16 fadeLeft, u16 fadeRight);
     void PopClipRect();
     bool LogicalRectIntersectsCurrentClip(f32 x, f32 y, f32 w, f32 h);
@@ -61,7 +60,6 @@ namespace Renderer
         Opt<Rect32f> Source = {};
         Image::Sampling Sampling = Image::Sampling::Linear;
         Color Tint = Color(255, 255, 255);
-        // Repeats the whole image with point sampling, instead of sampling a source rectangle.
         Opt<ImageTile> Repeat = {};
         Renderer::Shader Shader = {};
         ShaderContext Context = {};

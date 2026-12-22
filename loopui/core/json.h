@@ -54,8 +54,6 @@ namespace Json
         Json::Value Value;
     };
 
-    // Reads the bits from memory: under finite-math-only, isfinite and a test of an f64 passed by
-    // value can fold to true.
     inline bool IsFinite(const f64* value)
     {
         u64 bits;
@@ -118,7 +116,6 @@ namespace Json
         return v;
     }
 
-    // The member's value, matching the key's every unit, so a key holding \u0000 isn't matched by its prefix.
     Member* FindMember(const Value* v, const SChar* key, u32 keyLength);
     const Value* Get(const Value* v, const SChar* key);
     bool Equal(const Value* a, const Value* b);
@@ -132,7 +129,6 @@ namespace Json
     Value Parse(SArena* arena, const SChar* json, u32 length, bool* outSuccess = nullptr);
     const SChar* Serialize(SArena* arena, const Value& value, bool pretty = true);
 
-    // UTF-8 text, as files and connections carry it. ToUtf8 ends the text with a newline.
     bool FromUtf8(SArena* arena, const char* bytes, u32 length, Value* value);
     char* ToUtf8(SArena* arena, const Value& value, u32* length, bool pretty);
 }

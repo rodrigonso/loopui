@@ -119,8 +119,6 @@ namespace UI
         u8 MinContent : 1 = 0;
     };
 
-    // Measures content the engine cannot see, in content-box units. May run several
-    // times per frame, so it must be a pure function of the node and the constraints.
     using LayoutMeasureFn = Size32 (*)(LayoutNode* node, Constraints constraints);
 
     struct LayoutHierarchy
@@ -232,7 +230,6 @@ namespace UI
             Transform32 transform = VisualTransform;
             if (transform.HasScale())
             {
-                // Resolve each scale about its own border box before composing with ancestors.
                 const Rect32& rect = Geometry.BorderRect;
                 transform.TranslateX += (rect.Left + rect.Right) * 0.5f * (1.0f - transform.ScaleX);
                 transform.TranslateY += (rect.Top + rect.Bottom) * 0.5f * (1.0f - transform.ScaleY);

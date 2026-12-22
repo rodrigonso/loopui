@@ -358,7 +358,6 @@ namespace LoopShader
                     const auto& variable = Lookup(e.token, scope);
                     e.type = variable.type;
                     e.integer = variable.integer;
-                    // Abstract constants are inlined by Materialize at their use site.
                     if (variable.kind != Variable::Global || e.type == AbstractInt) break;
                     e.symbol = Expr::Symbol::Global;
                     if (current && module.resources.contains(name)) current->resources.insert(name);
@@ -692,7 +691,6 @@ namespace LoopShader
                     if (a.Has("vertex") && !outputs.contains("position")) Fail(fn.result.name, "vertex output requires position");
                     if (a.Has("compute") && fn.result.type != "void") Fail(fn.result.name, "compute entry must return void");
                 }
-                // Walk entry points first so unused helpers are validated but never emitted.
                 for (auto& [name, fn] : module.functions)
                 {
                     if (fn.attrs.values.empty()) continue;
@@ -711,7 +709,6 @@ namespace LoopShader
                 for (auto& [name, fn] : module.functions)
                     CheckFunction(fn);
 
-                // Constants can refer only to earlier declarations.
                 for (auto it = module.constants.rbegin(); it != module.constants.rend(); ++it)
                     if (module.referenced.contains(it->token.text)) ReferenceInitializer(it->expr);
                 std::erase_if(module.constants, [&](const Statement& c) { return !module.referenced.contains(c.token.text); });

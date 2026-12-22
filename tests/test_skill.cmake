@@ -1,0 +1,20 @@
+file(STRINGS "${SKILL}" _commands REGEX "^loopui ")
+list(LENGTH _commands _count)
+if(_count LESS 5)
+    message(FATAL_ERROR "Expected the edit loop in ${SKILL}, found ${_count} commands")
+endif()
+
+set(_script "")
+foreach(_command IN LISTS _commands)
+    string(REGEX REPLACE "^loopui | *#.*$" "" _command "${_command}")
+    string(REGEX REPLACE "^start$" "start LoopUITemplateApp --no-build" _command "${_command}")
+    string(APPEND _script "${_command}\n")
+endforeach()
+file(WRITE "${SCRIPT}" "${_script}")
+
+execute_process(COMMAND "${CLI}" run "${SCRIPT}" --session skill
+    RESULT_VARIABLE _result OUTPUT_VARIABLE _output ERROR_VARIABLE _output)
+if(NOT _result EQUAL 0)
+    execute_process(COMMAND "${CLI}" stop --session skill OUTPUT_QUIET ERROR_QUIET)
+    message(FATAL_ERROR "The skill's edit loop failed:\n${_script}\n${_output}")
+endif()

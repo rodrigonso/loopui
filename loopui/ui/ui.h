@@ -249,7 +249,7 @@ namespace UI
     struct Event : ::Input::Event
     {
         Input::ActionHandle Action = {};
-        bool SuppressClick = false; // Only on the release that completed a threshold drag.
+        bool SuppressClick = false;
         ElementID TargetID = {};
 
         Event* Next = nullptr;
@@ -469,7 +469,6 @@ namespace UI
 
     struct LineHeight
     {
-        // 0 = Auto, > 0 = Pixels, < 0 = -Multiplier.
         f32 Encoded = 0.0f;
 
         static constexpr LineHeight Auto() { return {}; }
@@ -669,7 +668,6 @@ namespace UI
         OptionsBase() = default;
         explicit OptionsBase(const ElementOptionsData& data) { static_cast<ElementOptionsData&>(*this) = data; }
 
-        // Box
         Derived& Width(UI::Size w) requires ((Caps & OptionCap::Box) != 0) { this->Layout.Width = w; return static_cast<Derived&>(*this); }
         Derived& Height(UI::Size h) requires ((Caps & OptionCap::Box) != 0) { this->Layout.Height = h; return static_cast<Derived&>(*this); }
         Derived& MinWidth(UI::Size w) requires ((Caps & OptionCap::Box) != 0) { this->Layout.MinWidth = w; return static_cast<Derived&>(*this); }
@@ -680,7 +678,6 @@ namespace UI
         Derived& PixelSnapping(bool v) requires ((Caps & OptionCap::Box) != 0) { this->Style.PixelSnapping = v; return static_cast<Derived&>(*this); }
         Derived& Disabled(bool v = true) requires ((Caps & OptionCap::Box) != 0) { this->Behavior.Disabled = v; return static_cast<Derived&>(*this); }
 
-        // Place
         Derived& Margin(UI::Margin m) requires ((Caps & OptionCap::Place) != 0) { this->Layout.Margin = m; return static_cast<Derived&>(*this); }
         Derived& FlexGrow(u16 v) requires ((Caps & OptionCap::Place) != 0) { this->Layout.FlexGrow = v; return static_cast<Derived&>(*this); }
         Derived& FlexShrink(u8 v) requires ((Caps & OptionCap::Place) != 0) { this->Layout.FlexShrink = v; return static_cast<Derived&>(*this); }
@@ -689,7 +686,6 @@ namespace UI
         Derived& Inset(UI::Inset o) requires ((Caps & OptionCap::Place) != 0) { this->Layout.Inset = o; return static_cast<Derived&>(*this); }
         Derived& Layer(UI::Layer layer) requires ((Caps & OptionCap::Place) != 0) { this->Style.Layer = layer; return static_cast<Derived&>(*this); }
 
-        // Surface
         Derived& Padding(UI::Padding p) requires ((Caps & OptionCap::Surface) != 0) { this->Layout.Padding = p; return static_cast<Derived&>(*this); }
         Derived& Border(UI::Border b) requires ((Caps & OptionCap::Surface) != 0) { this->Layout.Border = b; return static_cast<Derived&>(*this); }
         Derived& BackgroundColor(Color c) requires ((Caps & OptionCap::Surface) != 0) { this->Style.BackgroundColor = c; return static_cast<Derived&>(*this); }
@@ -736,12 +732,10 @@ namespace UI
         Derived& RenderBackground(UI::ElementRenderFn fn) requires ((Caps & OptionCap::Surface) != 0) { this->Style.RenderBackground = fn; return static_cast<Derived&>(*this); }
         Derived& RenderForeground(UI::ElementRenderFn fn) requires ((Caps & OptionCap::Surface) != 0) { this->Style.RenderForeground = fn; return static_cast<Derived&>(*this); }
 
-        // Direction
         Derived& FlexDirection(UI::FlexDirection d) requires ((Caps & OptionCap::Direction) != 0) { this->Layout.Direction = d; return static_cast<Derived&>(*this); }
         Derived& Row() requires ((Caps & OptionCap::Direction) != 0) { this->Layout.Direction = UI::FlexDirection::Row; return static_cast<Derived&>(*this); }
         Derived& Column() requires ((Caps & OptionCap::Direction) != 0) { this->Layout.Direction = UI::FlexDirection::Column; return static_cast<Derived&>(*this); }
 
-        // Arrange
         Derived& Gap(u16 g) requires ((Caps & OptionCap::Arrange) != 0) { this->Layout.RowGap = g; this->Layout.ColumnGap = g; return static_cast<Derived&>(*this); }
         Derived& Gap(u16 row, u16 column) requires ((Caps & OptionCap::Arrange) != 0) { this->Layout.RowGap = row; this->Layout.ColumnGap = column; return static_cast<Derived&>(*this); }
         Derived& RowGap(u16 g) requires ((Caps & OptionCap::Arrange) != 0) { this->Layout.RowGap = g; return static_cast<Derived&>(*this); }
@@ -755,7 +749,6 @@ namespace UI
         Derived& HideScrollbar(bool v = true) requires ((Caps & OptionCap::Arrange) != 0) { this->Behavior.HideScrollbar = v; return static_cast<Derived&>(*this); }
         Derived& ScrollChaining(bool v) requires ((Caps & OptionCap::Arrange) != 0) { this->Behavior.ScrollChaining = v; return static_cast<Derived&>(*this); }
 
-        // Text (Glyph / Face / Paragraph / InheritedText)
         Derived& FontColor(Color c) requires ((Caps & (OptionCap::Glyph | OptionCap::InheritedText)) != 0) { this->Text.FontColor = c; return static_cast<Derived&>(*this); }
         Derived& FontSize(u16 s) requires ((Caps & (OptionCap::Glyph | OptionCap::InheritedText)) != 0) { this->Text.FontSize = s; return static_cast<Derived&>(*this); }
         Derived& FontFamily(Font::Family f) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { this->Text.FontFamily = f; return static_cast<Derived&>(*this); }
@@ -822,7 +815,6 @@ namespace UI
         Derived& LineHeightPixels(f32 px) requires ((Caps & (OptionCap::Paragraph | OptionCap::InheritedText | OptionCap::LineHeight)) != 0) { this->Text.LineHeight = UI::LineHeight::Pixels(px); this->Text.ExtMask |= ElementText::Ext_LineHeight; return static_cast<Derived&>(*this); }
         Derived& LineHeight(UI::LineHeight lh) requires ((Caps & (OptionCap::Paragraph | OptionCap::InheritedText | OptionCap::LineHeight)) != 0) { this->Text.LineHeight = lh; this->Text.ExtMask |= ElementText::Ext_LineHeight; return static_cast<Derived&>(*this); }
 
-        // Interaction
         Derived& Hoverable(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.Hoverable = v; return static_cast<Derived&>(*this); }
         Derived& Clickable(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.MouseClickable = v; return static_cast<Derived&>(*this); }
         Derived& Draggable(DragMode mode) requires ((Caps & OptionCap::Interaction) != 0)
@@ -848,7 +840,6 @@ namespace UI
         Derived& TouchAction(UI::TouchAction a) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.TouchAction = a; return static_cast<Derived&>(*this); }
         Derived& SetCursor(UI::Cursor c) requires ((Caps & OptionCap::Interaction) != 0) { this->Style.Cursor = c; return static_cast<Derived&>(*this); }
 
-        // Size
         Derived& Size(UI::ComponentSize s) requires ((Caps & OptionCap::Size) != 0) { this->_Size = s; return static_cast<Derived&>(*this); }
         Derived& Small() requires ((Caps & OptionCap::Size) != 0) { this->_Size = UI::ComponentSize::Small; return static_cast<Derived&>(*this); }
         Derived& Large() requires ((Caps & OptionCap::Size) != 0) { this->_Size = UI::ComponentSize::Large; return static_cast<Derived&>(*this); }
@@ -929,7 +920,6 @@ namespace UI
         Json::Value ElementDefaults = {};
         Json::Value DataDefaults = {};
     };
-    // Completed frame only, on the UI thread. Output owns its data in a separate caller arena.
     FrameSnapshot CaptureFrame(SArena* destination);
     struct PropertyLookup
     {

@@ -212,7 +212,6 @@ namespace UI::GridView
             if (columns != state->Columns && state->Sel.Cursor)
                 SelectionCore::RequestReveal(&state->Sel, state->Sel.Cursor);
             state->Columns = columns;
-            // Include the trailing gap so every column uses the same fractional stride.
             state->RowSpan = model.ItemWidth ? (i32)columns * (min(width, (i32)model.ItemWidth) + model.Gap) : width + model.Gap;
         }
 
@@ -223,7 +222,6 @@ namespace UI::GridView
 
         i64 ColumnAt(const State* state, i64 x)
         {
-            // Invert the rounded-down offsets, including the first pixel of each tile.
             x = clamp(x, 0LL, (i64)state->RowSpan - 1);
             return ((x + 1) * state->Columns - 1) / state->RowSpan;
         }
@@ -289,7 +287,6 @@ namespace UI::GridView
         S_FAIL_IF(!state || state->Slice, S("GridView: expected an idle state"));
         S_FAIL_IF(params.ItemCount < 0 || !params.ItemHeight, S("GridView: expected a nonnegative count and positive item height"));
         S_FAIL_IF(params.ItemWidth && params.MinItemWidth, S("GridView: choose a fixed or minimum item width, not both"));
-        // The viewport and column count use the previous layout's bounds.
         const Size32 window = GetWindowSize();
         if (state->Window.Width != window.Width || state->Window.Height != window.Height)
             RequestNextFrame(FrameReason::Layout);

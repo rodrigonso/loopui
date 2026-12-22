@@ -23,7 +23,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # The image's preinstalled LLVM can be older than its MSVC STL accepts (STL 14.52 needs Clang 22).
       - name: Ensure LLVM 22
         if: runner.os == 'Windows'
         shell: pwsh

@@ -27,7 +27,6 @@ namespace Harness::Cli
             const bool same = g_session.Exists() && Is(g_session.Executable, executable);
             *dataDirectory = options.DataDirectory ? options.DataDirectory
                 : same && g_session.DataDirectory[0] ? g_session.DataDirectory : nullptr;
-            // What the command line doesn't set, the same app keeps from its last start.
             *launch = options.Launch;
             if (same) launch->Inherit(g_session.Launch);
             return same;
@@ -70,7 +69,6 @@ namespace Harness::Cli
                 return;
             }
 
-            // Raw executable path: verify staleness and launch directly without building.
             if (app && IsPath(app))
             {
                 if (ResolveBuiltApp(LoadManifest(), app, executable, &name))
@@ -101,7 +99,6 @@ namespace Harness::Cli
                 }
             }
 
-            // --no-build: resolve from the existing manifest, check staleness, and launch.
             if (build.NoBuild)
             {
                 if (!ResolveBuiltApp(LoadManifest(project, build), app, executable, &name)) return;
@@ -112,7 +109,6 @@ namespace Harness::Cli
                 return;
             }
 
-            // Default: build (or hot-reload if running and only app sources changed) and launch.
             Manifest manifest;
             BuildTiming timing;
             bool prebuilt = false;

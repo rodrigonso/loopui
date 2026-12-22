@@ -24,9 +24,9 @@ template <typename TValue> struct SSparseSet
     u8* Alive;
     u32* FreeStack;
     SSparseSetInternal::Slot* Sparse;
-    SArena* Arena;       // A set made in an arena: everything is there, and growth leaves old blocks.
-    SArena* ValuesArena; // An owned set's values, alone so they grow in place and never move.
-    SArena* IndexArena;  // An owned set's IDs, liveness, free stack and table, rebuilt as it grows.
+    SArena* Arena;
+    SArena* ValuesArena;
+    SArena* IndexArena;
     u32 HighWater;
     u32 LiveCount;
     u32 FreeCount;
@@ -81,8 +81,6 @@ namespace SSparseSetInternal
         }
     }
 
-    // Backward-shift deletion: an entry after the hole moves into it unless its home lies
-    // cyclically within (hole, next]. The table is at most half full, so a gap ends the run.
     template <typename TValue> void RemoveFromSparse(SSparseSet<TValue>* set, u64 id)
     {
         const u32 mask = set->SparseCapacity - 1;
@@ -131,7 +129,6 @@ namespace SSparseSetInternal
             set->Values = values;
         }
 
-        // The index moves through scratch when it is rebuilt from the start of its own arena.
         if (set->IndexArena)
         {
             const SArenaTemp scratch = SArena_BeginScratch(set->IndexArena);
@@ -182,8 +179,6 @@ template <typename TValue> SSparseSet<TValue> SSparseSet_MakeInArena(SArena* are
     return set;
 }
 
-// A set in arenas of its own: its values never move, so pointers to them last while they live.
-// Free it with SSparseSet_Release.
 template <typename TValue> SSparseSet<TValue> SSparseSet_Make(u32 initialCapacity = 256, const char* name = "sparse set", size_t reserve = 0)
 {
     SArena* values = SArena_Create({ .Name = name, .Reserve = reserve });
@@ -274,7 +269,6 @@ template <typename TValue, typename Predicate> void SSparseSet_Prune(SSparseSet<
             set->LiveCount--;
         }
     }
-    // Rebuilding the table costs its size plus what is left; removing in place costs each removal.
     const u32 removed = set->FreeCount - firstFreed;
     if (removed == 0) return;
     if (removed >= set->LiveCount) SSparseSetInternal::RebuildSparse(set);

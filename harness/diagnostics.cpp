@@ -97,7 +97,6 @@ namespace Harness
             u32 DetailCount = 0;
         };
 
-        // file(line,column), file(line), file:line:column or file:line. Anything else names a tool.
         bool ParseLocation(Slice text, Location* at)
         {
             text = Trim(text);
@@ -121,7 +120,6 @@ namespace Harness
                 ++count;
                 end = colon;
             }
-            // A bare drive letter is not a file.
             if (!count || end <= 1) return false;
             at->File = Part(text, 0, end);
             at->Line = numbers[count - 1];
@@ -137,8 +135,6 @@ namespace Harness
             u32 MessageStart = 0;
         };
 
-        // ": error:", ": fatal error:", ": warning:" or ": note:", the first two with an optional
-        // code, as MSVC writes ": error C2065:" and its linker ": error LNK2019:".
         bool FindSeverity(Slice line, Found* found)
         {
             struct Word
@@ -177,7 +173,6 @@ namespace Harness
             return false;
         }
 
-        // clang and GCC end a warning with the flag that enables it: [-Wunused-variable].
         void SplitFlag(Diagnostic* diagnostic)
         {
             Slice& message = diagnostic->Message;
@@ -188,7 +183,6 @@ namespace Harness
             message = Trim(Part(message, 0, open));
         }
 
-        // A source excerpt clang prints under a diagnostic: "  263 | code" or "      |   ^".
         bool IsExcerpt(Slice line)
         {
             u32 i = 0;
@@ -269,9 +263,6 @@ namespace Harness
             }
         };
 
-        // CMake Error at CMakeLists.txt:12 (add_executable):
-        //   Cannot find source file:
-        // with the message indented on the lines after it, up to a line that isn't.
         Slice CMakeMessage(SArena* arena, Slice output, u32* next)
         {
             char* text = SArena_PushArrayRaw<char>(arena, c_maxText + 1);
@@ -313,7 +304,6 @@ namespace Harness
             if (line.Length && line.Text[line.Length - 1] == '\r') --line.Length;
             u32 next = stop + 1;
 
-            // Ninja prints the failed command after FAILED:; it holds nothing to read.
             if (StartsWith(line, "FAILED:"))
             {
                 while (next < output.Length && output.Text[next] != '\n') ++next;
@@ -323,7 +313,6 @@ namespace Harness
                 start = next;
                 continue;
             }
-            // A linker error without a source line continues on lines such as ">>> referenced by f.cpp:12".
             if (detail && last && (StartsWith(line, ">>>") || (line.Length && Blank(line.Text[0]) && !IsExcerpt(line))))
             {
                 const Slice item = Trim(line);
@@ -375,7 +364,6 @@ namespace Harness
                 if (last && last->NoteCount < c_maxNotes) last->Notes[last->NoteCount++] = { diagnostic.At, diagnostic.Message };
                 continue;
             }
-            // The compiler driver repeats the linker's failure, which the linker has already explained.
             if (StartsWith(diagnostic.Message, "linker command failed")) continue;
             SplitFlag(&diagnostic);
             if (count == c_maxRead) continue;

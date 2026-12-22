@@ -53,9 +53,6 @@ if(WIN32)
 
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
 
-    # CMake's MSVC defaults enable exceptions globally and use /Ob2 in Release. Keep
-    # Debug's exception model, but express the optimized Release contract without
-    # contradictory flags later on each target.
     string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
     string(APPEND CMAKE_CXX_FLAGS_DEBUG " /EHsc")
     string(REPLACE "/Ob2" "/Ob3" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
@@ -72,11 +69,6 @@ if(WIN32)
     if(LOOPUI_WARNINGS_AS_ERRORS)
         list(APPEND _loopui_common_compile_options /WX)
     endif()
-    # Fast math, with two exceptions that keep Release giving the values Debug does. NaN and
-    # infinity stay real values: under finite-math-only the compiler may assume no double is
-    # either, which folds every isnan and isfinite to a constant. And a division stays a division:
-    # reciprocal math turns x / 1000 into x * 0.001, which is a bit off, so a value rounded to
-    # 0.291 reads as 0.29100000000000004 and no longer equals 0.291.
     set(_loopui_release_compile_options
         /Gw
         /fp:fast
@@ -103,7 +95,6 @@ elseif(APPLE)
     if(LOOPUI_WARNINGS_AS_ERRORS)
         list(APPEND _loopui_common_compile_options -Werror)
     endif()
-    # As on Windows: fast math, with NaN and infinity kept and divisions exact.
     set(_loopui_release_compile_options
         -ffast-math
         -fno-finite-math-only
@@ -337,11 +328,6 @@ if(APPLE)
         loopui/renderer/metal/metal_text.mm)
 endif()
 
-# Every portable header, auto-discovered and compiled alone in a generated translation unit
-# below (with PCH disabled, LOOPUI_NO_SHORT_NAMES, and layering_assertions.h).
-#
-# This proves every portable header is self-contained and cannot transitively pull OS headers
-# into the portable layer without tripping a compile error.
 option(LOOPUI_BUILD_HEADER_CHECKS "Compile each portable header on its own" ${PROJECT_IS_TOP_LEVEL})
 if(LOOPUI_BUILD_HEADER_CHECKS)
     file(GLOB_RECURSE LOOPUI_PORTABLE_HEADERS CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -531,7 +517,6 @@ add_library(LoopUI ${_loopui_lib_type}
     ${LOOPUI_RENDERER_SOURCES}
     ${LOOPUI_UI_SOURCES})
 add_library(LoopUI::LoopUI ALIAS LoopUI)
-# Bump for incompatible changes to automation launch arguments or the wire protocol.
 set_property(TARGET LoopUI PROPERTY LOOPUI_AUTOMATION_PROTOCOL 4)
 target_compile_definitions(LoopUI PRIVATE
     "LOOPUI_AUTOMATION_PROTOCOL=$<TARGET_PROPERTY:LoopUI,LOOPUI_AUTOMATION_PROTOCOL>")
@@ -551,7 +536,6 @@ if(PROJECT_IS_TOP_LEVEL AND TARGET loopui_source_checks)
     add_dependencies(LoopUI loopui_source_checks)
 endif()
 target_precompile_headers(LoopUI PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/loopui/pch.h")
-# Lower layers include only their own prerequisites, never the UI precompiled header.
 set_source_files_properties(${LOOPUI_CORE_SOURCES} ${LOOPUI_PLATFORM_SOURCES}
     ${LOOPUI_RUNTIME_SOURCES} ${LOOPUI_RENDERER_SOURCES}
     loopui/core/memory/win32/win32_memory.cpp loopui/core/memory/macos/macos_memory.cpp
@@ -565,7 +549,6 @@ endif()
 loopui_configure_compilation(LoopUI)
 
 function(loopui_add_backend target)
-    # Private generated headers let CMake 3.28+ compile the core in parallel with shaders.
     if(POLICY CMP0154)
         cmake_policy(SET CMP0154 NEW)
     endif()
@@ -623,10 +606,6 @@ elseif(APPLE)
     target_link_libraries(LoopUI PUBLIC ${LOOPUI_MACOS_LIBRARIES})
 endif()
 
-# Self-containment checks. A separate object library so these single-include translation
-# units stay out of LoopUI.lib, and never precompiled — the PCH would define everything the
-# headers are being asked to declare for themselves. They guard LoopUI's own headers, so an
-# app that builds LoopUI as a subproject skips them by default.
 if(LOOPUI_BUILD_HEADER_CHECKS)
     add_library(LoopUIHeaderChecks OBJECT ${LOOPUI_SELF_CONTAINED_SOURCES})
     set_target_properties(LoopUIHeaderChecks PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)

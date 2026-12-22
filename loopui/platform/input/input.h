@@ -13,7 +13,6 @@ namespace Input
             Control = 1 << 1,
             Alt = 1 << 2,
             Super = 1 << 3,
-            // Only in stored chords: event masks hold the physical key, so test them with HasPrimaryModifier.
             Primary = 1 << 4,
         };
     }
@@ -274,7 +273,6 @@ namespace Input
 
     u16 GetPrimaryModifier();
 
-    // Ctrl on Windows, Cmd on macOS, in an event's physical mask or a chord's portable one.
     inline bool HasPrimaryModifier(u16 modifiers) { return (modifiers & (GetPrimaryModifier() | Modifier::Primary)) != 0; }
 
     u16 GetMultiSelectModifier();

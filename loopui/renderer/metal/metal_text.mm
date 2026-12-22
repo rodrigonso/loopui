@@ -300,15 +300,15 @@ namespace Renderer
         CGFloat CoreTextWeightOf(const FontSpec& font)
         {
             const CGFloat stops[9] = {
-                NSFontWeightUltraLight, // 100 Thin
-                NSFontWeightThin,       // 200 ExtraLight
-                NSFontWeightLight,      // 300 Light
-                NSFontWeightRegular,    // 400 Regular
-                NSFontWeightMedium,     // 500 Medium
-                NSFontWeightSemibold,   // 600 SemiBold
-                NSFontWeightBold,       // 700 Bold
-                NSFontWeightHeavy,      // 800 ExtraBold
-                NSFontWeightBlack,      // 900 Black
+                NSFontWeightUltraLight,
+                NSFontWeightThin,
+                NSFontWeightLight,
+                NSFontWeightRegular,
+                NSFontWeightMedium,
+                NSFontWeightSemibold,
+                NSFontWeightBold,
+                NSFontWeightHeavy,
+                NSFontWeightBlack,
             };
             const u16 w = font.ResolvedWeight();
             const u32 idx = std::min<u32>((u32)(w - 100u) / 100u, 8u);
@@ -407,7 +407,6 @@ namespace Renderer
             {
                 const CGFloat size = (CGFloat)resolved.Size;
                 const CGFloat weight = CoreTextWeightOf(resolved);
-                // Only request symbolic bold at 700 so 800/900 faces without the bold bit still match by weight trait.
                 const bool bold = resolved.ResolvedWeight() == (u16)FontWeight::Bold;
                 const bool italic = resolved.IsItalic();
                 const u8 features = resolved.ResolvedFeatures();
@@ -455,7 +454,6 @@ namespace Renderer
                 NSMutableDictionary* extraAttrs = nil;
                 if (primary && cascade && cascade.count > 0)
                 {
-                    // Preserve CoreText's language-aware default cascade behind the explicit fallback chain.
                     CFArrayRef systemCascade = CTFontCopyDefaultCascadeListForLanguages(primary, nullptr);
                     if (systemCascade)
                     {
@@ -525,8 +523,6 @@ namespace Renderer
             return (u16)min(65535u, (u32)lroundf(physical * 64.0f));
         }
 
-        // Transparent pixels around each symbol in the atlas, so sampling never reaches a neighbour.
-        // They are not part of the symbol's size.
         constexpr u32 c_symbolPadding = 2;
         f32 SymbolContentExtent(u16 rasterExtent) { return (f32)(rasterExtent > 2u * c_symbolPadding ? rasterExtent - 2u * c_symbolPadding : 0u); }
 
@@ -1068,7 +1064,6 @@ namespace Renderer
 
         bool ShapeCoreText(const Text::ShapeRequest& request, SArena* arena, Text::ShapedText* outText)
         {
-            // The shaped text stays in the arena; a failure gives back what it took.
             const SArenaTemp start = SArena_BeginTemp(arena);
             FontCacheEntry baseFont = {};
             CoreTextShapedOwner* owner = CreateCoreTextOwner(request, &baseFont);
@@ -1287,8 +1282,6 @@ namespace Renderer
 
     namespace GlyphAtlas::Backend
     {
-        // A plot evicted this frame can still be read by a command buffer that has not
-        // retired, so the atlas must hold a plot back for at least the in-flight depth.
         static_assert(c_maxFramesInFlight <= GlyphAtlas::c_plotEvictionGraceFrames,
             "GlyphAtlas::c_plotEvictionGraceFrames must cover the renderer's frames in flight");
 
@@ -1327,7 +1320,6 @@ namespace Renderer
             @autoreleasepool
             {
                 LoopUIMetalOwner* owner = MetalOwner();
-                // Glyph blits must finish before the frame opens its render encoder.
                 if (!owner.CommandBuffer || owner.RenderEncoder) return false;
                 const u32 stagingBytesPerRow = (bytesPerRow + c_blitRowAlignment - 1) & ~(c_blitRowAlignment - 1);
                 const u32 byteCount = stagingBytesPerRow * height;
@@ -1392,7 +1384,6 @@ namespace Renderer
             CGGlyph glyph = (CGGlyph)request.GlyphIndex;
             CGRect bounds = CTFontGetBoundingRectsForGlyphs(font, kCTFontOrientationHorizontal, &glyph, nullptr, 1);
             const GlyphBox box = ComputeGlyphBox(bounds, request.PhaseX, request.PhaseY);
-            // The atlas can't hold a glyph larger than a page: refuse it before allocating its pixels.
             if (box.Width > GlyphAtlas::c_pageDimension || box.Height > GlyphAtlas::c_pageDimension
                 || !EnsureRasterScratch(&g_textState->GrayScratch, box.Width, box.Height, false))
             {

@@ -11,7 +11,6 @@ namespace UI::Pagination
     {
         constexpr u32 c_maxTokens = 64;
 
-        // Token value 0 represents an ellipsis; non-zero values are 1-based page numbers.
         u32 BuildPageTokens(u32 currentPage, u32 pageCount, u32 boundary, u32 sibling, u32* outTokens, u32 maxTokens)
         {
             if (pageCount == 0 || maxTokens == 0) return 0;
@@ -150,7 +149,6 @@ namespace UI::Pagination
         {
             u32 tokens[c_maxTokens];
             const u32 tokenCount = BuildPageTokens(page, effectiveCount, options._BoundaryCount, options._SiblingCount, tokens, c_maxTokens);
-            // Keep short page numbers square like the arrows; allow wider numbers to grow.
             const Padding pagePadding(ComponentPadding(size).Top, Sp(Theme::Spacing::XS));
             u32 ellipsisIndex = 0;
             for (u32 i = 0; i < tokenCount; ++i)

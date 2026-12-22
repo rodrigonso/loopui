@@ -1,7 +1,3 @@
-# Generates the portable icon enum and platform lookup tables from icon_catalog.txt.
-# Fluent names are validated against Microsoft's table; -FontPath also checks the font cmap.
-# -EmitMacOS requires every entry to define sf= or explicitly use sf=none.
-
 param(
     [string]$CatalogPath = (Join-Path $PSScriptRoot 'icon_catalog.txt'),
     [string]$MarkdownPath = '',
@@ -47,17 +43,6 @@ function Assert-NoProblems(
     Write-Host "gen_icon_catalog: $($Problems.Count) $Subject problem(s):" -ForegroundColor Red
     $Problems | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
     throw 'gen_icon_catalog: aborting without writing output.'
-}
-
-function New-GeneratedText(
-    [string]$Source,
-    [string]$Command = 'pwsh -File tools/icons/gen_icon_catalog.ps1'
-) {
-    $text = [System.Text.StringBuilder]::new()
-    $null = $text.AppendLine('// GENERATED FILE - do not edit by hand.')
-    $null = $text.AppendLine("// Source: $Source")
-    $null = $text.AppendLine("// Regenerate: $Command")
-    return $text
 }
 
 function Write-GeneratedText([string]$Path, [System.Text.StringBuilder]$Text) {
@@ -179,7 +164,6 @@ function Read-SemanticEntries([string]$Path, [hashtable]$FluentByName) {
     return $entries
 }
 
-# ── Read and validate sources ────────────────────────────────────────────
 if ($MarkdownPath) {
     Write-Host "gen_icon_catalog: reading $MarkdownPath"
     $markdown = Get-Content -Raw -Encoding UTF8 $MarkdownPath
@@ -193,7 +177,6 @@ $fluentRows = $fluent.Rows
 $entries = Read-SemanticEntries $CatalogPath $fluent.ByName
 Write-Host "gen_icon_catalog: docs table has $($fluentRows.Count) icons"
 
-# ── Optional: cross-check codepoints against the shipped font ────────────
 if ($FontPath) {
     if (-not (Test-Path $FontPath)) { throw "gen_icon_catalog: font not found: $FontPath" }
     $py = (Get-Command python -ErrorAction SilentlyContinue)
@@ -215,28 +198,22 @@ print('MISSING:' + ','.join(hex(c) for c in missing))
     }
 }
 
-# ── Generate platform tables ─────────────────────────────────────────────
-$iconIds = New-GeneratedText 'tools/icons/icon_catalog.txt'
+$iconIds = [System.Text.StringBuilder]::new()
 foreach ($entry in $entries) {
     $null = $iconIds.AppendLine("LOOPUI_ICON($($entry.Portable))")
 }
 
-$fluentIds = New-GeneratedText 'Microsoft Segoe Fluent Icons documentation'
-$fluentCatalogCodepoints = New-GeneratedText 'Microsoft Segoe Fluent Icons documentation'
+$fluentIds = [System.Text.StringBuilder]::new()
+$fluentCatalogCodepoints = [System.Text.StringBuilder]::new()
 foreach ($row in $fluentRows) {
     $null = $fluentIds.AppendLine(('            {0} = 0x{1:X4},' -f $row.Name, $row.Code))
     $null = $fluentCatalogCodepoints.AppendLine(('        0x{0:X4},' -f $row.Code))
 }
 
-$fluentCodepoints = New-GeneratedText 'tools/icons/icon_catalog.txt'
-$null = $fluentCodepoints.AppendLine('        0, // None')
+$fluentCodepoints = [System.Text.StringBuilder]::new()
+$null = $fluentCodepoints.AppendLine('        0,')
 foreach ($entry in $entries) {
-    $note = if ($entry.Portable -eq $entry.Platform) {
-        $entry.Portable
-    } else {
-        "$($entry.Portable) -> $($entry.Platform)"
-    }
-    $null = $fluentCodepoints.AppendLine(('        0x{0:X4}, // {1}' -f $entry.Code, $note))
+    $null = $fluentCodepoints.AppendLine(('        0x{0:X4},' -f $entry.Code))
 }
 
 $aliased = ($entries | Where-Object { $_.Portable -ne $_.Platform }).Count
@@ -246,7 +223,6 @@ Write-Host "gen_icon_catalog: $($entries.Count) icons ($aliased renamed for port
     @{ Path = $FluentCodepointsOutPath; Text = $fluentCodepoints }
 ) | ForEach-Object { Write-GeneratedText $_.Path $_.Text }
 
-# ── Emit the macOS SF Symbols table ──────────────────────────────────────
 $unmapped = @($entries | Where-Object { $null -eq $_.Sf })
 if ($EmitMacOS) {
     if ($unmapped.Count -gt 0) {
@@ -258,7 +234,7 @@ if ($EmitMacOS) {
         throw "gen_icon_catalog: refusing to emit a macOS table with undecided icons."
     }
 
-    $symbols = New-GeneratedText 'tools/icons/icon_catalog.txt' 'pwsh -File tools/icons/gen_icon_catalog.ps1 -EmitMacOS'
+    $symbols = [System.Text.StringBuilder]::new()
     $null = $symbols.Insert(0, @'
 #pragma once
 #include "loopui/renderer/icons/icons.h"
@@ -270,13 +246,9 @@ if ($EmitMacOS) {
     $null = $symbols.AppendLine('{')
     $null = $symbols.AppendLine('    inline constexpr const SChar* c_sfSymbolNames[] =')
     $null = $symbols.AppendLine('    {')
-    $null = $symbols.AppendLine('        nullptr, // None')
+    $null = $symbols.AppendLine('        nullptr,')
     foreach ($entry in $entries) {
-        if ($entry.Sf -eq 'none') {
-            $null = $symbols.AppendLine(('        nullptr, // {0}' -f $entry.Portable))
-        } else {
-            $null = $symbols.AppendLine(('        S("{0}"), // {1}' -f $entry.Sf, $entry.Portable))
-        }
+        $null = $symbols.AppendLine($(if ($entry.Sf -eq 'none') { '        nullptr,' } else { "        S(`"$($entry.Sf)`")," }))
     }
     $null = $symbols.AppendLine('    };')
     $null = $symbols.AppendLine('    static_assert(LoopUI::ArrayCount(c_sfSymbolNames) == (u32)Id::Count);')

@@ -244,7 +244,6 @@ namespace Harness::Cli::GalleryApp
                 UI::ColorPicker::Options{}.Width(UI::SizeFill()).Presets(presets, count));
             if (!picked.Changed) return;
 
-            // Preserve theme-aware accents when a preset is picked or restored with Escape.
             for (u32 i = 0; i < count; ++i)
             {
                 if (picked.Value != presets[i]) continue;

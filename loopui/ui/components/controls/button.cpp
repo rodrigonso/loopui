@@ -55,7 +55,6 @@ namespace UI::Button
 
         bool CanInlineLabel(const TextOptions& o)
         {
-            // The inline path has no child to own interaction, layout or renderer overrides.
             if (o._Selectable || o._Size) return false;
             const ElementLayout& l = o.Layout;
             const ElementStyleOptions& s = o.Style;

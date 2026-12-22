@@ -10,9 +10,6 @@ configuration=Debug
 configure_only=0
 run_tests=0
 test_filter=
-# Links the harness into Release builds of HARNESS apps, so the loopui CLI can drive them.
-# Release builds leave it out otherwise, so they ship without it. Every run sets the choice for
-# the build tree: a run without the option takes the harness back out.
 hot_reload=OFF
 source_dir=
 targets=
@@ -28,7 +25,6 @@ while [ $# -gt 0 ]; do
         --target) [ $# -gt 1 ] || usage; targets="${targets:+$targets }$2"; shift ;;
         --keep-going) keep_going=1 ;;
         --cli) [ $# -gt 1 ] || usage; cli_path=$2; shift ;;
-        # An app that consumes LoopUI via the SDK.
         --source-dir) [ $# -gt 1 ] || usage; source_dir=$2; shift ;;
         -h|--help) usage ;;
         *) usage ;;
@@ -76,8 +72,6 @@ preset=macos-arm64
 build_root="$repo_root/build/cmake/$preset"
 
 cd "$repo_root"
-# A configured tree regenerates itself during the build when a CMake file changes, so
-# configuring again would only add time to every build, unless the hot-reload choice or SDK changed.
 cached_hot_reload=$(sed -n 's/^LOOPUI_HOT_RELOAD:BOOL=//p' "$build_root/CMakeCache.txt" 2>/dev/null || true)
 cached_sdk_dir=$(sed -n 's/^LoopUI_DIR:[^=]*=//p' "$build_root/CMakeCache.txt" 2>/dev/null || true)
 sdk_cmake_dir="$framework_root/cmake"
@@ -106,7 +100,6 @@ fi
 if [ "$configure_only" -eq 0 ]; then
     set -- --build "$build_root" --config "$configuration"
     if [ -n "$targets" ]; then
-        # shellcheck disable=SC2086
         set -- "$@" --target $targets
     fi
     if [ "$keep_going" -eq 1 ]; then

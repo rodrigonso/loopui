@@ -32,7 +32,6 @@ namespace EventQueue
             if (queue->Capacity == c_maxCapacity) return false;
             const size_t bytes = sizeof(Event) * queue->Capacity;
             S_FAIL_IF(!SArena_Extend(queue->Storage, queue->Events, bytes, 2 * bytes));
-            // The ring is full. Only the prefix before Head wrapped around.
             memcpy(queue->Events + queue->Capacity, queue->Events, sizeof(Event) * queue->Head);
             queue->Capacity *= 2;
             return true;

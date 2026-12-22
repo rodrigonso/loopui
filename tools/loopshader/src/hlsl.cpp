@@ -29,8 +29,6 @@ namespace LoopShader
             {
                 const auto& name = st.name.text;
                 out << "struct T_" << name << " {\n";
-                // FXC packs signatures in declaration order. Keep vertex-only planes
-                // after the varyings shared with the pixel shader.
                 for (bool clip : {false, true})
                     for (const auto& f : st.fields)
                     {

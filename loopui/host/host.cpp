@@ -73,7 +73,6 @@ namespace Host
     void InitializeProcess(const ProcessDesc& desc)
     {
         S_FAIL_IF(g_process, S("The process is already initialized"));
-        // Released last, after the check for arenas left live, so it isn't counted itself.
         SArena* arena = SArena_Create({ .Name = "process", .Flags = SArenaFlag::Untracked });
         g_process = SArena_Push<ProcessState>(arena);
         g_process->Arena = arena;
@@ -141,7 +140,6 @@ namespace Host
         bool Dropping = false;
 
         bool Held() const { return Buttons || Contacts || Keys || Scrolling || Magnifying || Dropping; }
-        // Passive pointer motion is not an interaction.
         bool Track(const Input::Event& event);
     };
 
@@ -305,7 +303,6 @@ namespace Host
                 context->UserQuietAtUs = EventQueue::Now(context->Runtime.Events) + c_userQuietUs;
                 if (context->SyntheticGestures.Held())
                 {
-                    // Cancel before routing the user's event. A synthetic release could click or drop.
                     if (kind != EventKind::InputReset)
                         UI::Internal::PushEvent({ .Kind = EventKind::InputReset, .TimestampUs = input.TimestampUs });
                     context->SyntheticGestures = {};
@@ -314,7 +311,6 @@ namespace Host
             if (kind == EventKind::MouseMove)
             {
                 context->NativePosition = input.Position;
-                // Passive motion must not redirect a synthetic press or drag.
                 if (context->AutomatedPointer && acting && !driver->NeedsObservation(context->InputRevision)) return;
                 context->AutomatedPointer = false;
             }
@@ -389,7 +385,6 @@ namespace Host
             wakeAt(context->AttachDecision.ExpiresUs);
             if (const auto* driver = context->Driver)
             {
-                // Refresh an otherwise idle window when a time-based driver state changes.
                 wakeAt(driver->ExpiresUs);
                 if (!context->NativeGestures.Held() && context->UserQuietAtUs < driver->ExpiresUs) wakeAt(context->UserQuietAtUs);
             }
@@ -452,11 +447,9 @@ namespace Host
         S_FAIL_IF(!desc.App || !desc.Events, S("A context needs an app and an event queue"));
         S_FAIL_IF(!desc.Headless && !desc.App->Build, S("An app with UI needs a Build callback"));
 
-        // One of each per context, holding the app's data at its scale: reserved generously, once.
         SArena* arena = SArena_Create({ .Name = "permanent", .Reserve = 16ULL << 30 });
         Context* context = SArena_Push<Context>(arena);
         context->PermanentArena = arena;
-        // Kept to the recent peak; debug builds guard it, so memory kept past a frame faults.
         context->FrameArena = SArena_Create({ .Name = "frame", .Reserve = 16ULL << 30, .Trim = SArenaTrim::Adaptive, .RetainFloor = 256 * 1024,
             .TrimMinimum = 1024 * 1024, .GuardResets = Host::Internal::c_frameMemory });
         context->App = *desc.App;
@@ -668,7 +661,6 @@ namespace Host
 
         SEvent* OffscreenWake = nullptr;
         Size32 Size = {};
-        // The local time, in Time::Internal::ToLocalMs's milliseconds, when TimeUs was c_startTimeUs.
         i64 ClockBaseMs = 0;
     };
 
@@ -886,7 +878,6 @@ namespace Host
     {
         S_FAIL_IF(!instance || !app, S("CreateApp needs a host and app config"));
         S_FAIL_IF(instance->Context != nullptr, S("DestroyApp must be called before CreateApp"));
-        // Frame time starts again; the local time carries on.
         Offscreen(instance)->ClockBaseMs = LocalMs(instance);
         instance->TimeUs = c_startTimeUs;
         instance->Last = {};

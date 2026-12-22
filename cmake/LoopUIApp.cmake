@@ -41,9 +41,6 @@ function(_loopui_validate_windows_manifest target path)
             "WINDOWS_MANIFEST is not a side-by-side assembly manifest: ${path}")
     endif()
 
-    # LoopUI lays out in device-independent pixels and reports the Windows 10
-    # feature level, so a replacement manifest that omits either setting renders
-    # blurry or takes compatibility shims. Both failures look like framework bugs.
     if(NOT _contents MATCHES "dpiAware")
         list(APPEND _missing "dpiAwareness windowsSetting")
     endif()
@@ -315,8 +312,6 @@ function(_loopui_macos_app_sources target macos_icon resource_root resource_name
     set(${icon_name} "${_icon_name}" PARENT_SCOPE)
 endfunction()
 
-# ENTRY names the object library that supplies the entry point, if one does;
-# CONSOLE gives a Windows console program, for tests.
 function(_loopui_add_executable target)
     cmake_parse_arguments(PARSE_ARGV 1 ARG "CONSOLE"
         "ENTRY;PCH;WINDOWS_ICON;WINDOWS_MANIFEST;MACOS_ICON;MACOS_BUNDLE_IDENTIFIER;RESOURCE_ROOT"
@@ -732,8 +727,6 @@ function(loopui_add_shader target name source)
     endif()
 endfunction()
 
-# Registers a CTest test that runs the loopui CLI with COMMAND's arguments, such as
-# `test MyApp --session ctest`. PROPERTIES are set on the test.
 function(loopui_add_harness_test name)
     cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "COMMAND;PROPERTIES")
     if(NOT ARG_COMMAND)
@@ -755,9 +748,6 @@ function(loopui_add_harness_test name)
     endif()
 endfunction()
 
-# A test program with its own main, which drives apps in offscreen hosts through the automation
-# engine, and links LoopUI::Harness to read crash reports. It is built like an app, so the renderer finds its resources, and is
-# registered with CTest.
 function(loopui_add_test target)
     cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "SOURCES")
     if(ARG_KEYWORDS_MISSING_VALUES OR ARG_UNPARSED_ARGUMENTS OR NOT ARG_SOURCES)

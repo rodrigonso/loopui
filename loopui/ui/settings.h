@@ -32,10 +32,8 @@ namespace UI::Settings
     Theme::Accent GetAccent();
     void SetCustomAccent(Color color);
     Opt<Color> GetCustomAccent();
-    // Whether the active theme follows the accent, so an accent picker can disable itself when it doesn't.
     bool IsAccentApplied();
 
-    // Replaces every theme's UI font family and base font size, which every Em and Sp scales from.
     bool SetTypography(Font::Family fontFamily, u32 fontSize);
     Font::Family GetFontFamilyOverride();
     u32 GetFontSizeOverride();
@@ -59,7 +57,6 @@ namespace UI::Settings
     SurfaceMaterial GetSurfaceMaterial();
     void SetSurfaceMaterial(SurfaceMaterial material);
 
-    // The saved preference. GetEnvironment().WindowMaterial reports the effective material.
     WindowMaterial GetWindowMaterial();
     void SetWindowMaterial(WindowMaterial material);
 

@@ -25,8 +25,6 @@ namespace LoopUI
     inline constexpr f32 HALF_PI = 1.57079632f;
 }
 
-// Consumers embedding LoopUI alongside `using namespace std;` or custom `S`/`PI`/`min`/`max`
-// identifiers can define LOOPUI_NO_SHORT_NAMES before including LoopUI headers.
 #ifndef LOOPUI_NO_SHORT_NAMES
 #ifndef S
 #define S(str) LOOPUI_S(str)
@@ -102,8 +100,6 @@ struct Color
     constexpr Color(u8 r, u8 g, u8 b, u8 a = 255) : R(r), G(g), B(b), A(a) {}
     static constexpr Color Rgb(u32 rrggbb) { return Color((u8)(rrggbb >> 16), (u8)(rrggbb >> 8), (u8)rrggbb, 255); }
     static constexpr Color Rgba(u32 rrggbbaa) { return Color((u8)(rrggbbaa >> 24), (u8)(rrggbbaa >> 16), (u8)(rrggbbaa >> 8), (u8)rrggbbaa); }
-    // Color(0xRRGGBB): six hex digits, opaque. More than six don't compile, since an integer can't
-    // say whether 0xFF000080 is red at half alpha or alpha first; that is Color::Rgba.
     consteval Color(u32 rrggbb) : R((u8)(rrggbb >> 16)), G((u8)(rrggbb >> 8)), B((u8)rrggbb), A(255)
     {
         if (rrggbb > 0xFFFFFF) Color_HexTakesSixDigits_UseColorRgbaForAlpha();

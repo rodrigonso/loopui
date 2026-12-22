@@ -95,7 +95,6 @@ namespace Ipc
             if (lstat(path, &info)) return errno == ENOENT ? Result::Success : Result::Error;
             if (!S_ISSOCK(info.st_mode) || info.st_uid != geteuid()) return Result::AlreadyExists;
 
-            // A crashed listener can leave its socket behind when the OS reuses its PID.
             Connection probe;
             const auto status = Connect(endpoint, &probe, 0);
             Close(&probe);

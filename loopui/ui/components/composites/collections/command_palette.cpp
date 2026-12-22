@@ -215,7 +215,6 @@ namespace UI::CommandPalette
         if (bar.Input.Changed) UI::RequestNextFrame(UI::FrameReason::Input);
         ListView::Params listParams = {};
         listParams.Rows = params.Rows;
-        // The caller built these rows before this frame's filter edits.
         bar.Nav.ApplyToList(state->List, listParams, bar.Input.Changed);
 
         ListView::BeginBody(S("__cp_list"), state->List, listParams, ListCore::Embedded(size, true, suppressFocusRing), body);

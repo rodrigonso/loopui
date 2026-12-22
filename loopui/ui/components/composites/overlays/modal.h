@@ -38,8 +38,6 @@ namespace UI::Modal
             _Title = t;
             return *this;
         }
-        // The message wraps to the panel's width; `text` overrides its style, as `.TextWrap(UI::TextWrap::NoWrap)
-        // .TextOverflow(Renderer::TextOverflow::Ellipsis)` does to keep a path on one line.
         Options& Message(const SChar* m, const TextOptions& text = {})
         {
             _Message = m;

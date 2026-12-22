@@ -117,7 +117,6 @@ namespace UI::PickerCore
         const Border border = surface.Layout.Border.Or(Border{});
         const Corners corners = Chrome::InnerCorners(surface);
 
-        // Size for the unfiltered list so typing doesn't move the popup.
         const bool searchable = options._Searchable && layout.SearchID;
         RowHeight = ControlMinHeight(Size).Value;
         i64 rows = min(layout.Count, (i64)options._MaxRows);
@@ -157,7 +156,6 @@ namespace UI::PickerCore
         });
         popup.SearchID = bar.Input.Box->ID;
         popup.Nav = bar.Nav;
-        // Close can clear the input before the trigger's snapshot is published.
         SearchText = CopyFrameString(search.Text());
         return popup;
     }
@@ -165,7 +163,6 @@ namespace UI::PickerCore
     Overlay::FlyoutResult EndListFlyout(Overlay::FlyoutState* core, SearchField& search)
     {
         const auto result = Overlay::EndFlyout(core);
-        // The overlay can dismiss itself without going through the picker's Close.
         if (result.Closed) search.Reset();
         return result;
     }

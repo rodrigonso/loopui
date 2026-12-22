@@ -401,7 +401,6 @@ namespace UiTests
                 state.Posted = true;
             }
         }, &probe);
-        // Put the inner scroller under the centre so automation tries the outer margin.
         DO(app->Engine, "scroll outer --by 0,60 --wait");
         probe.Armed = true;
         FAILS(app->Engine, "scroll outer --by 0,10", "interrupted");

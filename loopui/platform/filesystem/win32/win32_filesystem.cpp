@@ -24,8 +24,6 @@ u32 FileSystem::Internal::RootLength(const SChar* path, u32 length)
     if (!slash(path[0])) return 0;
     if (length < 2 || !slash(path[1])) return 1;
 
-    // UNC roots include both the server and share. Device paths instead begin with
-    // a volume (including its trailing separator), unless explicitly marked UNC.
     u32 server = 2;
     if (length >= 4 && (path[2] == '?' || path[2] == '.') && slash(path[3]))
     {
@@ -71,15 +69,11 @@ u64 FileSystem::GetSize(const SChar* path)
 {
     if (!path) return 0;
 
-    // Read from the directory entry rather than opening the file, so a file another process holds
-    // open still reports its size.
     WIN32_FILE_ATTRIBUTE_DATA info = {};
     if (!::GetFileAttributesExW(ToWide(path), GetFileExInfoStandard, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return 0;
     return ((u64)info.nFileSizeHigh << 32) | info.nFileSizeLow;
 }
 
-// Reads share the file every way, as macOS does, so a file another program has open, even for
-// writing, can still be read.
 FileSystem::File FileSystem::Internal::OpenForRead(const SChar* path, u64* size)
 {
     constexpr DWORD c_readShare = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;

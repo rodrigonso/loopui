@@ -941,7 +941,6 @@ namespace Harness::Cli
         {
             const SArenaTemp temp = SArena_BeginTemp(g_arena);
             auto batch = Json::MakeArray(g_arena, 64);
-            // Bound JSON escaping at six bytes per code unit. A single command fits if its normal args message fits.
             u64 bytes = 3;
             for (u32 i = first; i < count; ++i)
             {
@@ -983,7 +982,6 @@ namespace Harness::Cli
         if ((!prepared && !PreparePaths(g_arena, arguments, nullptr)) || !Attach()) return;
         auto message = Object();
         Set(&message, S("args"), CommandArguments(arguments));
-        // The app answers once its own wait ends. It reports any arguments that don't parse.
         Automation::Command command;
         Json::Value error, reply;
         Automation::Parse(g_arena, arguments.Values + 1, arguments.Count - 1, &command, &error);

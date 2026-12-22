@@ -84,7 +84,6 @@ namespace Harness::Cli::ViewApp
             return UI::Animation::To(&animation, expanded ? 1.0f : 0.0f, durationMs, UI::Animation::Easing::SmoothStep);
         }
 
-        // Reveal a run as one block, clipping only the last visible command.
         i64 ClipRun(UI::ListView::RowInfo* infos, i64 first, i64 end, f32 reveal)
         {
             f32 height = 0.0f;
@@ -265,7 +264,6 @@ namespace Harness::Cli::ViewApp
                     if (e.Expanded) options.SuppressHoverOverlay().SuppressPressedOverlay().SetCursor(UI::Cursor::Arrow);
                     UI::ListView::BeginRow(log.List, i, options.Column().Padding(UI::Padding(0))
                         .AlignItems(UI::AlignItems::Stretch).Overflow(UI::Overflow::Hidden));
-                    // SurfaceControl can be translucent, so keep the line outside the icon.
                     if (i > 0 && rows[i - 1].Entry) UI::MakeElement(S("connector_before"), connector.Inset(
                         UI::Inset(0, UI::InsetAuto, max(0, (i32)infos[i].Height - nodeTop), centerX)));
                     if (i + 1 < count && rows[i + 1].Entry) UI::MakeElement(S("connector_after"), connector.Inset(
@@ -341,7 +339,6 @@ namespace Harness::Cli::ViewApp
             .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::SurfaceSubtle)).Padding(padding));
         if (docked)
         {
-            // SplitView positions the first pane; View preserves the trailing pane's width.
             const u32 available = window - frame.Left - gap;
             if (!Split) Split = UI::SplitView::MakeState(1.0f - (f32)UI::Sp(DefaultWidth) / available);
             UI::SplitView::SetPosition(Split, (f32)(available - width));
@@ -365,7 +362,6 @@ namespace Harness::Cli::ViewApp
             buildCanvas(p, frame);
             if (!compact && reveal > 0.0f)
             {
-                // Slide the full-width timeline without reflowing expanded details.
                 const i32 offset = (i32)roundf((reveal - 1.0f) * width);
                 Build(p, UI::ElementOptions{}.Position(UI::Position::Absolute)
                     .Inset(UI::Inset(frame.Top, offset, frame.Bottom, UI::InsetAuto)).Width(UI::SizePixels(width)));

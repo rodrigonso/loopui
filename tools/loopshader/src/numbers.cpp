@@ -87,7 +87,6 @@ namespace LoopShader
         e.integer = value;
     }
 
-    // Unsuffixed integers keep their value until the surrounding expression fixes their type.
     void Materialize(Expr& e, const std::string& type, bool explicitUnsigned)
     {
         if (e.type != AbstractInt || (type != "u32" && type != "i32" && type != "f32")) return;

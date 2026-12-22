@@ -34,7 +34,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The image's preinstalled LLVM can be older than its MSVC STL accepts (STL 14.52 needs Clang 22).
       - name: Ensure LLVM 22
         shell: pwsh
         run: |
@@ -65,8 +64,6 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tools/ci/verify-build.ps1 -Architecture x64 -Configuration Debug
 
-      # Ninja Multi-Config shares the x64 build tree with Static Debug above, and ARM64 cross-compiles
-      # on this same host, so running Release here avoids extra VM boots and LLVM installs.
       - name: Build and verify Release x64 and ARM64, run x64 unit tests
         if: github.event_name == 'push'
         shell: pwsh

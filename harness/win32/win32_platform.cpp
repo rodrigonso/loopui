@@ -300,7 +300,6 @@ namespace Harness::Platform
         bool launched = false;
         if (output != INVALID_HANDLE_VALUE && input != INVALID_HANDLE_VALUE)
         {
-            // Only these handles are inherited, so the app never holds the caller's output pipe open.
             HANDLE handles[2] = { output, input };
             SIZE_T size = 0;
             InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
@@ -317,7 +316,6 @@ namespace Harness::Platform
                     startup.StartupInfo.hStdOutput = output;
                     startup.StartupInfo.hStdError = output;
                     startup.lpAttributeList = attributes;
-                    // A crash must end the process rather than wait on an error dialog nobody sees.
                     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
                     PROCESS_INFORMATION information = {};
                     const DWORD flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW

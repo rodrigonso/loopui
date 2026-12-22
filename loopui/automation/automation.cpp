@@ -305,14 +305,12 @@ namespace Automation
 
         void NotifyInput(Host::AutomationAction action, const Json::Value* identity = nullptr)
         {
-            // Suppress helper gestures such as the focus click inside a type command.
             if (!g->Driver || g->Driver->InputAction != action.Kind) return;
             g->Driver->LastInputUs = EventQueue::Now(Host::GetEvents(g->Host));
             if (identity) action.Target = UI::ElementID(IdentityValue(identity));
             Host::NotifyAutomationAction(g->Host, action);
         }
 
-        // Snapshot values die with the next frame's snapshot; identities that must outlive one are copied.
         Json::Value Keep(const Json::Value* identity) { return String(identity) ? Text(Json::AsString(identity)) : Json::MakeNull(); }
         const Json::Value* ByIdentity(const Json::Value* identity)
         {
@@ -342,7 +340,6 @@ namespace Automation
             const auto* data = Field(element, S("data"));
             return Equal(Field(data, S("text")), text) || Equal(Field(data, S("label")), text);
         }
-        // With a type, an element also shows the text when it holds an element that does, as a row holds its title.
         bool ShowsText(const Json::Value* element, const Json::Value* text, bool holds)
         {
             if (Shows(element, text)) return true;
@@ -506,8 +503,6 @@ namespace Automation
             *found = min(*found + 1, limit);
         }
 
-        // Populates typeSuggestions (close mounted types) or mountedTypes (all unique mounted types)
-        // when the requested --type does not match any mounted element.
         void AddTypeHint(const Json::Value* selector, Json::Value* dest)
         {
             if (!selector || !Json::IsObject(selector)) return;
@@ -939,8 +934,6 @@ namespace Automation
             for (u32 i = 0; i < count; ++i)
             {
                 if (!Button(button, true, modifiers) || !Step()) return false;
-                // Something that landed in the press's frame, such as a completion, can move the target
-                // from under the pointer, and the release then misses it.
                 const auto* moved = ByIdentity(&identity);
                 const auto* to = GeometryBox(moved, S("hit"));
                 if (i == 0 && !Equal(to, &from) && (!to || !PointIn(at, to)))
@@ -1137,8 +1130,6 @@ namespace Automation
             const auto* routed = Field(Pointer(), S("scroll"));
             if (!target || !Field(target, S("scroll")) || Equal(routed, &identity)) return true;
 
-            // The container's centre landed on a nested scrollable descendant; aim at an
-            // unobstructed margin point on the container so wheel events scroll it directly.
             const auto* hit = GeometryBox(target, S("hit"));
             const i32 w = hit ? (i32)Number(hit, S("width")) : 0;
             const i32 h = hit ? (i32)Number(hit, S("height")) : 0;
@@ -1179,8 +1170,6 @@ namespace Automation
                 ScrollAdjustment adj;
                 if (!FindScrollAdjustment(el, &adj)) break;
 
-                // If the scrollable ancestor itself is clipped inside an outer scrollable container,
-                // scroll the outer container first so Aim() can reach the inner scroller.
                 for (u32 depth = 0; depth < 8 && IsClipped(adj.Ancestor); ++depth)
                 {
                     ScrollAdjustment outer;
@@ -1423,7 +1412,6 @@ namespace Automation
 
         bool ReportWait(const Command& c, const Report& report, u32 frames, bool matches)
         {
-            // A timeout after an action describes its result; it must not invite a retry.
             const bool afterAction = c.Wait;
             if (afterAction) Set(&g->Result, S("settled"), Json::MakeBool(matches));
             if (matches || afterAction) Set(&g->Result, S("frames"), Json::MakeNumber(frames));
@@ -1438,15 +1426,11 @@ namespace Automation
             return afterAction || Fail(Target(c) ? S("condition_timeout") : S("settle_timeout"));
         }
 
-        // Waits for c's condition, or after an action (c.Wait) for the app to settle.
         bool WaitFor(const Command& c)
         {
-            // Virtual time runs flat out for ten seconds of frames, then at the clock's pace, so a long
-            // wait on real work doesn't race through the app's own timers.
             constexpr u32 c_fastFrames = 600;
             const bool condition = !c.Wait && Target(c);
             const bool virtualTime = !c.UserIdle && EventQueue::HasVirtualTime(Host::GetEvents(g->Host));
-            // An animation that never ends shouldn't hold every settle for the full default timeout.
             const u32 maxFrames = virtualTime && !condition && !c.TimeoutMs ? c_fastFrames : UINT32_MAX;
             const u64 deadline = Time::GetTickCountUs() + (u64)(c.TimeoutMs ? c.TimeoutMs : DefaultTimeoutMs) * 1000;
             for (u32 frames = 0;;)
@@ -1474,7 +1458,6 @@ namespace Automation
                     }
                     const bool paced = background || frames >= c_fastFrames;
                     if (paced) SThreadSleep(DefaultFrameDeltaUs / 1000);
-                    // Nothing moves until a delayed task is due, so skip straight to it.
                     const u64 nowUs = EventQueue::Now(Host::GetEvents(g->Host));
                     const u64 next = report.Tasks.NextDueUs;
                     if (idle && !paced && next != UINT64_MAX && next > nowUs + deltaUs) deltaUs = next - nowUs;
@@ -1601,7 +1584,6 @@ namespace Automation
                     return Text(S("value"));
                 }
             }
-            // Mixed queries can span many instances of the same component. Check each schema once.
             auto seen = Object();
             PropertySuggestion best;
             for (u32 i = 0; i < elements.ArrayValue.Count; ++i)
@@ -1657,7 +1639,6 @@ namespace Automation
             {
                 const auto& given = fields.ArrayValue.Items[f];
                 const auto* next = f + 1 < fields.ArrayValue.Count ? &fields.ArrayValue.Items[f + 1] : nullptr;
-                // A child projection can add stripped defaults. Never write them into the snapshot.
                 const bool mayExtend = next && next->ArrayValue.Count > given.ArrayValue.Count
                     && std::equal(given.ArrayValue.Items, given.ArrayValue.Items + given.ArrayValue.Count, next->ArrayValue.Items,
                         [](const Json::Value& a, const Json::Value& b) { return Equal(&a, &b); });
@@ -1853,7 +1834,6 @@ namespace Automation
                 return true;
             }
 
-            // The command already succeeded. Report the observation problem without inviting a retry.
             const auto* code = matches.Count ? S("ambiguous_target") : S("missing_target");
             auto problem = Object();
             Set(&problem, S("id"), selector);
@@ -2692,7 +2672,6 @@ namespace Automation
                 if (state.Activity == Host::AutomationActivity::Observing)
                     return Fail(S("observation_required"), S("The user interacted with the window. Run 'query --interactive' before continuing."));
                 if (!waitUs) return true;
-                // A window wakes earlier for input, animation or a scheduled frame.
                 if (!Step(waitUs)) return false;
             }
         }
@@ -3035,7 +3014,6 @@ namespace Automation
             }
             const Input::KeyChord chord = action->Bindings.Items[0].Chord;
             Set(&g->Result, S("chord"), Text(Input::GetKeyChordDisplayName(g->Arena, chord)));
-            // Stored chords may say Primary; a key event carries the physical modifier.
             u16 modifiers = (u16)(chord.Modifiers | c.Modifiers);
             if (modifiers & Input::Modifier::Primary) modifiers = (u16)((modifiers & ~Input::Modifier::Primary) | Input::GetPrimaryModifier());
             Key(chord.Key, modifiers);
@@ -3347,10 +3325,8 @@ namespace Automation
         if (dueUs == UINT64_MAX) return UINT64_MAX;
         if (dueUs > lastUs + elapsedUs) return dueUs - lastUs - elapsedUs;
 
-        // After a rest the clock jumps, but an animation that starts now begins at its first frame.
         const u64 deltaUs = requested ? elapsedUs : DefaultFrameDeltaUs;
         Host::AdvanceClock(engine->Host, elapsedUs - deltaUs);
-        // Perf counts the frames that commands run, so its counts do not depend on how long the caller took.
         const bool counting = Perf::IsEnabled();
         Perf::Enable(false);
         Host::Step(engine->Host, deltaUs);

@@ -94,7 +94,6 @@ namespace Controls
     {
         if (!driver.HasPointer || !DriverFeedback::CanShowInput(driver)) return;
 
-        // Keep a one-frame press visible without prolonging the actual gesture.
         const u64 now = UI::GetFrameTimeUs();
         if (driver.PointerButtons) feedback.PressedUntil = now + 150000;
         const bool pressed = now < feedback.PressedUntil;

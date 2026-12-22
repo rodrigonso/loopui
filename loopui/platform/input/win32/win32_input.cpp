@@ -148,7 +148,6 @@ Input::Key Input::Internal::TranslateKeyDown(const NativeKey& nativeKey)
 {
     if (const Key codeKey = TranslateKeyCode(nativeKey); IsValidKey(codeKey)) return codeKey;
 
-    // Top-row digits always report '0'..'9' so Ctrl+1..9 works unshifted on AZERTY and non-Latin layouts.
     if (nativeKey.VirtualKey >= '0' && nativeKey.VirtualKey <= '9')
         return Keys::Character((u32)nativeKey.VirtualKey);
 
@@ -156,7 +155,6 @@ Input::Key Input::Internal::TranslateKeyDown(const NativeKey& nativeKey)
     if ((ch >= 0x20 && ch < 0x7F) || (ch >= 0xA0 && ch <= 0xFF))
         return Keys::Character(LowercaseChar(ch));
 
-    // Non-Latin layouts (Cyrillic, Greek, Arabic, CJK) fall back to the Latin letter on that virtual key.
     if (nativeKey.VirtualKey >= 'A' && nativeKey.VirtualKey <= 'Z')
         return Keys::Character((u32)(nativeKey.VirtualKey + ('a' - 'A')));
 
@@ -186,7 +184,6 @@ u32 Input::GetDoubleClickTimeMs() { return ::GetDoubleClickTime(); }
 
 Size32 Input::GetDragThreshold()
 {
-    // The UI router measures travel in logical (96 DPI) coordinates.
     return { (u32)::GetSystemMetricsForDpi(SM_CXDRAG, 96), (u32)::GetSystemMetricsForDpi(SM_CYDRAG, 96) };
 }
 

@@ -17,7 +17,7 @@ namespace Host
     {
         u64 Id = 0;
         u64 ProcessId = 0;
-        const SChar* Executable = nullptr; // Borrowed while this request is pending.
+        const SChar* Executable = nullptr;
     };
 
     struct AutomationState
@@ -26,7 +26,7 @@ namespace Host
         bool Connected = false;
         AutomationActivity Activity = AutomationActivity::Idle;
         bool HasPointer = false;
-        Point32 PointerPosition = {}; // Last driver position in logical window pixels.
+        Point32 PointerPosition = {};
         u32 PointerButtons = 0;
         AutomationRequest PendingRequest = {};
 
@@ -36,13 +36,9 @@ namespace Host
         }
     };
 
-    // Frame thread only. A pending request is not an authorization.
     AutomationState GetAutomationState();
-    // New requests are denied by default. Allow grants control without asking.
     void SetAutomationPermissionMode(AutomationPermissionMode mode);
-    // In AppPrompt mode, only the first answer for the current request is accepted.
     bool RespondToAutomationRequest(u64 requestId, bool allow);
-    // Minimum spacing between live input actions in this window. Zero (the default) disables pacing.
     void SetAutomationActionDelay(u32 milliseconds);
     void RevokeAutomation();
 
@@ -50,7 +46,5 @@ namespace Host
     void* GetAppData();
     template <typename T> T* GetAppData() { return static_cast<T*>(GetAppData()); }
 
-    // Returns the native OS window handle (HWND on Windows, NSWindow* on macOS),
-    // or nullptr when running headless or under the offscreen harness.
     void* GetNativeWindowHandle();
 }

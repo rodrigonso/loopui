@@ -232,7 +232,6 @@ namespace Harness::Cli
             for (u32 i = 0; Json::IsArray(&manifest.Sources) && i < manifest.Sources.ArrayValue.Count; ++i)
                 if (String(&manifest.Sources.ArrayValue.Items[i])) add(Json::AsString(&manifest.Sources.ArrayValue.Items[i]));
             sources->HasSkip = manifest.BinaryDirectory[0] && Platform::FullPath(manifest.BinaryDirectory, sources->Skip, c_maxPath);
-            // With our own build/cmake/PRESET layout, all of build is output, such as test data that a script keeps there.
             if (!sources->HasSkip) return;
             SChar cmake[c_maxPath], build[c_maxPath];
             ParentDirectory(sources->Skip, cmake);
@@ -285,7 +284,7 @@ namespace Harness::Cli
             const u32 length = SStr_Length(file);
             *name = Copy(g_arena, file, EndsWith(file, S(".exe")) ? length - 4 : length);
             app = AppForExecutable(manifest, executable);
-            if (!app) return true; // Unlisted executables are checked at the handshake.
+            if (!app) return true;
         }
         else
         {
@@ -335,7 +334,6 @@ namespace Harness::Cli
 
     void BuildTiming::MarkCurrent(const SChar* path) const
     {
-        // A no-op build leaves the old timestamp. Don't hide edits made during the build.
         if (Platform::ModifiedTime(path) < Started) Platform::SetModifiedTime(path, Started);
     }
 
@@ -386,7 +384,6 @@ namespace Harness::Cli
             Detail(S("compilerWarningCount"), Json::MakeNumber(diagnostics.WarningCount));
         }
         Detail(S("outputPath"), Text(output));
-        // Without a diagnostic to point at, as when CMake or the build script fails, the end of the output says what happened.
         if (!read || !diagnostics.ErrorCount) Detail(S("output"), BuildOutput(output));
         return FailTransport(S("build_failed"));
     }

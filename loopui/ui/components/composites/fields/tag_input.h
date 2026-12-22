@@ -65,7 +65,6 @@ namespace UI::TagInput
     u32 Count(const State* state);
     u32 Capacity(const State* state);
 
-    // The tag at index, in the order added. Valid until the tags next change.
     SString Get(const State* state, u32 index);
 
     bool Add(State* state, const SChar* text, u32 length, bool allowDuplicates = false);

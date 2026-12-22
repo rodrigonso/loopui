@@ -86,7 +86,6 @@ namespace UI::HoverIntent
         u64 DeadlineUs = 0;
     };
 
-    // Sample once before processing rows. Pending decisions also run on stationary frames.
     bool Track(State* state);
     bool Wait(State* state, u64 delayUs);
     bool ShouldDefer(State* state, Rect32 panel, Axis axis);

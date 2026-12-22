@@ -56,7 +56,6 @@ namespace
 
     constexpr i64 c_msPerDay = 86400000;
 
-    // Days since 1970-01-01 in the proleptic Gregorian calendar (Howard Hinnant's days_from_civil).
     i64 DaysFromCivil(i64 year, u32 month, u32 day)
     {
         year -= month <= 2;
@@ -83,7 +82,6 @@ Time::DateTime Time::Internal::FromLocalMs(i64 ms)
         rest += c_msPerDay;
         --days;
     }
-    // civil_from_days.
     days += 719468;
     const i64 era = (days >= 0 ? days : days - 146096) / 146097;
     const u32 dayOfEra = (u32)(days - era * 146097);

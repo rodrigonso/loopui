@@ -116,7 +116,6 @@ namespace
         return true;
     }
 
-    // Listens on loopback without blocking, to answer one request and hold the next unanswered.
     bool Listen()
     {
 #if S_PLATFORM_WINDOWS
@@ -208,7 +207,6 @@ namespace
         }
     }
 
-    // Reads the request's headers, then answers with a body of a known pattern and closes.
     void Serve(Socket s)
     {
         ReadRequest(s);
@@ -356,8 +354,6 @@ namespace
                 }
             }
         }
-        // Cancel more requests than the 8 request slots: every cancellation must invoke its callback
-        // and return its slot instead of leaking it.
         if (g.BodyChecked && g.MethodIndex == c_methodCaseCount && g.CancelsCompleted < c_cancelRounds)
         {
             if (g.CancelId == Http::InvalidRequestId && g.CancelsStarted == g.CancelsCompleted)
@@ -370,9 +366,6 @@ namespace
                 const Socket s = accept(g.Listener, nullptr, nullptr);
                 if (s != c_noSocket)
                 {
-                    // Cancel only once the request has arrived. A connection cancelled before the
-                    // request is sent stays idle, and WinHTTP would reuse it for the next request,
-                    // which then never reaches accept.
                     ReadRequest(s);
                     if (g.CancelSocketsCount < c_cancelRounds) g.CancelSockets[g.CancelSocketsCount++] = s;
                     else CloseSocket(s);
@@ -447,8 +440,6 @@ int RunHttpTests(const SChar* dataDir)
     config.Shutdown = [] { g.ShutdownWaited = SAtomicLoad(&g.ShutdownParseFinished) != 0; };
     const int result = Host::RunHeadless(config);
 
-    // The server goes away after shutdown. The platform's callbacks for the dropped connection
-    // must find nothing of HTTP's left to touch.
     for (u32 i = 0; i < g.CancelSocketsCount; i++) CloseSocket(g.CancelSockets[i]);
     if (g.Held != c_noSocket) CloseSocket(g.Held);
     CloseSocket(g.Listener);

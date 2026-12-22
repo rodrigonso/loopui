@@ -1,209 +1,206 @@
 #pragma once
 #include "loopui/renderer/icons/icons.h"
 #include "loopui/core/types/schar.h"
-// GENERATED FILE - do not edit by hand.
-// Source: tools/icons/icon_catalog.txt
-// Regenerate: pwsh -File tools/icons/gen_icon_catalog.ps1 -EmitMacOS
 
 namespace Icons
 {
     inline constexpr const SChar* c_sfSymbolNames[] =
     {
-        nullptr, // None
-        nullptr, // WindowMinimize
-        nullptr, // WindowMaximize
-        nullptr, // WindowRestore
-        nullptr, // WindowClose
-        S("gearshape"), // Settings
-        S("plus"), // Add
-        S("minus"), // Remove
-        S("xmark"), // Close
-        S("checkmark"), // Checkmark
-        S("checkmark.circle"), // Accept
-        S("xmark.circle"), // Clear
-        S("ellipsis"), // More
-        S("trash"), // Delete
-        S("pencil"), // Edit
-        S("square.and.arrow.down"), // Save
-        S("arrow.down.doc"), // SaveAs
-        S("doc.on.doc"), // Copy
-        S("scissors"), // Cut
-        S("doc.on.clipboard"), // Paste
-        S("arrow.uturn.backward"), // Undo
-        S("arrow.uturn.forward"), // Redo
-        S("square.and.arrow.up"), // Share
-        S("printer"), // Print
-        S("arrow.clockwise"), // Refresh
-        S("arrow.triangle.2.circlepath"), // Sync
-        S("magnifyingglass"), // Search
-        S("line.3.horizontal.decrease"), // Filter
-        S("arrow.up.arrow.down"), // Sort
-        S("arrow.down.circle"), // Download
-        S("arrow.up.circle"), // Upload
-        S("paperplane"), // Send
-        S("paperclip"), // Attach
-        S("link"), // Link
-        S("character.cursor.ibeam"), // Rename
-        S("arrow.up.and.down.and.arrow.left.and.right"), // Move
-        S("wrench.and.screwdriver"), // Repair
-        S("chevron.backward"), // Back
-        S("chevron.forward"), // Forward
-        S("house"), // Home
-        S("arrow.up"), // Up
-        S("chevron.up"), // ChevronUp
-        S("chevron.down"), // ChevronDown
-        S("chevron.left"), // ChevronLeft
-        S("chevron.right"), // ChevronRight
-        S("chevron.up"), // ChevronUpSmall
-        S("chevron.down"), // ChevronDownSmall
-        S("chevron.left"), // ChevronLeftSmall
-        S("chevron.right"), // ChevronRightSmall
-        S("arrow.up"), // ArrowUp
-        S("arrow.down"), // ArrowDown
-        S("arrow.left"), // ArrowLeft
-        S("arrow.right"), // ArrowRight
-        S("return"), // ReturnKey
-        S("arrow.right.to.line"), // TabKey
-        S("delete.left"), // BackspaceKey
-        S("folder"), // Folder
-        S("folder.fill"), // FolderOpen
-        S("folder.badge.plus"), // NewFolder
-        S("doc"), // Document
-        S("doc.text"), // Page
-        S("folder"), // OpenFile
-        S("internaldrive"), // OpenLocal
-        S("square.and.arrow.down.on.square"), // Import
-        S("square.and.arrow.up.on.square"), // Export
-        S("info.circle"), // Info
-        S("exclamationmark.triangle"), // Warning
-        S("xmark.octagon"), // Error
-        S("questionmark.circle"), // Help
-        S("checkmark.circle.fill"), // Completed
-        S("exclamationmark.circle"), // Important
-        S("nosign"), // Blocked
-        S("envelope"), // Mail
-        S("message"), // Message
-        S("bubble.left.and.bubble.right"), // Chat
-        S("bubble.left"), // Comment
-        S("arrowshape.turn.up.left"), // Reply
-        S("arrowshape.turn.up.left.2"), // ReplyAll
-        S("envelope.open"), // Read
-        S("phone"), // Phone
-        S("person.crop.circle"), // Contact
-        S("person.2"), // People
-        S("calendar"), // Calendar
-        S("clock"), // Clock
-        S("play.fill"), // Play
-        S("pause.fill"), // Pause
-        S("stop.fill"), // Stop
-        S("forward.end.fill"), // Next
-        S("backward.end.fill"), // Previous
-        S("speaker.wave.2"), // Volume
-        S("speaker.slash"), // Mute
-        S("hifispeaker"), // Speaker
-        S("headphones"), // Headphone
-        S("camera"), // Camera
-        S("video"), // Video
-        S("mic"), // Microphone
-        S("photo"), // Photo
-        S("photo.on.rectangle"), // Picture
-        S("music.note"), // Music
-        S("waveform"), // Audio
-        S("dot.radiowaves.left.and.right"), // Streaming
-        S("magnifyingglass"), // Zoom
-        S("plus.magnifyingglass"), // ZoomIn
-        S("minus.magnifyingglass"), // ZoomOut
-        S("arrow.up.left.and.arrow.down.right"), // FullScreen
-        S("arrow.down.right.and.arrow.up.left"), // BackToWindow
-        S("viewfinder"), // FitPage
-        S("list.bullet"), // List
-        S("square.grid.2x2"), // Grid
-        S("eye"), // View
-        S("eye.slash"), // Hide
-        S("highlighter"), // Highlight
-        S("bold"), // Bold
-        S("italic"), // Italic
-        S("underline"), // Underline
-        S("textformat"), // Font
-        S("paintbrush"), // FontColor
-        S("text.alignleft"), // AlignLeft
-        S("text.aligncenter"), // AlignCenter
-        S("text.alignright"), // AlignRight
-        S("lock"), // Lock
-        S("lock.open"), // Unlock
-        S("key"), // Permissions
-        S("shield"), // Shield
-        S("wifi"), // Wifi
-        S("dot.radiowaves.left.and.right"), // Bluetooth
-        S("laptopcomputer.and.iphone"), // Devices
-        S("keyboard"), // Keyboard
-        S("computermouse"), // Mouse
-        S("cloud"), // Cloud
-        S("antenna.radiowaves.left.and.right"), // Connect
-        S("network"), // Remote
-        S("globe"), // World
-        S("globe"), // Globe
-        S("mappin"), // MapPin
-        S("star"), // Favorite
-        S("star.fill"), // FavoriteFilled
-        S("star.slash"), // Unfavorite
-        S("hand.thumbsup"), // Like
-        S("hand.thumbsdown"), // Dislike
-        S("flag"), // Flag
-        S("tag"), // Tag
-        S("tag.fill"), // Label
-        S("bookmark"), // Bookmarks
-        S("clock.arrow.circlepath"), // History
-        S("books.vertical"), // Library
-        S("pin"), // Pin
-        S("pin.slash"), // Unpin
-        S("shippingbox"), // Package
-        S("rosette"), // Certificate
-        S("chevron.left.forwardslash.chevron.right"), // Code
-        S("ladybug"), // Bug
-        S("stethoscope"), // Diagnostic
-        S("chart.xyaxis.line"), // Chart
-        S("chart.pie"), // PieSingle
-        S("face.smiling"), // Emoji
-        S("plus.forwardslash.minus"), // Calculator
-        S("ruler"), // Ruler
-        S("crop"), // Crop
-        S("scissors"), // Trim
-        S("hand.point.up.left"), // Pointer
-        S("hand.tap"), // TouchPointer
-        S("pencil.tip"), // Pen
-        S("highlighter"), // Marker
-        S("hand.draw"), // Handwriting
-        S("bag"), // Shop
-        S("cart"), // Cart
-        S("creditcard"), // Payment
-        S("power"), // Power
-        S("restart"), // Restart
-        S("sun.max"), // Brightness
-        S("circle.lefthalf.filled"), // Contrast
-        S("lightbulb"), // Lightbulb
-        S("app"), // App
-        S("plus.app"), // AppAdd
-        S("line.3.horizontal"), // Menu
-        S("macwindow.badge.plus"), // NewWindow
-        S("arrow.up.forward.square"), // OpenInNewWindow
-        S("arrow.right.circle"), // Go
-        S("list.bullet.indent"), // GroupList
-        S("person.badge.key"), // Admin
-        S("chart.bar.doc.horizontal"), // ReportDocument
-        S("cpu"), // Hardware
-        S("speedometer"), // Speed
-        S("network"), // Network
-        S("rectangle.bottomhalf.inset.filled"), // DockBottom
-        S("arrow.counterclockwise"), // Revert
-        S("internaldrive"), // HardDrive
-        S("externaldrive"), // UsbDrive
-        S("opticaldiscdrive"), // OpticalDrive
-        S("externaldrive.connected.to.line.below"), // NetworkDrive
-        S("target"), // Bullseye
-        S("eject"), // Eject
-        S("checklist"), // Trackers
-        S("paintpalette"), // Color
+        nullptr,
+        nullptr,
+        nullptr,
+        nullptr,
+        nullptr,
+        S("gearshape"),
+        S("plus"),
+        S("minus"),
+        S("xmark"),
+        S("checkmark"),
+        S("checkmark.circle"),
+        S("xmark.circle"),
+        S("ellipsis"),
+        S("trash"),
+        S("pencil"),
+        S("square.and.arrow.down"),
+        S("arrow.down.doc"),
+        S("doc.on.doc"),
+        S("scissors"),
+        S("doc.on.clipboard"),
+        S("arrow.uturn.backward"),
+        S("arrow.uturn.forward"),
+        S("square.and.arrow.up"),
+        S("printer"),
+        S("arrow.clockwise"),
+        S("arrow.triangle.2.circlepath"),
+        S("magnifyingglass"),
+        S("line.3.horizontal.decrease"),
+        S("arrow.up.arrow.down"),
+        S("arrow.down.circle"),
+        S("arrow.up.circle"),
+        S("paperplane"),
+        S("paperclip"),
+        S("link"),
+        S("character.cursor.ibeam"),
+        S("arrow.up.and.down.and.arrow.left.and.right"),
+        S("wrench.and.screwdriver"),
+        S("chevron.backward"),
+        S("chevron.forward"),
+        S("house"),
+        S("arrow.up"),
+        S("chevron.up"),
+        S("chevron.down"),
+        S("chevron.left"),
+        S("chevron.right"),
+        S("chevron.up"),
+        S("chevron.down"),
+        S("chevron.left"),
+        S("chevron.right"),
+        S("arrow.up"),
+        S("arrow.down"),
+        S("arrow.left"),
+        S("arrow.right"),
+        S("return"),
+        S("arrow.right.to.line"),
+        S("delete.left"),
+        S("folder"),
+        S("folder.fill"),
+        S("folder.badge.plus"),
+        S("doc"),
+        S("doc.text"),
+        S("folder"),
+        S("internaldrive"),
+        S("square.and.arrow.down.on.square"),
+        S("square.and.arrow.up.on.square"),
+        S("info.circle"),
+        S("exclamationmark.triangle"),
+        S("xmark.octagon"),
+        S("questionmark.circle"),
+        S("checkmark.circle.fill"),
+        S("exclamationmark.circle"),
+        S("nosign"),
+        S("envelope"),
+        S("message"),
+        S("bubble.left.and.bubble.right"),
+        S("bubble.left"),
+        S("arrowshape.turn.up.left"),
+        S("arrowshape.turn.up.left.2"),
+        S("envelope.open"),
+        S("phone"),
+        S("person.crop.circle"),
+        S("person.2"),
+        S("calendar"),
+        S("clock"),
+        S("play.fill"),
+        S("pause.fill"),
+        S("stop.fill"),
+        S("forward.end.fill"),
+        S("backward.end.fill"),
+        S("speaker.wave.2"),
+        S("speaker.slash"),
+        S("hifispeaker"),
+        S("headphones"),
+        S("camera"),
+        S("video"),
+        S("mic"),
+        S("photo"),
+        S("photo.on.rectangle"),
+        S("music.note"),
+        S("waveform"),
+        S("dot.radiowaves.left.and.right"),
+        S("magnifyingglass"),
+        S("plus.magnifyingglass"),
+        S("minus.magnifyingglass"),
+        S("arrow.up.left.and.arrow.down.right"),
+        S("arrow.down.right.and.arrow.up.left"),
+        S("viewfinder"),
+        S("list.bullet"),
+        S("square.grid.2x2"),
+        S("eye"),
+        S("eye.slash"),
+        S("highlighter"),
+        S("bold"),
+        S("italic"),
+        S("underline"),
+        S("textformat"),
+        S("paintbrush"),
+        S("text.alignleft"),
+        S("text.aligncenter"),
+        S("text.alignright"),
+        S("lock"),
+        S("lock.open"),
+        S("key"),
+        S("shield"),
+        S("wifi"),
+        S("dot.radiowaves.left.and.right"),
+        S("laptopcomputer.and.iphone"),
+        S("keyboard"),
+        S("computermouse"),
+        S("cloud"),
+        S("antenna.radiowaves.left.and.right"),
+        S("network"),
+        S("globe"),
+        S("globe"),
+        S("mappin"),
+        S("star"),
+        S("star.fill"),
+        S("star.slash"),
+        S("hand.thumbsup"),
+        S("hand.thumbsdown"),
+        S("flag"),
+        S("tag"),
+        S("tag.fill"),
+        S("bookmark"),
+        S("clock.arrow.circlepath"),
+        S("books.vertical"),
+        S("pin"),
+        S("pin.slash"),
+        S("shippingbox"),
+        S("rosette"),
+        S("chevron.left.forwardslash.chevron.right"),
+        S("ladybug"),
+        S("stethoscope"),
+        S("chart.xyaxis.line"),
+        S("chart.pie"),
+        S("face.smiling"),
+        S("plus.forwardslash.minus"),
+        S("ruler"),
+        S("crop"),
+        S("scissors"),
+        S("hand.point.up.left"),
+        S("hand.tap"),
+        S("pencil.tip"),
+        S("highlighter"),
+        S("hand.draw"),
+        S("bag"),
+        S("cart"),
+        S("creditcard"),
+        S("power"),
+        S("restart"),
+        S("sun.max"),
+        S("circle.lefthalf.filled"),
+        S("lightbulb"),
+        S("app"),
+        S("plus.app"),
+        S("line.3.horizontal"),
+        S("macwindow.badge.plus"),
+        S("arrow.up.forward.square"),
+        S("arrow.right.circle"),
+        S("list.bullet.indent"),
+        S("person.badge.key"),
+        S("chart.bar.doc.horizontal"),
+        S("cpu"),
+        S("speedometer"),
+        S("network"),
+        S("rectangle.bottomhalf.inset.filled"),
+        S("arrow.counterclockwise"),
+        S("internaldrive"),
+        S("externaldrive"),
+        S("opticaldiscdrive"),
+        S("externaldrive.connected.to.line.below"),
+        S("target"),
+        S("eject"),
+        S("checklist"),
+        S("paintpalette"),
     };
     static_assert(LoopUI::ArrayCount(c_sfSymbolNames) == (u32)Id::Count);
 }

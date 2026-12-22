@@ -327,7 +327,7 @@ namespace UI
                 const i64 dy = (i64)evt.Position.Y - drag.PressPosition.Y;
                 if (std::abs(dx) <= slop.Width && std::abs(dy) <= slop.Height)
                 {
-                    if (release) drag = { .Earlier = drag.Earlier }; // Ordinary click.
+                    if (release) drag = { .Earlier = drag.Earlier };
                     return;
                 }
                 drag.State = DragPhase::Dragging;
@@ -799,7 +799,6 @@ namespace UI
                 const Sample& newest = sample(0);
                 if (nowUs < newest.TimeUs || (nowUs - newest.TimeUs) > c_velocityStaleUs) return false;
 
-                // 1:1 release velocity over 55ms, skipping trailing lift-off stalls (< 80 px/s in final 25ms).
                 f32 sumDx = 0.0f, sumDy = 0.0f, sumDt = 0.0f;
                 for (u32 back = 0; back + 1 < HistoryCount; back++)
                 {
@@ -1077,8 +1076,6 @@ namespace UI
 
         static void DeferKeyboardAfter(Event* last)
         {
-            // A repeated shortcut can split the run again before a queued focus change.
-            // Stack the suffix backwards so the earlier split replays first.
             auto& deferred = g_Context->Nav.DeferredEvents;
             for (Event* evt = g_Context->Input.Events.Last; evt != last;)
             {
@@ -1153,8 +1150,6 @@ namespace UI
         void ResolveKeyEvents()
         {
             const bool active = GetKeyboardFocus().State == KeyboardFocusState::Active;
-            // Dispatch a run of edits or one focus-changing action. Resolve the rest only
-            // after this build has established the next keyboard owner.
             bool hasWork = false;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
@@ -1174,7 +1169,7 @@ namespace UI
                         g_Context->Nav.Boundary = evt;
                         if (evt->Action == Input::Builtins::Activate && evt->Next && evt->Next->Kind == EventKind::Text
                             && evt->Next->CodePoint == u' ')
-                            evt = evt->Next; // Keep the generated space with its button press.
+                            evt = evt->Next;
                     }
                     DeferKeyboardAfter(evt);
                 }
@@ -1503,7 +1498,6 @@ namespace UI
     ElementID Internal::PointerOrigin(::Input::PointerButton button)
     {
         if (const ElementID active = GetActiveID(button); active.IsValid()) return active;
-        // A click has already released capture, and the pointer may have moved since.
         const ElementID clicked = ClickedElement(button);
         return clicked.IsValid() ? clicked : g_Context->Input.PressTargetID;
     }
@@ -1560,7 +1554,6 @@ namespace UI
         auto& input = g_Context->Input;
         auto& drag = input.Drag;
         if (!drag.Held()) return;
-        // A cancellation before Build must not let the unprocessed down recapture the pointer.
         if (Event* down = drag.PressEvent; down && down->Prev != down) ConsumeEvent(down);
         input.PressIDHistory[0][0] = {};
         if (drag.State == DragPhase::Pressed) drag = { .Earlier = drag.Earlier };

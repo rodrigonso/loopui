@@ -568,7 +568,6 @@ namespace Renderer::GlyphAtlas
             const SArenaTemp temp = SArena_BeginTemp(RasterScratchArena());
             Raster raster = {};
             Perf::Count(Perf::Counter::GlyphsRasterized);
-            // Missing glyphs stay cached. Allocation and upload failures can be retried.
             if (!rasterize(temp.Arena, &raster)) value.State = SlotState::Missing;
             else if (PlaceRaster(value, raster, format)) value.State = SlotState::Resident;
             SArena_EndTemp(temp);

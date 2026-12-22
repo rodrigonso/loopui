@@ -19,7 +19,5 @@ namespace Typography::Internal
         }
     }
 
-    // Notifies the font directory that process-registered fonts changed.
-    // On Windows, appCollection is an optional IDWriteFontCollection*; on macOS, an optional const SArray<void*>* of CGFontRef.
     void RefreshInstalledFamilies(void* appCollection = nullptr);
 }

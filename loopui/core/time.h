@@ -13,6 +13,5 @@ namespace Time
         u16 Year, Month, Day, Hour, Minute, Second, Milliseconds;
     };
 
-    // The local date and time the app sees. Under the harness, its virtual clock.
     DateTime GetLocalDateTime();
 }

@@ -552,7 +552,6 @@ namespace Harness::Cli::ViewApp
             g_view->Log.BuildWorkspace(p, g_view->Activity.Pinned, g_view->Activity.Compact(),
                 UI::Padding(top, Studio::Rim(), bottom), BuildCanvas);
 
-            // Keep the footer toggle reachable above the narrow panel's light-dismiss backdrop.
             UI::BeginFloatingLayer(UI::Layer::Overlay);
             g_view->Activity.BuildFlyout(UI::Sp(ActivityLog::DefaultWidth), top, bottom, UI::Sheet::Side::Right,
                 [&] { g_view->Log.Build(p); });

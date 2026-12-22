@@ -37,7 +37,6 @@ namespace UI::Tabs
             constexpr Transform32 MainTranslate(f32 v) const { return Vertical ? Transform32{ 0.0f, v } : Transform32{ v, 0.0f }; }
         };
 
-        // Hit testing and the outline must use the same rounded drag offset, before clipping.
         Rect32 VisualBorder(const Element* element)
         {
             const auto& offset = element->VisualTransform;
@@ -188,7 +187,6 @@ namespace UI::Tabs
             BarBuild* Bar = nullptr;
         } Frame = {};
 
-        // HitTestBar can run outside Begin/End.
         ElementID BarElementID = {};
         ElementID ListElementID = {};
     };
@@ -376,7 +374,6 @@ namespace UI::Tabs
                 return { (u16)min(width, max(0, left)), (u16)min(width, max(0, right)) };
             }
 
-            // Bracket the list's children only. The fixed new-tab button is a sibling.
             void BeginListFade(Element* list)
             {
                 if (!list->Geometry.OverflowSize.Width) return;
@@ -395,7 +392,6 @@ namespace UI::Tabs
                 const Rect32 box = root->Geometry.BorderRect;
                 i32 start = g.TabAxis.MainStart(clip);
                 i32 end = g.TabAxis.MainEnd(clip);
-                // Only a visible tab edge can extend its shoulder past the scroll viewport.
                 const i32 reach = (i32)g.Radius + 1;
                 if (!fade.Left && g.MainStart >= start) start -= reach;
                 if (!fade.Right && g.MainEnd <= end) end += reach;
@@ -480,7 +476,6 @@ namespace UI::Tabs
                 }
                 else
                 {
-                    // Only the selected tab bridges the gap between the row and the page.
                     t.LineTo(s, g.BodyEnd);
                     t.LineTo(e, g.BodyEnd);
                     if (g.EndShoulder) t.LineTo(e, near - r);
@@ -670,7 +665,6 @@ namespace UI::Tabs
                 const i32 source = (i32)state->Drag.Core.SourceIndex;
                 Element* tab = bar.TabElements[source];
 
-                // Only the contiguous run containing the source participates in preview and drop.
                 const Item* tabs = bar.Tabs;
                 i32 first = source;
                 i32 last = source;
@@ -729,7 +723,6 @@ namespace UI::Tabs
                 const DragState drag = GetDragState(state->Drag.ElemID);
                 if (!drag.SourceID.IsValid() || drag.Cancelled) return;
                 BarResult& result = bar.Result;
-                // Update clears the source on a release without a valid drop.
                 result.Drag.StableID = (u32)state->Drag.Core.SourceKey;
                 const auto move = Update(state, bar, drag);
                 if (!drag.Released)
@@ -743,7 +736,6 @@ namespace UI::Tabs
                 result.Drag.EndedOutside = !PointHitsElement(GetElement(state->BarElementID), drag.Position);
                 if (move.Valid)
                 {
-                    // A single tab moves after a later anchor or before an earlier one.
                     result.TabsReordered = true;
                     result.ReorderFromIndex = (i32)state->Drag.Core.SourceIndex;
                     result.ReorderToIndex = (i32)state->Drag.Core.DropIndex;
@@ -769,8 +761,6 @@ namespace UI::Tabs
                     auto& anim = tab->DataAs<ItemResult>().OffsetAnim;
                     if (bar.Snap)
                     {
-                        // The committed model already moved the source. Ease only the
-                        // distance left between its release position and its new slot.
                         const bool landing = bar.Tabs[i].StableID == state.LiftKey;
                         Animation::Snap(&anim, landing ? anim.Value - bar.DropShift : 0.0f);
                         tab->State.HotT = tab->State.ActiveT = 0.0f;
@@ -815,8 +805,6 @@ namespace UI::Tabs
                 const Rect32 box = tab.Geometry.BorderRect;
                 const i32 width = box.Right - box.Left;
                 const Element* list = VisualParentOf(&tab);
-                // A scrolled strip also needs room behind the last tab, or layout
-                // clamps the scroll offset and moves every remaining close button.
                 const i32 scroll = list->Scroll.Transform.TranslateX;
                 if (width <= 0 || (!scroll && !state->Closing.NextKey && width == bar.Metrics.MinTabWidth)) return;
                 const i32 spare = (i32)list->Geometry.OverflowSize.Width - scroll;
@@ -871,8 +859,6 @@ namespace UI::Tabs
                 return item == bar.Count;
             }
 
-            // Leave each exit after its surviving left neighbour, even if new tabs
-            // were inserted in the same frame. Reopening reverses an unfinished exit.
             void Rebuild(State* state, const BarBuild& bar)
             {
                 const u32 oldCount = bar.AnimateItems ? state->SlotCount : 0;
@@ -947,8 +933,6 @@ namespace UI::Tabs
                 bar.SlotEnd = bar.Slot + state->SlotCount;
             }
 
-            // Copy visual values while the item's children are still valid. Never retain
-            // application-owned images, glyph references or custom content across frames.
             void Capture(BarBuild& bar, const Element* tab)
             {
                 if (!bar.Slot) return;
@@ -1386,7 +1370,6 @@ namespace UI::Tabs
                     BeginContainer(S("__tabs_newtab_group"), ElementOptions{}
                         .Width(SizeFit()).Height(SizePixels(m.TabHeight)).Row().AlignItems(AlignItems::Center)
                         .Margin(Margin(0, 0, 0, before)).Gap((u16)(gap - before)).FlexShrink(0));
-                    // Keep the scroll extent stable; only the paint depends on the visible neighbor.
                     if (divider)
                     {
                         MakeElement<DividerResult>(S("__tabs_newtab_divider"), ElementOptions{}
@@ -1427,7 +1410,6 @@ namespace UI::Tabs
             {
                 const BarBuild& b = *state->Frame.Bar;
                 if (!b.HasActive()) return;
-                // Build sees the previous layout. Recheck after resize without undoing manual scrolling.
                 const Size32 window = GetWindowSize();
                 if (b.ActiveFresh || window.Width != state->Window.Width || window.Height != state->Window.Height)
                     RequestNextFrame(FrameReason::Layout);
@@ -1435,8 +1417,6 @@ namespace UI::Tabs
                 const Axis axis = b.Metrics.TabAxis;
                 const Rect32 view = GetElement(state->ListElementID)->Geometry.ContentRect;
                 const i32 extent = axis.MainEnd(view) - axis.MainStart(view);
-                // The successor is moving into the visible slot. Revealing its old
-                // position now would scroll the close button away from the pointer.
                 if (state->Closing.NextKey == b.ActiveKey() && state->Closing.Release.Target == 0.0f)
                 {
                     state->ViewportExtent = -1;
@@ -1461,7 +1441,6 @@ namespace UI::Tabs
                     if (wrap) index = (index + (i32)count) % (i32)count;
                     else if (index < 0 || index >= (i32)count)
                     {
-                        // The standalone API clamps; a bar reports no selection at the boundary.
                         return tabs ? -1 : index - delta;
                     }
                     if (!tabs || !tabs[index].Disabled) return index;
@@ -1570,7 +1549,6 @@ namespace UI::Tabs
         {
             transition._Vertical = orientation == Orientation::Vertical;
             transition.Distance = (f32)direction * Sp(Theme::Spacing::XS);
-            // A second selection inherits the remaining motion instead of flashing back to the start.
             if (!transition.Progress.Finished)
             {
                 Animation::To(&transition.Progress, 1.0f, durationMs);
@@ -1584,7 +1562,6 @@ namespace UI::Tabs
             Element& container = BeginContainer(id, options);
             if (!transition) return container;
 
-            // Keep the same parent for page controls when the transition mode changes.
             ElementOptions body = ElementOptions{}.Width(SizeFill()).Height(SizeFill());
             body.Layout.Direction = options.Layout.Direction;
             body.Layout.RowGap = options.Layout.RowGap;
@@ -1624,7 +1601,6 @@ namespace UI::Tabs
                 return;
             }
 
-            // A click can change the page this frame, before the caller supplies the new index.
             const i32 clicked = bar.Result.ClickedIndex;
             const bool requested = clicked >= 0 && clicked != bar.ActiveIndex;
             const bool changed = previous && state->ActiveKey != previous && state->ActiveKey != seeded;
@@ -1738,7 +1714,6 @@ namespace UI::Tabs
         S_FAIL_IF(!state || state->Frame.Root, S("Tabs: missing End"));
         const bool isVertical = (options._Orientation == Orientation::Vertical);
 
-        // The outer box owns the surface. Only the bar's targets participate in navigation.
         ElementOptions rootOpts = options;
         rootOpts._Size = {};
         Internal::TakeFocusOptions(rootOpts.Behavior);
@@ -1899,7 +1874,6 @@ namespace UI::Tabs
         state->BarWasMouseOver = b.Metrics.TabAxis.Vertical && barResult.MouseOver();
         if (options._BarRightClickable) b.Result.BarRightClicked = barResult.MouseClicked(::Input::PointerButton::Right);
         Shortcuts::Process(state);
-        // The caller removes the tab after EndBar, so reflow needs another frame.
         if (b.Result.ClosedIndex >= 0) RequestNextFrame(FrameReason::Layout);
         BarLayout::ResolveGeometry(state, newTab);
         UpdateSelection(state, b);

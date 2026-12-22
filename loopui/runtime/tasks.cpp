@@ -5,13 +5,10 @@
 #include "loopui/runtime/event_queue_internal.h"
 #include "loopui/runtime/context_internal.h"
 
-// Portable task slot table, state machine, completion delivery, and virtual-time timers.
-// Platform backends only schedule, disarm, wait on, and release opaque native dispatch handles.
 namespace Tasks
 {
     namespace
     {
-        // Virtual timers keep their handles while waiting without consuming dispatch capacity.
         constexpr u32 c_maxDispatched = 64;
         constexpr u32 c_maxVirtualTimers = 64;
         constexpr u32 c_firstNamed = c_maxDispatched + c_maxVirtualTimers;
@@ -309,7 +306,6 @@ namespace Tasks
     {
         TaskSystem* system = g_taskSystem;
         if (!system || handle.Index < c_firstNamed || handle.Index >= c_maxEntries) return;
-        // Hold the lock across the call: once released, CancelQueue may let the queue go.
         SLockAcquire(&system->Lock);
         Entry& entry = system->Entries[handle.Index];
         if (entry.Generation == handle.Generation && entry.State == ES_Running)

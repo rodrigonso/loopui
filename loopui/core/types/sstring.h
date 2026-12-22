@@ -6,9 +6,6 @@
 
 #include <string.h>
 
-// A handle: copying an SString copies the pointer, not the characters. A growable string never
-// moves its data, since copies are kept across a frame.
-
 #define SString_Literal(arena, str) SStringInternal::FromLiteral(arena, str)
 
 inline constexpr size_t SString_DefaultGrowableReserve = 64ULL * 1024 * 1024;
@@ -36,7 +33,6 @@ namespace SStringInternal
     inline bool ResizeCapacity(SStringData* data, u32 capacity)
     {
         if (!data->OwnedArena || capacity <= data->Length) return false;
-        // The string is the only allocation in its arena, so its data never moves.
         const size_t oldBytes = sizeof(SStringData) + (size_t)data->Capacity * sizeof(SChar);
         const size_t bytes = sizeof(SStringData) + (size_t)capacity * sizeof(SChar);
         if (!SArena_Extend(data->OwnedArena, data, oldBytes, bytes)) return false;
@@ -123,7 +119,6 @@ inline SString SString_MakeEmpty(SArena* arena, u32 capacity)
     return result;
 }
 
-// A string in an arena of its own, which SString_Release frees. Its characters never move.
 inline SString SString_MakeGrowable(u32 initialCapacity = 64, size_t reserveBytes = SString_DefaultGrowableReserve)
 {
     return SStringInternal::MakeGrowableIn(SArena_Create({ .Name = "string", .Reserve = reserveBytes }), initialCapacity);

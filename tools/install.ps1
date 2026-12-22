@@ -1,7 +1,3 @@
-# Installs the LoopUI CLI (and its matching source SDK) into $env:LOOPUI_HOME (default: %LOCALAPPDATA%\loopui).
-# Usage:
-#   irm https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.ps1 | iex
-#   .\install.ps1 -Version 0.2.0
 param(
     [string]$Version = '',
     [string]$Repo = 'rodrigonso/loopui',
@@ -59,6 +55,19 @@ try {
 
     $cli = Join-Path $binDir 'loopui.exe'
     Write-Host "Installed $cli ($tag)."
+
+    $skill = Join-Path $extractDir 'skills\loopui'
+    foreach ($agentDir in '.agents', '.claude') {
+        $agentRoot = Join-Path $env:USERPROFILE $agentDir
+        if ($agentDir -eq '.claude' -and -not (Test-Path -LiteralPath $agentRoot)) { continue }
+        $skillDir = Join-Path $agentRoot 'skills\loopui'
+        if (Test-Path -LiteralPath $skillDir) { Remove-Item -LiteralPath $skillDir -Recurse -Force }
+        if (Test-Path -LiteralPath $skill) {
+            New-Item -ItemType Directory -Path (Split-Path $skillDir) -Force | Out-Null
+            Copy-Item -LiteralPath $skill -Destination $skillDir -Recurse
+            Write-Host "Installed the LoopUI agent skill in $skillDir."
+        }
+    }
 
     if (-not $NoSdk) {
         Write-Host "Installing LoopUI SDK $tag..."

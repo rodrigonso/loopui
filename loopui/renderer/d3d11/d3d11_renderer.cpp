@@ -20,8 +20,6 @@
 
 namespace Renderer
 {
-    // The draw list holds a reference for as long as it names a texture, so a page
-    // freed mid-frame cannot be sampled.
     namespace Backend
     {
         TextureHandle RetainTexture(TextureHandle texture)
@@ -956,7 +954,6 @@ namespace Renderer
         PathPipeline& pp = g_rendererState->PathPipeline;
         ID3D11DeviceContext* ctx = g_rendererState->DeviceResources.Context;
 
-        // The input assembler otherwise retains the previous buffers through clear-only frames.
         if (g_frameState->Shrink == ShrinkAction::Trim) ctx->ClearState();
         UploadDrawBuffer(dl.Instances, D3D11_BIND_VERTEX_BUFFER, pl.Instances);
         if (dl.Commands.Count || pl.Clips.Buffer) UploadDrawBuffer(dl.Clips, D3D11_BIND_SHADER_RESOURCE, pl.Clips);
@@ -989,7 +986,6 @@ namespace Renderer
         ctx->RSSetViewports(1, &viewport);
         ctx->RSSetState(pl.RasterizerState);
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        // Both vertex shaders read the viewport prefix. Only DirectWrite needs the rest.
         ctx->VSSetConstantBuffers(LoopUIBufferIndexUniforms, 1, &pl.ConstantBuffer);
         ctx->PSSetConstantBuffers(LoopUIBufferIndexUniforms, 1, &pl.ConstantBuffer);
         ctx->PSSetSamplers(LoopUISamplerIndexPointClamp, LoopUISamplerCount, pl.Samplers);
@@ -1092,7 +1088,6 @@ namespace Renderer
             ctx->DrawIndexedInstanced(_countof(LoopUIQuadIndices), command.Count, 0, 0, command.Start);
             if (!pass) return;
 
-            // A sampled surface can become the next render target.
             if (!pass->Program) BindTexture(LoopUITextureIndexPrimary, pl.WhiteTextureSRV);
             else if (pass->InputCount)
             {
@@ -1219,7 +1214,6 @@ namespace Renderer
         ID3D11DeviceContext* context = g_rendererState->DeviceResources.Context;
         context->UpdateSubresource(texture, 0, nullptr, pixels.Data, pixels.Stride, 0);
         texture->Release();
-        // Non-mipmapped D3D11 images are immutable and initialized at allocation.
         context->GenerateMips(srv);
         return true;
     }

@@ -25,7 +25,6 @@ namespace UI::TreeView
             ExpandStateExpanded = 1 << 1,
         };
 
-        // The nodes whose state differs from DefaultExpanded, or that were set explicitly.
         struct ExpandMap
         {
             IdTable Table = { .Name = "tree expansion" };
@@ -177,8 +176,6 @@ namespace UI::TreeView
             });
         }
 
-        // Zero-allocation single-pass flatten for DFS pre-order inputs; returns false if any node's
-        // parent is not on the active ancestor stack (out-of-order, orphan, cycle, or depth >= 256).
         bool TryFlattenTreePreOrder(SArray<VisibleRow>* rows, const Node* nodes, i64 nodeCount,
             const ExpandMap* expandState, bool forceExpanded)
         {
@@ -242,8 +239,6 @@ namespace UI::TreeView
             ScopedTreeArena temp(nodeCount);
             const TreeAdjacency adj = BuildTreeAdjacency(temp.Arena, nodes, nodeCount);
 
-            // Nodes reachable from roots (ParentID == 0, in-degree 0) form a strict forest because
-            // every node has a single ParentID (in-degree <= 1), so cycles cannot be reached here.
             struct Frame
             {
                 i32 NextChild;
@@ -284,18 +279,14 @@ namespace UI::TreeView
         GridCore::State* GridState = nullptr;
         ExpandMap ExpandState;
 
-        // The last node the user opened or closed since End last reported one.
         u64 ToggledNodeID = 0;
         u8 ToggledExpanded : 1 = false;
-        // Deferred ancestor expansion for RevealNode called outside Begin..End.
         u64 PendingRevealNodeID = 0;
         u8 PendingRevealBuilds = 0;
 
         bool FocusRequested = false;
 
-        // Holds only the flattened rows, which stay valid until the next build (SelectAll reads them between builds).
         SArray<VisibleRow> Rows = {};
-        // What the rows were flattened from, when the caller gave a NodesRevision.
         const Node* FlattenedNodes = nullptr;
         i64 FlattenedNodeCount = 0;
         u64 FlattenedNodesRevision = 0;
@@ -344,7 +335,6 @@ namespace UI::TreeView
         return rows;
     }
 
-    // A toggle by the user, which End reports; SetExpanded and the like are the app's own.
     static void Toggle(State* state, u64 nodeID, bool expanded)
     {
         ExpandMapSet(&state->ExpandState, nodeID, expanded);
@@ -580,7 +570,6 @@ namespace UI::TreeView
         }
         if (select) SelectOnlyNode(state, nodeID);
         else state->Sel.Cursor = nodeID;
-        // A few builds: nodes the app gives lazily arrive once it sees the parents open.
         SelectionCore::RequestReveal(&state->Sel, nodeID);
     }
 
@@ -689,7 +678,6 @@ namespace UI::TreeView
         if (indentPx > 0) MakeElement(S("__tv_indent"), ElementOptions{}.Width(SizePixels(indentPx)).Height(SizePixels(0)));
         if (!state->Frame.Tree.ShowExpandIcons) return;
 
-        // Reserve the same slot for leaves and either icon, including wider system symbols.
         const u16 fontSize = Em(Theme::Type::Caption);
         if (!state->Frame.ChevronWidth)
         {

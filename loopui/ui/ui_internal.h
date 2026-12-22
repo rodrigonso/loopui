@@ -16,7 +16,6 @@ namespace UI::Internal
 {
     struct Context;
 
-    // Lifecycle. A host context owns its UI and drives these; apps never call them.
     Context* Create(SArena* permanentArena, SArena* frameArena,
         const Environment& initialEnv = {}, const HostCallbacks& host = {});
     void Destroy(Context* context);
@@ -225,7 +224,6 @@ namespace UI::Internal
             u8 Initialized : 1 = false;
         };
 
-        // The window owns slot zero; Depth counts the scopes above it.
         FocusScope Scopes[MAX_SCOPES + 1] = {};
         u32 Depth = 0;
         FocusScope& Current() { return Scopes[Depth]; }
@@ -239,8 +237,6 @@ namespace UI::Internal
         SArray<::Input::Event> DeferredEvents = {};
     };
 
-    // One left-button gesture; a press owns capture before it owns a drag. Public DragState
-    // is a snapshot, not another capture ID or an independent set of lifecycle flags.
     struct PointerDrag
     {
         enum class Phase : u8 { Idle, Pressed, Dragging, Released, Cancelled };
@@ -250,7 +246,6 @@ namespace UI::Internal
         Phase State = Phase::Idle;
         bool Threshold = false;
 
-        // Frame-local. Only retain a previous result when multiple gestures share a frame.
         bool Started = false;
         Event* PressEvent = nullptr;
         DragSample* Samples = nullptr;
@@ -270,7 +265,7 @@ namespace UI::Internal
 
     struct PointerState
     {
-        static constexpr u32 MOUSE_BUTTON_COUNT = 3; // Left, Middle, Right
+        static constexpr u32 MOUSE_BUTTON_COUNT = 3;
         static constexpr u32 PRESS_HISTORY_DEPTH = 3;
 
         struct GestureLatch
@@ -430,7 +425,6 @@ namespace UI::Internal
     void UpdatePostLayoutDrop();
     void SetInputModality(InputModality modality);
     ElementID PointerOrigin(::Input::PointerButton button);
-    // The element that received a click this frame, if any.
     ElementID ClickedElement(::Input::PointerButton button);
     KeyboardFocusState FocusOnPress(Element* element);
     void ProcessKeyboardNavFocus();

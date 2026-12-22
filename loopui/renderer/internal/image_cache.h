@@ -13,7 +13,6 @@ namespace Renderer
 
     void ClearImageTextures();
 
-    // Releases textures whose image has been freed. Once per frame, before recording.
     void CollectReleasedImageResources();
 
     namespace Backend
@@ -23,7 +22,6 @@ namespace Renderer
         struct ImageAllocation
         {
             TextureHandle Texture = nullptr;
-            // Immutable resources require the first upload as part of allocation.
             bool Initialized = false;
         };
 

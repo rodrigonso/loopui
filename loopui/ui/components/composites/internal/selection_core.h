@@ -35,7 +35,6 @@ namespace UI::SelectionCore
     void Clear(State* state);
     void SelectOnly(State* state, u64 id);
     void SelectAll(State* state, const Rows& rows);
-    // Without explicit IDs, retain the positional keys 1..count.
     void Retain(State* state, const u64* ids, const u8* keep, i64 count, SArena* scratch);
 
     void Click(State* state, const Rows& rows, i64 index, u16 modifiers, bool multiSelect);

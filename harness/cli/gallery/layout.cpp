@@ -92,7 +92,6 @@ namespace Harness::Cli::GalleryApp
             }
             if (index < 0 || index >= (i32)count) return;
 
-            // Keep closed documents at the end so + reopens the most recent one.
             std::rotate(order + index, order + index + 1, order + count);
             --count;
             if (index < active || active == (i32)count) --active;

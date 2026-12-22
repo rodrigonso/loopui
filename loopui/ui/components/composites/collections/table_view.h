@@ -17,8 +17,6 @@ namespace UI::TableView
     u64 CursorRowID(const State* state);
     void SetCursorRowID(State* state, u64 rowID);
     void SelectOnlyRow(State* state, u64 rowID);
-    // Puts the cursor on the row (selecting only it, with `select`) and scrolls it into view once it
-    // is built, within the next few builds.
     void RevealRow(State* state, u64 rowID, bool select = true);
     bool IsRowSelected(const State* state, u64 rowID);
     i64 SelectionCount(const State* state);
@@ -35,8 +33,6 @@ namespace UI::TableView
         i64 ItemCount = 0;
         const u64* RowIDs = nullptr;
         const u8* RowSelectable = nullptr;
-        // Non-zero: change it whenever RowIDs or RowSelectable change, and the table skips
-        // comparing every row each build while it, the pointers and the count stay the same.
         u64 RowsRevision = 0;
         f32 RowHeight = 0.0f;
         Column* Columns = nullptr;

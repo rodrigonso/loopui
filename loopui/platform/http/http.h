@@ -71,7 +71,6 @@ namespace Http
         const u8* Body = nullptr;
         u64 BodyLengthBytes = 0;
 
-        // Valid until ResponseFn returns. ParseFn may allocate app-owned response data here.
         SArena* Arena = nullptr;
         ParsedResult Parsed = {};
         void* UserData = nullptr;
@@ -97,10 +96,5 @@ namespace Http
 
     void Cancel(RequestId requestId);
 
-    // Returns a response header's value, matching the name case-insensitively. A header the server sent
-    // more than once comes back as its values joined with ", " (RFC 9110), the same on every platform;
-    // Set-Cookie, whose values hold commas, can't be split back reliably.
-    // The returned string belongs to response->Arena and is valid until ResponseFn returns.
-    // Returns null when the header is absent or the response has no native headers.
     const SChar* GetResponseHeader(Response* response, const SChar* name);
 }

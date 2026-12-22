@@ -1,15 +1,8 @@
-# PortableName fluent=<Segoe Fluent name> [sf=<SF Symbols name>|none]
-# fluent= is required. Missing sf= values block -EmitMacOS; sf=none is intentional.
-# Order defines IconId values, so append rather than reorder.
-# IconCatalog_NativeMappings_RenderVisibleInk checks the generated mappings on each platform.
-
-# ── Chrome / window controls ─────────────────────────────────────────────
 WindowMinimize      fluent=ChromeMinimize       sf=none
 WindowMaximize      fluent=ChromeMaximize       sf=none
 WindowRestore       fluent=ChromeRestore        sf=none
 WindowClose         fluent=ChromeClose          sf=none
 
-# ── Core actions ─────────────────────────────────────────────────────────
 Settings            fluent=Settings             sf=gearshape
 Add                 fluent=Add                  sf=plus
 Remove              fluent=Remove               sf=minus
@@ -43,7 +36,6 @@ Rename              fluent=Rename               sf=character.cursor.ibeam
 Move                fluent=Move                 sf=arrow.up.and.down.and.arrow.left.and.right
 Repair              fluent=Repair               sf=wrench.and.screwdriver
 
-# ── Navigation ───────────────────────────────────────────────────────────
 Back                fluent=Back                 sf=chevron.backward
 Forward             fluent=Forward              sf=chevron.forward
 Home                fluent=Home                 sf=house
@@ -61,12 +53,10 @@ ArrowDown           fluent=ArrowDown8           sf=arrow.down
 ArrowLeft           fluent=ArrowLeft8           sf=arrow.left
 ArrowRight          fluent=ArrowRight8          sf=arrow.right
 
-# ── Keyboard glyphs (hotkey badges) ──────────────────────────────────────
 ReturnKey           fluent=ReturnKey            sf=return
 TabKey              fluent=HorizontalTabKey     sf=arrow.right.to.line
 BackspaceKey        fluent=BackSpaceQWERTY      sf=delete.left
 
-# ── Files and folders ────────────────────────────────────────────────────
 Folder              fluent=Folder               sf=folder
 FolderOpen          fluent=FolderOpen           sf=folder.fill
 NewFolder           fluent=NewFolder            sf=folder.badge.plus
@@ -77,7 +67,6 @@ OpenLocal           fluent=OpenLocal            sf=internaldrive
 Import              fluent=Import               sf=square.and.arrow.down.on.square
 Export              fluent=Export               sf=square.and.arrow.up.on.square
 
-# ── Status and feedback ──────────────────────────────────────────────────
 Info                fluent=Info                 sf=info.circle
 Warning             fluent=Warning              sf=exclamationmark.triangle
 Error               fluent=Error                sf=xmark.octagon
@@ -86,7 +75,6 @@ Completed           fluent=Completed            sf=checkmark.circle.fill
 Important           fluent=Important            sf=exclamationmark.circle
 Blocked             fluent=Blocked              sf=nosign
 
-# ── Communication ────────────────────────────────────────────────────────
 Mail                fluent=Mail                 sf=envelope
 Message             fluent=Message              sf=message
 Chat                fluent=ChatBubbles          sf=bubble.left.and.bubble.right
@@ -100,7 +88,6 @@ People              fluent=People               sf=person.2
 Calendar            fluent=Calendar             sf=calendar
 Clock               fluent=Clock                sf=clock
 
-# ── Media ────────────────────────────────────────────────────────────────
 Play                fluent=Play                 sf=play.fill
 Pause               fluent=Pause                sf=pause.fill
 Stop                fluent=Stop                 sf=stop.fill
@@ -119,7 +106,6 @@ Music               fluent=MusicNote            sf=music.note
 Audio               fluent=Audio                sf=waveform
 Streaming           fluent=Streaming            sf=dot.radiowaves.left.and.right
 
-# ── View and layout ──────────────────────────────────────────────────────
 Zoom                fluent=Zoom                 sf=magnifyingglass
 ZoomIn              fluent=ZoomIn               sf=plus.magnifyingglass
 ZoomOut             fluent=ZoomOut              sf=minus.magnifyingglass
@@ -132,7 +118,6 @@ View                fluent=View                 sf=eye
 Hide                fluent=Hide                 sf=eye.slash
 Highlight           fluent=Highlight            sf=highlighter
 
-# ── Text formatting ──────────────────────────────────────────────────────
 Bold                fluent=Bold                 sf=bold
 Italic              fluent=Italic               sf=italic
 Underline           fluent=Underline            sf=underline
@@ -142,13 +127,11 @@ AlignLeft           fluent=AlignLeft            sf=text.alignleft
 AlignCenter         fluent=AlignCenter          sf=text.aligncenter
 AlignRight          fluent=AlignRight           sf=text.alignright
 
-# ── Security ─────────────────────────────────────────────────────────────
 Lock                fluent=Lock                 sf=lock
 Unlock              fluent=Unlock               sf=lock.open
 Permissions         fluent=Permissions          sf=key
 Shield              fluent=Shield               sf=shield
 
-# ── Devices and connectivity ─────────────────────────────────────────────
 Wifi                fluent=Wifi                 sf=wifi
 Bluetooth           fluent=Bluetooth            sf=dot.radiowaves.left.and.right
 Devices             fluent=Devices              sf=laptopcomputer.and.iphone
@@ -161,7 +144,6 @@ World               fluent=World                sf=globe
 Globe               fluent=Globe                sf=globe
 MapPin              fluent=MapPin               sf=mappin
 
-# ── Content and organisation ─────────────────────────────────────────────
 Favorite            fluent=FavoriteStar         sf=star
 FavoriteFilled      fluent=FavoriteStarFill     sf=star.fill
 Unfavorite          fluent=Unfavorite           sf=star.slash
@@ -178,7 +160,6 @@ Unpin               fluent=Unpin                sf=pin.slash
 Package             fluent=Package              sf=shippingbox
 Certificate         fluent=Certificate          sf=rosette
 
-# ── Data and development ─────────────────────────────────────────────────
 Code                fluent=Code                 sf=chevron.left.forwardslash.chevron.right
 Bug                 fluent=Bug                  sf=ladybug
 Diagnostic          fluent=Diagnostic           sf=stethoscope
@@ -195,19 +176,16 @@ Pen                 fluent=Pen                  sf=pencil.tip
 Marker              fluent=Marker               sf=highlighter
 Handwriting         fluent=Handwriting          sf=hand.draw
 
-# ── Commerce ─────────────────────────────────────────────────────────────
 Shop                fluent=Shop                 sf=bag
 Cart                fluent=ShoppingCart         sf=cart
 Payment             fluent=PaymentCard          sf=creditcard
 
-# ── Power ────────────────────────────────────────────────────────────────
 Power               fluent=PowerButton          sf=power
 Restart             fluent=Restart3             sf=restart
 Brightness          fluent=Brightness           sf=sun.max
 Contrast            fluent=Contrast             sf=circle.lefthalf.filled
 Lightbulb           fluent=Lightbulb            sf=lightbulb
 
-# ── Apps and shell chrome ────────────────────────────────────────────────
 App                 fluent=AppIconDefault       sf=app
 AppAdd              fluent=AppIconDefaultAdd    sf=plus.app
 Menu                fluent=GlobalNavButton      sf=line.3.horizontal
@@ -221,9 +199,7 @@ Hardware            fluent=CPU                  sf=cpu
 Speed               fluent=SpeedHigh            sf=speedometer
 Network             fluent=WifiEthernet         sf=network
 DockBottom          fluent=DockBottom           sf=rectangle.bottomhalf.inset.filled
-# ── Source control ───────────────────────────────────────────────────────
 Revert              fluent=RevToggleKey         sf=arrow.counterclockwise
-# ── Storage ──────────────────────────────────────────────────────────────
 HardDrive           fluent=HardDrive            sf=internaldrive
 UsbDrive            fluent=USB                  sf=externaldrive
 OpticalDrive        fluent=StorageOptical       sf=opticaldiscdrive

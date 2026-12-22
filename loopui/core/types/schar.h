@@ -15,8 +15,6 @@ u32 SStr_Append(SChar* dest, u32 capacity, const SChar* src);
 
 void SStr_ToLowerAscii(SChar* str);
 
-// %s takes a const SChar*, %hs a UTF-8 const char*, %lld/%llu/%zu a 64-bit value. A mismatch fails in
-// Debug and is marked in the text in Release. SStr_FormatV takes a va_list and checks nothing.
 u32 SStr_FormatV(SChar* buffer, u32 capacity, const SChar* format, va_list args);
 
 enum class SFormatArg : u8

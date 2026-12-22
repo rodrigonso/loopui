@@ -13,7 +13,6 @@ set(dir "${tree}/harness/Debug")
 file(MAKE_DIRECTORY "${dir}" "${PROJECT}/fixture/tests")
 file(WRITE "${PROJECT}/loopui.json" [=[{"app":"Fixture","sdk":{"version":"0.0.1"}}]=])
 file(WRITE "${PROJECT}/fixture/tests/launch.test" "assert count text == 0\n")
-# Newer than the app, but in the build directory, so not one of its sources.
 file(WRITE "${PROJECT}/fixture/build/seed/main.cpp" "")
 file(REMOVE "${PROJECT}/fixture/main.cpp")
 execute_process(COMMAND "${CLI}" version WORKING_DIRECTORY "${PROJECT}"
@@ -63,8 +62,6 @@ check_manifest(${protocol} ok test Fixture)
 file(WRITE "${PROJECT}/fixture/main.cpp" "")
 check_manifest(${protocol} stale_build start Fixture)
 
-# A configured SDK tree needs no build wrapper. A mode or SDK change must not
-# reuse its Ninja command, even if the target exists in both configurations.
 set(sdk "${PROJECT}/sdk")
 foreach(root IN ITEMS "${sdk}" "${PROJECT}/other")
     file(MAKE_DIRECTORY "${root}/loopui" "${root}/tools")

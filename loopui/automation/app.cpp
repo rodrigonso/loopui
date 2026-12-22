@@ -94,7 +94,7 @@ namespace Automation
             Host::OffscreenDesc Offscreen = {};
             bool Offline = false;
             bool Preflight = false;
-            u64 RanAtUs = 0; // When the engine last ran, on the real clock.
+            u64 RanAtUs = 0;
             bool Attached = false;
             SChar InstanceId[48] = {};
             SChar Registration[FileSystem::MaxPathLength] = {};
@@ -562,7 +562,6 @@ namespace Automation
             Ipc::StopListening();
         }
 
-        // Whether to run the app between commands. An attached window does that by itself.
         bool IsLive(Server* server) { return server->Offscreen.Wake && server->Engine && !Closing(server); }
 
         bool ProcessRequest(Server* server)
@@ -750,7 +749,6 @@ namespace Automation
         Perf::ExcludeArena(server->ReplyArena);
         const Host::WindowHooks hooks = { server, AttachStarted, AttachBetween, AttachStopping };
         const int result = Host::RunWindow(server->App, hooks);
-        // Window startup can fail before the transport thread is started.
         if (!SAtomicLoad(&server->Stopping)) Ipc::StopListening();
         Perf::IncludeArena(server->ReplyArena);
         SArena_Release(server->ReplyArena);
