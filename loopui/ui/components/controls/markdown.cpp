@@ -29,7 +29,25 @@ namespace UI::Markdown
         ImageSource Image = {};
     };
 
-    struct State
+    struct Interaction
+    {
+        Opt<u32> HoveredLink = {};
+        Internal::LinkPress Press = {};
+
+        TextCore::Selection Selection = {};
+        Opt<u32> FocusedLink = {};
+
+        Opt<u32> ClickedLink = {};
+        Opt<u32> PressedBox = {};
+        Opt<TextRange> Opened = {};
+        bool Opening = false;
+        CaretChange Change = CaretChange::None;
+        u32 MovedFrom = 0;
+        Opt<MarkdownEdits::Formats> Typing = {};
+        u32 TypingAt = 0;
+    };
+
+    struct State : Interaction
     {
         bool Editing = false;
         SString Source = {};
@@ -47,21 +65,7 @@ namespace UI::Markdown
         bool EmbedsChanged = false;
         f32 EmbedWidth = 0.0f;
 
-        TextCore::Selection Selection = {};
-        Internal::LinkPress Press = {};
-        Opt<u32> HoveredLink = {};
-        Opt<u32> FocusedLink = {};
-        Opt<u32> ClickedLink = {};
-
         bool HideMarkers = true;
-        Opt<TextRange> Opened = {};
-        bool Opening = false;
-        CaretChange Change = CaretChange::None;
-        u32 MovedFrom = 0;
-        Opt<MarkdownEdits::Formats> Typing = {};
-        u32 TypingAt = 0;
-        Opt<u32> PressedBox = {};
-
         Renderer::FontSpec Font = {};
         Font::Family CodeFont = {};
         u64 FontGeneration = 0;
@@ -1597,13 +1601,7 @@ namespace UI::Markdown
                     state->Pending = { 0, SString_Length(TextCore::GetText(state->Display)), text.Length };
                 }
                 state->Editing = editing;
-                state->Selection = {};
-                state->HoveredLink = state->FocusedLink = state->PressedBox = {};
-                state->Opened = {};
-                state->Typing = {};
-                state->Change = CaretChange::None;
-                state->Press = {};
-                state->Opening = false;
+                static_cast<Interaction&>(*state) = {};
                 MarkdownCore::Release(&state->Doc);
             }
 
