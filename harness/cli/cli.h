@@ -224,7 +224,6 @@ namespace Harness::Cli
     int RunScript(const Platform::Arguments& arguments);
 
     bool MakeDirectories(const SChar* path);
-    void ForwardSlashes(SChar* path);
     int RunCommand(const SChar* const* arguments, u32 count, const SChar** output, u32 timeoutMs = 10 * 60 * 1000);
 
     struct Project
@@ -245,12 +244,22 @@ namespace Harness::Cli
     bool FindProject(Project* project, SArena* arena = nullptr);
     bool ProjectManifestPath(const Project& project, const SChar* config, const SChar* arch, SChar* out, u32 capacity);
     Manifest LoadManifest(const Project& project, const BuildOptions& options);
-    bool ResolveSdk(const Project* project, const SChar* overrideSdk, bool allowDownload, SChar* sdkDirOut, SChar* versionOut, SChar* sha256Out,
-        bool* isLocalOut = nullptr, bool reportError = true);
-    bool ResolveProjectBuild(const Project& project, const BuildOptions& options, SChar* sdkDir, Manifest* manifest);
+
+    enum class SdkLookup { Install, RequireInstalled, Probe };
+    struct ResolvedSdk
+    {
+        SChar Path[c_maxPath] = {};
+        const SChar* Version = S("");
+        SChar Sha256[65] = {};
+        bool AlreadyInstalled = false;
+    };
+    bool ResolveSdk(const Project* project, const SChar* overrideSdk, SdkLookup lookup, ResolvedSdk& sdk);
+    Json::Value SdkInfo(const SChar* version, const SChar* path, const SChar* sha256 = S(""));
+    bool WriteProjectManifest(const SChar* file, const SChar* app, const ResolvedSdk& sdk);
+    bool ResolveProjectBuild(const Project& project, const BuildOptions& options, ResolvedSdk& sdk, Manifest* manifest);
     bool BuildWithScript(const SChar* root, const SChar* sdkDir, const BuildOptions& options,
         const SChar* target, BuildTiming* timing, bool runTests = false);
-    bool BuildProject(const Project& project, const BuildOptions& options, const SChar* target, BuildTiming* timing, SChar* sdkDir);
+    bool BuildProject(const Project& project, const BuildOptions& options, const SChar* target, BuildTiming* timing, ResolvedSdk& sdk);
 
     int StartCmd(const Platform::Arguments& arguments);
     int BuildCmd(const Platform::Arguments& arguments);

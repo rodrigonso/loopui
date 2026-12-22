@@ -122,13 +122,13 @@ namespace Harness::Cli
             bool prebuilt = false;
             if (project.Found)
             {
-                SChar sdkDir[c_maxPath];
-                if (!ResolveProjectBuild(project, build, sdkDir, &manifest)) return;
+                ResolvedSdk sdk;
+                if (!ResolveProjectBuild(project, build, sdk, &manifest)) return;
                 if (!HasManifestApp(manifest, app))
                 {
                     if (!StopApp()) return;
                     g_frame = 0;
-                    if (!BuildWithScript(project.Root, sdkDir, build, app, &timing)) return;
+                    if (!BuildWithScript(project.Root, sdk.Path, build, app, &timing)) return;
                     prebuilt = true;
                     manifest = LoadManifest(project, build);
                 }

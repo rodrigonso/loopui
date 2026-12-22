@@ -32,6 +32,7 @@ if(LOOPUI_BUILD_CLI OR LOOPUI_BUILD_TESTS)
 endif()
 
 if(LOOPUI_BUILD_CLI)
+    set(_loopui_version "${LoopUI_VERSION}${LOOPUI_VERSION_SUFFIX}")
     set(_generated "${CMAKE_CURRENT_BINARY_DIR}/generated")
     add_library(LoopUIStudioShaders INTERFACE)
     loopui_add_shader(LoopUIStudioShaders StudioDots "cli/studio_dots.wgsl")
@@ -56,7 +57,7 @@ if(LOOPUI_BUILD_CLI)
         cli/gallery/pickers.cpp
         cli/gallery/shaders.cpp)
     target_link_libraries(LoopUIGallery PUBLIC LoopUI::LoopUI PRIVATE LoopUIGalleryShaders LoopUIStudioShaders)
-    target_compile_definitions(LoopUIGallery PRIVATE "LOOPUI_GALLERY_VERSION=\"${PROJECT_VERSION}\"")
+    target_compile_definitions(LoopUIGallery PRIVATE "LOOPUI_GALLERY_VERSION=\"${_loopui_version}\"")
     target_precompile_headers(LoopUIGallery PRIVATE "${_loopui_root}/loopui/pch.h")
     # Compile the custom component example without the framework's private precompiled headers.
     set_source_files_properties(cli/gallery/overview.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
@@ -84,7 +85,7 @@ if(LOOPUI_BUILD_CLI)
         cli/view/log.cpp)
     target_include_directories(LoopUICli PRIVATE "${_generated}")
     target_link_libraries(LoopUICli PRIVATE LoopUI::Harness LoopUIGallery LoopUIStudioShaders)
-    target_compile_definitions(LoopUICli PRIVATE "LOOPUI_VERSION=\"${LoopUI_VERSION}\""
+    target_compile_definitions(LoopUICli PRIVATE "LOOPUI_VERSION=\"${_loopui_version}\""
         "LOOPUI_AUTOMATION_PROTOCOL=$<TARGET_PROPERTY:LoopUI,LOOPUI_AUTOMATION_PROTOCOL>")
     target_precompile_headers(LoopUICli PRIVATE "${_loopui_root}/loopui/pch.h")
     set_target_properties(LoopUICli PROPERTIES

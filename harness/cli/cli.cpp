@@ -420,13 +420,7 @@ namespace Harness::Cli
         SChar home[c_maxPath] = {};
         if (Platform::HomeDirectory(home, c_maxPath)) Set(&g_result, S("home"), Text(home));
         Project project;
-        if (FindProject(&project))
-        {
-            auto sdk = Object();
-            if (project.SdkVersion[0]) Set(&sdk, S("version"), Text(project.SdkVersion));
-            if (project.SdkPath[0]) Set(&sdk, S("path"), Text(project.SdkPath));
-            Set(&g_result, S("sdk"), sdk);
-        }
+        if (FindProject(&project)) Set(&g_result, S("sdk"), SdkInfo(project.SdkVersion, project.SdkPath));
         return Emit(0);
     }
 
