@@ -455,7 +455,7 @@ The app is initialized as a git repository (when `git` is installed), with its f
 | `src/app.cpp` | A counter: the `App::` lifecycle, and ids such as `count` and `increment` to target |
 | `tests/app.test` | Its tests, which `loopui test` and CTest run |
 | `CMakeLists.txt` | The app, using `find_package(LoopUI REQUIRED)` and `loopui_add_app(... TESTS ...)` |
-| `AGENTS.md` | How an agent builds, drives and tests the app |
+| `AGENTS.md` | Short notes for agents, which point to the `loopui` skill the installer adds |
 | `.github/workflows/build.yml` | Installs the `loopui` CLI and runs `loopui test` on Windows and macOS |
 
 When run from an unreleased local LoopUI checkout, `loopui.json` records the local `path` and the

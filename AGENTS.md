@@ -70,6 +70,8 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
   with `loopui.json` (no git submodule). `loopui build`, `loopui sdk` (`list|install|upgrade|remove`),
   `loopui docs`, and `loopui doctor` manage builds and SDKs under `LOOPUI_HOME`.
   When editing `templates/app`, run `loopui test LoopUITemplateApp templates/app/tests`.
+- **Agent skill:** the installer gives app developers' agents `skills/loopui/SKILL.md`. Update it when a
+  command it teaches changes; `LoopUISkillTests` runs its edit loop.
 - **Changelog:** Put user-facing changes under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
 - **Architecture queries (`loopui_arch`):** Extract compiler-verified dependencies and APIs into a
   cache with `loopui_arch extract --cache build/arch_cache.json`, then run `render <html|api>`,

@@ -133,7 +133,7 @@ CI checks the tag against the Windows and macOS CLIs and requires a changelog se
 stable releases. Once both platform builds succeed, it publishes a GitHub Release with:
 
 - `LoopUI-<ver>-src.tar.gz` — the full source SDK archive
-- `loopui-cli-windows-x64.zip`, `loopui-cli-windows-arm64.zip`, `loopui-cli-macos-arm64.zip` — standalone `loopui` CLI binaries
+- `loopui-cli-windows-x64.zip`, `loopui-cli-windows-arm64.zip`, `loopui-cli-macos-arm64.zip` — standalone `loopui` CLI binaries with the agent skill the installer adds
 - `LoopUI-windows-x64-release.zip`, `LoopUI-windows-arm64-release.zip`, `LoopUI-macos-arm64-release.zip` — Release libraries, `loopui` CLI binaries (with `loopui gallery` and `loopui view`), and Windows debug symbols
 - `SHA256SUMS.txt` covering every release archive
 

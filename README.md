@@ -75,6 +75,9 @@ loopui start
 `loopui new` creates a minimal app repository with `loopui.json` pinning the SDK version and
 SHA-256, `src/app.cpp`, `tests/app.test`, CI and an `AGENTS.md`, then builds it and runs its tests.
 
+The installer also adds a [`loopui` agent skill](skills/loopui/SKILL.md) to `~/.agents/skills`, and to
+`~/.claude/skills` if you use Claude, so coding agents know how to build, drive and test LoopUI apps.
+
 Working from a checkout instead? See [Building LoopUI](docs/building.md) for source builds,
 tests and the component gallery.
 

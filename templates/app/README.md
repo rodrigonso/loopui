@@ -29,8 +29,8 @@ data. `loopui` installs the pinned SDK from `loopui.json` automatically on first
 loopui test
 ```
 
-[AGENTS.md](AGENTS.md) shows how to drive the app from the command line, and `loopui docs` reads
-the pinned SDK's documentation.
+`loopui --help` lists the commands that drive the app, and `loopui docs` reads the pinned SDK's
+documentation.
 
 ## Layout
 
@@ -41,7 +41,7 @@ the pinned SDK's documentation.
 | `src/app.ico`, `src/app.icns` | Windows and macOS app icons |
 | `tests/*.test` | End-to-end tests, run by `loopui test` |
 | `CMakeLists.txt` | The app's target, declared with `loopui_add_app` |
-| `AGENTS.md` | How an agent builds, drives and tests the app |
+| `AGENTS.md` | Notes for coding agents |
 
 ## Update LoopUI
 

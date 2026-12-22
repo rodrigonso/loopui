@@ -12,6 +12,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Added
 
+- The installer adds a [`loopui` agent skill](skills/loopui/SKILL.md) to `~/.agents/skills`, and to
+  `~/.claude/skills` if Claude is set up. It teaches agents to build, drive and test LoopUI apps.
 - [`Tasks::Begin` and `Tasks::End`](docs/services.md#work-the-app-runs-itself) report work on the app's own
   threads or child processes, so `wait` and `--wait` hold for it and name it on a timeout.
 - `click`, `pointer up` and `touch up` return [`activated`](docs/harness.md#activated): whether a control

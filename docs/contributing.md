@@ -15,6 +15,7 @@
 | `LoopUIGalleryTests` (`tests/gallery_tests.cpp`) | Gallery navigation and interactions, each in a fresh offscreen host. Use `--shots <directory>` to capture screenshots of the selected cases. |
 | `LoopUIControlsTests` (`tests/controls/tests`) | `loopui test Controls`: the CLI building the `Controls` test app and driving it through every component in both themes, popups and dialogs at full and reduced motion, and layout/collection stress budgets (nested cards and million-row virtualized collections on the Stress page), each test in a fresh app that must quit cleanly. See [Tests](harness.md#tests). |
 | `LoopUITemplateTests` (`templates/app/tests`) | The app template [`loopui new`](harness.md#making-an-app) copies, built as `LoopUITemplateApp` and run through its own tests, so a framework change that breaks new apps fails here. |
+| `LoopUISkillTests` (`tests/test_skill.cmake`) | Runs the edit loop in the [agent skill](../skills/loopui/SKILL.md) against `LoopUITemplateApp`, so the skill can't fall behind the CLI. |
 
 ### Liquid Glass comparison (macOS 26+)
 
