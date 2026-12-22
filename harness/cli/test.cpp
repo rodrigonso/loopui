@@ -61,7 +61,8 @@ namespace Harness::Cli
             const SChar* values[LaunchOptions::Count] = {};
             Automation::ArgumentSlots slots = { values };
             if (!Automation::ReadArguments(arguments.Values + 3, arguments.Count - 3, LaunchOptions::Fields, LaunchOptions::Count,
-                    c_launchOptions, 0, 0, &slots)) return InvalidTest(file, line, slots.Problem);
+                    c_launchOptions & ~(1u << LaunchOptions::Pace), 0, 0, &slots)) return InvalidTest(file, line, slots.Problem);
+            values[LaunchOptions::Pace] = S("stepped");
             if (const SChar* error = test->Launch.Parse(values)) return InvalidTest(file, line, error);
             return true;
         }

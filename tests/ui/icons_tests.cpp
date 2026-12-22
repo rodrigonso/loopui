@@ -114,18 +114,18 @@ namespace UiTests
         const u64 save = width(S("fallback"));
         const u64 wide = width(S("custom"));
         CHECK(native && save && wide);
-        DO(app->Engine, "assert reference.icon == glyph:0x57");
+        DO(app->Engine, "assert reference icon == glyph:0x57");
 
         DO(app->Engine, "perf --reset");
         App::Next.Build = [] { Icons::RegisterCatalog(Icons::SemanticCatalog, App::Chevron<'i'>); };
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(width(chevron) == native);
         DO(app->Engine, "perf requested.layout == 1");
         DO(app->Engine, "wait");
         const u64 narrow = width(chevron);
         CHECK(narrow > 0 && narrow < wide);
         CHECK(width(S("fallback")) == save && width(S("custom")) == wide);
-        DO(app->Engine, "assert --in picker --id __icon .icon == ChevronDown");
+        DO(app->Engine, "assert --in picker --id __icon icon == ChevronDown");
 
         DO(app->Engine, "perf --reset");
         App::Next.Build = []
@@ -133,31 +133,31 @@ namespace UiTests
             Icons::RegisterCatalog(Icons::SemanticCatalog, nullptr);
             Icons::RegisterCatalog(Icons::SemanticCatalog, App::Chevron<'i'>);
         };
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "perf requested.layout == 0");
         CHECK(width(chevron) == narrow);
 
         App::Next.Build = [] { Icons::RegisterCatalog(Icons::SemanticCatalog, Font::SystemUI); };
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "perf requested.layout == 0");
         CHECK(width(chevron) == narrow);
 
         App::Next.Begin = [] { Icons::RegisterCatalog(Icons::SemanticCatalog, App::Chevron<'W'>); };
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "perf requested.layout == 0");
         CHECK(width(chevron) == wide);
         CHECK(Json::IsObject(Json::Get(Automation::Result(DO(app->Engine, "ink sample")), S("bounds"))));
         CHECK(matchesReference());
 
         App::Next.End = [] { Icons::RegisterCatalog(Icons::SemanticCatalog, App::Chevron<'i'>); };
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "perf requested.layout == 1");
         CHECK(width(chevron) == wide && matchesReference());
         DO(app->Engine, "wait");
         CHECK(width(chevron) == narrow && !matchesReference());
 
         App::Next.Build = [] { Icons::RegisterCatalog(Icons::SemanticCatalog, nullptr); };
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         CHECK(width(chevron) == native);
         Close(app);
     }
@@ -177,7 +177,7 @@ namespace UiTests
             name[0] = 0;
             CHECK(App::Family() == Font::Monospace);
         };
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(App::Family() == Font::FamilyOf(S("MissingIconFamily, system-ui")));
         DO(app->Engine, "wait");
         CHECK(QueryBorderDim(app->Engine, S("custom"), S("width")) == wide);
@@ -188,15 +188,15 @@ namespace UiTests
             Icons::RegisterCatalog(Icons::FirstAppCatalog, Font::FamilyOf(S("MissingIconFamily, system-ui")));
             Icons::RegisterCatalog(Icons::FirstAppCatalog, Font::Family{});
         };
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "perf requested.layout == 0");
         CHECK(App::Family() == Font::FamilyOf(S("MissingIconFamily, system-ui")));
 
         App::Next.Build = [] { Icons::RegisterCatalog(Icons::FirstAppCatalog, nullptr); };
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         CHECK(QueryBorderDim(app->Engine, S("custom"), S("width")) == 0);
         App::Next.Build = [] { Icons::RegisterCatalog(Icons::FirstAppCatalog, Font::SystemUI); };
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         CHECK(QueryBorderDim(app->Engine, S("custom"), S("width")) == wide);
         Close(app);
     }
@@ -240,8 +240,8 @@ namespace UiTests
     {
         Session* app = OpenFor<IconImageSourceApp>();
         DO(app->Engine, "wait");
-        DO(app->Engine, "assert direct.icon == image");
-        DO(app->Engine, "assert semantic.icon == Save");
+        DO(app->Engine, "assert direct icon == image");
+        DO(app->Engine, "assert semantic icon == Save");
         CHECK(QueryBorderDim(app->Engine, S("semantic"), S("width")) == 80);
         CHECK(Json::IsObject(Json::Get(Automation::Result(DO(app->Engine, "ink semantic")), S("bounds"))));
         CHECK(RenderedBoxesEqual(app, S("direct"), S("semantic")));
@@ -269,7 +269,7 @@ namespace UiTests
     void Icon_DisplayScaleChange_PreservesLogicalSize()
     {
         Session* app = OpenFor<IconDisplayScaleApp>();
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         auto Measure = [&](u64* boxWidth, u64* inkWidth)
         {
             *boxWidth = QueryBorderDim(app->Engine, S("glyph"), S("width"));
@@ -303,7 +303,7 @@ namespace UiTests
     void Icon_LargeGlyphs_CenterInkWithinOnePixel()
     {
         Session* app = OpenFor<IconCenteringApp>({ 320, 120 });
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
 
         const SChar* ids[] = { S("close_icon"), S("info_icon"), S("remove_icon") };
         for (const SChar* id : ids)

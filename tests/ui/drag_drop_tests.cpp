@@ -120,14 +120,14 @@ namespace UiTests
         auto* queue = Host::GetEvents(app->Host);
         EventQueue::Sink(queue).PointerMove(20, 20);
         EventQueue::Sink(queue).PointerButton(Input::PointerButton::Left, true, 0);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(DragModeApp::Result.DragStarted() && DragModeApp::Drag.DragID.IsValid());
         CHECK(DragModeApp::Drag.PressPosition.X == 20 && DragModeApp::Drag.Position.X == 20);
         EventQueue::Sink(queue).PointerMove(40, 20);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(!DragModeApp::Result.DragStarted() && DragModeApp::Drag.Position.X == 40);
         EventQueue::Sink(queue).PointerButton(Input::PointerButton::Left, false, 0);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(DragModeApp::Result.DragEnded() && DragModeApp::Drag.Released && DragModeApp::Result.Activated());
         Close(app);
     }
@@ -152,7 +152,7 @@ namespace UiTests
         App::Threshold = true;
         Session* app = OpenFor<App>();
         auto* queue = Host::GetEvents(app->Host);
-        auto step = [&] { DO(app->Engine, "wait --frames 1"); };
+        auto step = [&] { DO(app->Engine, "step 1"); };
         auto move = [&](i32 x, i32 y = 20) { EventQueue::Sink(queue).PointerMove(x, y); };
         auto down = [&] { move(20); EventQueue::Sink(queue).PointerButton(left, true, 0); };
         auto up = [&] { EventQueue::Sink(queue).PointerButton(left, false, 0); };
@@ -236,11 +236,11 @@ namespace UiTests
     {
         Session* app = Open<0>();
         DO(app->Engine, "hover increment --wait");
-        DO(app->Engine, "assert increment.state.hot == true");
+        DO(app->Engine, "assert increment state.hot == true");
 
         EventQueue::Sink(Host::GetEvents(app->Host)).PointerMove(-32768, -32768);
         DO(app->Engine, "wait");
-        DO(app->Engine, "assert increment.state.hot == false");
+        DO(app->Engine, "assert increment state.hot == false");
         Close(app);
     }
 
@@ -249,20 +249,20 @@ namespace UiTests
         Session* app = OpenFor<DropRoutingApp>();
         Automation::Engine* engine = app->Engine;
         DO(engine, "drop inner --files C:/photos/a.png,C:/photos/b.png");
-        DO(engine, "assert last.text == \"inner files 2 C:/photos/a.png\"");
+        DO(engine, "assert last text == \"inner files 2 C:/photos/a.png\"");
         DO(engine, "drop zone_button --url https://example.com/cat.png");
-        DO(engine, "assert last.text == \"zone url https://example.com/cat.png\"");
+        DO(engine, "assert last text == \"zone url https://example.com/cat.png\"");
         DO(engine, "drop inner_label --plain hello");
-        DO(engine, "assert last.text == \"inner text hello\"");
+        DO(engine, "assert last text == \"inner text hello\"");
         DO(engine, "drop zone --offset 4,190 --plain corner");
-        DO(engine, "assert last.text == \"zone text corner\"");
+        DO(engine, "assert last text == \"zone text corner\"");
         FAILS(engine, "drop plain --plain nowhere", "not_drop_target");
         FAILS(engine, "drop open_dialog --plain nowhere", "not_drop_target");
         FAILS(engine, "drop zone", "invalid_arguments");
         CHECK(DropRoutingApp::g->Drops == 4);
         const u32 live = SArena_LiveCount();
         DO(engine, "drop zone --plain again");
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         CHECK(SArena_LiveCount() == live);
         Close(app);
     }
@@ -272,25 +272,25 @@ namespace UiTests
         Session* app = OpenFor<DropRoutingApp>();
         Automation::Engine* engine = app->Engine;
         DO(engine, "drop inner --files C:/a.png --hold");
-        DO(engine, "assert hovering.text == inner");
-        DO(engine, "assert inner.state.dropTarget == true");
-        DO(engine, "assert zone.state.dropTarget == false");
-        DO(engine, "assert dragging.text == \"kinds 1 files 1\"");
+        DO(engine, "assert hovering text == inner");
+        DO(engine, "assert inner state.dropTarget == true");
+        DO(engine, "assert zone state.dropTarget == false");
+        DO(engine, "assert dragging text == \"kinds 1 files 1\"");
         CHECK(Host::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::All);
         DO(engine, "drop zone --offset 4,190 --hold");
-        DO(engine, "assert hovering.text == zone");
+        DO(engine, "assert hovering text == zone");
         FAILS(engine, "drop plain", "not_drop_target");
         DO(engine, "assert hovering missing");
-        DO(engine, "assert dragging.text == \"\"");
+        DO(engine, "assert dragging text == \"\"");
         CHECK(Host::GetLastOutput(app->Host).DropAcceptedKinds == 0);
         DO(engine, "drop inner --plain held --hold");
         DO(engine, "drop --leave");
         DO(engine, "assert hovering missing");
-        DO(engine, "assert inner.state.dropTarget == false");
-        DO(engine, "assert last.text == \"\"");
+        DO(engine, "assert inner state.dropTarget == false");
+        DO(engine, "assert last text == \"\"");
         DO(engine, "drop inner --plain held --hold");
         DO(engine, "drop zone --offset 4,190");
-        DO(engine, "assert last.text == \"zone text held\"");
+        DO(engine, "assert last text == \"zone text held\"");
         DO(engine, "assert hovering missing");
         Close(app);
     }
@@ -306,7 +306,7 @@ namespace UiTests
         DO(engine, "assert hovering missing");
         DO(engine, "key escape --wait");
         DO(engine, "drop zone --plain front");
-        DO(engine, "assert last.text == \"zone text front\"");
+        DO(engine, "assert last text == \"zone text front\"");
         Close(app);
     }
 
@@ -319,15 +319,15 @@ namespace UiTests
         CHECK(Input::Internal::Drop::AddFile(payload, S("C:/raw.png"), 10));
         EventQueue::Sink(events).DropEnter(60, 60, Input::Internal::Drop::Summarize(payload));
         DO(app->Engine, "wait");
-        DO(app->Engine, "assert zone.state.dropTarget == true");
+        DO(app->Engine, "assert zone state.dropTarget == true");
         EventQueue::Sink(events).DropMove(500, 400);
         DO(app->Engine, "wait");
-        DO(app->Engine, "assert zone.state.dropTarget == false");
+        DO(app->Engine, "assert zone state.dropTarget == false");
         CHECK(Host::GetLastOutput(app->Host).DropAcceptedKinds == 0);
         EventQueue::Sink(events).DropMove(60, 60);
         EventQueue::Sink(events).Drop(60, 60, payload);
         DO(app->Engine, "wait");
-        DO(app->Engine, "assert last.text == \"zone files 1 C:/raw.png\"");
+        DO(app->Engine, "assert last text == \"zone files 1 C:/raw.png\"");
         EventQueue::Sink(events).Drop(60, 60, Input::Internal::Drop::Create());
         Close(app);
     }
@@ -337,26 +337,26 @@ namespace UiTests
         Session* app = OpenFor<DropRoutingApp>();
         Automation::Engine* engine = app->Engine;
         DO(engine, "drop urls_only --files C:/photos/a.png --hold");
-        DO(engine, "assert files_only.state.dropTarget == true");
-        DO(engine, "assert urls_only.state.dropTarget == false");
+        DO(engine, "assert files_only state.dropTarget == true");
+        DO(engine, "assert urls_only state.dropTarget == false");
         CHECK(Host::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::Files);
         DO(engine, "drop urls_only");
-        DO(engine, "assert last.text == \"files_only files 1 C:/photos/a.png\"");
+        DO(engine, "assert last text == \"files_only files 1 C:/photos/a.png\"");
 
         DO(engine, "drop urls_only --url https://example.com/x --hold");
-        DO(engine, "assert urls_only.state.dropTarget == true");
+        DO(engine, "assert urls_only state.dropTarget == true");
         CHECK(Host::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::Urls);
         DO(engine, "drop urls_only");
-        DO(engine, "assert last.text == \"urls_only url https://example.com/x\"");
+        DO(engine, "assert last text == \"urls_only url https://example.com/x\"");
 
         FAILS(engine, "drop files_only --plain nope", "not_drop_target");
 
         DO(engine, "drop dynamic_text --plain hello --hold");
-        DO(engine, "assert dynamic_text.state.dropTarget == true");
-        DO(engine, "assert hovering.text == dynamic_text");
+        DO(engine, "assert dynamic_text state.dropTarget == true");
+        DO(engine, "assert hovering text == dynamic_text");
         CHECK(Host::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::All);
         DO(engine, "drop dynamic_text");
-        DO(engine, "assert last.text == \"dynamic_text text hello\"");
+        DO(engine, "assert last text == \"dynamic_text text hello\"");
         FAILS(engine, "drop dynamic_text --files C:/a.png", "not_drop_target");
         Close(app);
     }
@@ -391,7 +391,7 @@ namespace UiTests
         Session* app = OpenFor<App>();
         auto checkPointerDescendants = [&](bool expected)
         {
-            DO(app->Engine, "wait --frames 1");
+            DO(app->Engine, "step 1");
             const auto* row = UI::FindChild(UI::GetRootElement(), S("row"));
             CHECK(row && row->MayHavePointerDescendants == expected);
         };
@@ -464,14 +464,14 @@ namespace UiTests
         CHECK(App::Right == 1 && App::Middle == 1 && App::Left == 0);
         DO(app->Engine, "click target --count 2");
         CHECK(App::Left == 2 && App::Double == 1 && App::Triple == 0);
-        DO(app->Engine, "wait --frames 60");
+        DO(app->Engine, "step 60");
         DO(app->Engine, "click target --count 3");
         CHECK(App::Double == 3 && App::Triple == 1);
-        DO(app->Engine, "wait --frames 60");
+        DO(app->Engine, "step 60");
         DO(app->Engine, "click target --modifiers Shift");
         CHECK(App::Shifted == 1);
 
-        DO(app->Engine, "wait --frames 60");
+        DO(app->Engine, "step 60");
         const u32 doubles = App::Double;
         DO(app->Engine, "click target --offset 2,2");
         DO(app->Engine, "click target --offset 40,2");
@@ -530,13 +530,13 @@ namespace UiTests
             for (u32 frame = 0; frame < 30; ++frame)
             {
                 if (App::Engaged < lowest) lowest = App::Engaged;
-                DO(app->Engine, "wait --frames 1");
+                DO(app->Engine, "step 1");
             }
         }
         CHECK(lowest > 0.99f);
 
         DO(app->Engine, "pointer move 620,460");
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         CHECK(App::Engaged > 0.0f && App::Engaged < 1.0f);
         DO(app->Engine, "wait");
         CHECK(App::Engaged == 0.0f);

@@ -15,7 +15,7 @@ private func render(cli: URL, dir: URL, theme: String, samples: [Sample]) throws
     }
 
     var commands = [
-        "wait --frames 2", "assert background.geometry.border.width == \(sceneWidth)",
+        "step 2", "assert background.geometry.border.width == \(sceneWidth)",
         "assert background.geometry.border.height == \(sceneHeight)",
     ]
     for s in samples {

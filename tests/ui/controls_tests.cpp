@@ -123,13 +123,13 @@ namespace UiTests
 
     static void CheckCheckboxStates(Automation::Engine* engine)
     {
-        DO(engine, "assert cb_ind.indeterminate == true");
-        DO(engine, "assert cb_ind.checkState == indeterminate");
-        DO(engine, "assert cb_ind.checked == false");
+        DO(engine, "assert cb_ind indeterminate == true");
+        DO(engine, "assert cb_ind checkState == indeterminate");
+        DO(engine, "assert cb_ind checked == false");
         DO(engine, "click cb_ind --wait");
-        DO(engine, "assert cb_ind.indeterminate == false");
-        DO(engine, "assert cb_ind.checkState == checked");
-        DO(engine, "assert cb_ind.checked == true");
+        DO(engine, "assert cb_ind indeterminate == false");
+        DO(engine, "assert cb_ind checkState == checked");
+        DO(engine, "assert cb_ind checked == true");
 
         {
             const u64 gap = QueryNumber(engine, S("query cb_ind --fields layout.columnGap"), { S("layout"), S("columnGap") });
@@ -158,63 +158,63 @@ namespace UiTests
 
     static void CheckButtonAndBadgeStates(Automation::Engine* engine)
     {
-        DO(engine, "assert btn_load.loading == true");
+        DO(engine, "assert btn_load loading == true");
         FAILS(engine, "click btn_load", "disabled_target");
         CHECK(ControlsValidationApp::LoadingClicks == 0);
-        DO(engine, "assert btn_tog.toggled == false");
+        DO(engine, "assert btn_tog toggled == false");
         DO(engine, "click btn_tog --wait");
-        DO(engine, "assert btn_tog.toggled == true");
+        DO(engine, "assert btn_tog toggled == true");
 
-        DO(engine, "assert bd_ok.variant == success");
-        DO(engine, "assert bd_warn.variant == warning");
-        DO(engine, "assert bd_info.variant == info");
-        DO(engine, "assert bd_dot.dot == true");
-        DO(engine, "assert bd_cnt.label == 99+");
+        DO(engine, "assert bd_ok variant == success");
+        DO(engine, "assert bd_warn variant == warning");
+        DO(engine, "assert bd_info variant == info");
+        DO(engine, "assert bd_dot dot == true");
+        DO(engine, "assert bd_cnt label == 99+");
     }
 
     static void CheckTextInputValidation(Automation::Engine* engine)
     {
-        DO(engine, "assert ti.status == error");
+        DO(engine, "assert ti status == error");
         DO(engine, "assert --in ti __prefix");
         DO(engine, "assert --in ti __suffix");
         DO(engine, "type ti 42 --wait");
-        DO(engine, "assert ti.value == 42");
+        DO(engine, "assert ti value == 42");
         DO(engine, "click --in ti __text_input_clear_button --wait");
-        DO(engine, "assert ti.value == ''");
+        DO(engine, "assert ti value == ''");
         CHECK(ControlsValidationApp::ClearedFired);
     }
 
     static void CheckNumberFieldStepping(Automation::Engine* engine, EventQueue::Queue* queue)
     {
-        DO(engine, "assert nf.status == warning");
+        DO(engine, "assert nf status == warning");
         DO(engine, "assert --in nf __prefix");
         DO(engine, "assert --in nf __suffix");
         FAILS(engine, "scroll nf --by 0,-3", "unsupported_target");
         DO(engine, "click --in nf __field --wait");
         DO(engine, "scroll nf --by 0,-3 --wait");
-        DO(engine, "assert nf.value == 12");
+        DO(engine, "assert nf value == 12");
         DO(engine, "scroll nf --by 0,3 --wait");
-        DO(engine, "assert nf.value == 10");
+        DO(engine, "assert nf value == 10");
 
         for (int i = 0; i < 5; ++i) DO(engine, "key arrow-down --wait");
-        DO(engine, "assert nf.value == 0");
+        DO(engine, "assert nf value == 0");
         EventQueue::Sink(queue).Key(Input::Keys::ArrowDown, Input::KeyPhase::Press, 0);
         EventQueue::Sink(queue).Key(Input::Keys::ArrowUp, Input::KeyPhase::Press, 0);
-        DO(engine, "wait --frames 1");
-        DO(engine, "assert nf.value == 2");
+        DO(engine, "step 1");
+        DO(engine, "assert nf value == 2");
     }
 
     static void CheckTagDelimitersAndCapacity(Automation::Engine* engine, EventQueue::Queue* queue)
     {
-        DO(engine, "assert tags.status == success");
+        DO(engine, "assert tags status == success");
         DO(engine, "type --in tags __tag_input_field 'alpha;beta,' --wait");
-        DO(engine, "assert tags.count == 2");
+        DO(engine, "assert tags count == 2");
         EventQueue::Sink(queue).Text(u'x');
         EventQueue::Sink(queue).Key(Input::Keys::Backspace, Input::KeyPhase::Press, 0);
-        DO(engine, "wait --frames 1");
-        DO(engine, "assert tags.count == 2");
+        DO(engine, "step 1");
+        DO(engine, "assert tags count == 2");
         DO(engine, "key backspace --wait");
-        DO(engine, "assert tags.count == 1");
+        DO(engine, "assert tags count == 1");
         DO(engine, "type --in tags __tag_input_field 'beta,' --wait");
         for (u32 i = 0; i < 20; ++i)
         {

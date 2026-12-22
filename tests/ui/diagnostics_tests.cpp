@@ -171,11 +171,11 @@ namespace UiTests
     {
         Session* app = OpenFor<HarnessLayoutDiagnosticsApp>({ 640, 480 });
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         CHECK(QueryCount(engine, S("query --diagnostics")) == 0);
 
         HarnessLayoutDiagnosticsApp::IncludeBroken = true;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         const Json::Value* flagged = Automation::Result(Automation::Run(engine, S("query --diagnostics --fields diagnostics")));
         CHECK(flagged && Json::IsArray(flagged) && flagged->ArrayValue.Count >= 4);
         bool foundCollapsed = false, foundHiddenClip = false, foundCrossAxisClip = false, foundScrolledZero = false;
@@ -236,7 +236,7 @@ namespace UiTests
         HarnessTargetGuidanceApp::BottomClicks = 0;
         Session* app = OpenFor<HarnessTargetGuidanceApp>({ 480, 360 });
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
 
         {
             const Json::Value& exactName = FAILS(engine, "click Controls", "missing_target");
@@ -352,7 +352,7 @@ namespace UiTests
             const Json::Value* intoDown = Automation::Result(DO(engine, "scroll --into-view bottom_btn --wait"));
             CHECK(intoDown && Json::AsBool(Json::Get(intoDown, S("scrolled")))
                 && Json::AsNumber(Json::Get(Json::Get(intoDown, S("delta")), S("y"))) > 0);
-            DO(engine, "assert inner_scroller.scroll.y == 0");
+            DO(engine, "assert inner_scroller scroll.y == 0");
             DO(engine, "click bottom_btn");
             CHECK(HarnessTargetGuidanceApp::BottomClicks == 2);
 
@@ -367,13 +367,13 @@ namespace UiTests
             CHECK(HarnessTargetGuidanceApp::TopClicks == 2);
 
             DO(engine, "scroll scroller down 300 --wait");
-            DO(engine, "assert scroller.scroll.y >= 300");
+            DO(engine, "assert scroller scroll.y >= 300");
             DO(engine, "scroll scroller up 300 --wait");
-            DO(engine, "assert scroller.scroll.y == 0");
+            DO(engine, "assert scroller scroll.y == 0");
             DO(engine, "scroll scroller down --wait");
-            DO(engine, "assert scroller.scroll.y > 0");
+            DO(engine, "assert scroller scroll.y > 0");
             DO(engine, "scroll scroller up 1000 --wait");
-            DO(engine, "assert scroller.scroll.y == 0");
+            DO(engine, "assert scroller scroll.y == 0");
 
             FAILS(engine, "scroll --into-view bottom_btn --by 0,10", "invalid_arguments");
             FAILS(engine, "scroll scroller down --by 0,10", "invalid_arguments");
@@ -440,7 +440,7 @@ namespace UiTests
             CHECK(scopedSugs && Json::IsArray(scopedSugs) && scopedSugs->ArrayValue.Count == 1
                 && IsText(Json::Get(&scopedSugs->ArrayValue.Items[0], S("id")), S("bottom_btn")));
             DO(engine, "assert --in scroller bottom_btn");
-            DO(engine, "assert --in scroller bottom_btn.type == button");
+            DO(engine, "assert --in scroller bottom_btn type == button");
             DO(engine, "scroll --in scroller --into-view bottom_btn");
             DO(engine, "perf --in scroller bottom_btn text.shaped >= 0");
             FAILS(engine, "assert --in scroller", "invalid_arguments");

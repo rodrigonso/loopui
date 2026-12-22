@@ -757,12 +757,7 @@ namespace Harness::Cli
 
         bool MatchesBuildMode(const Manifest& manifest, bool hotReload)
         {
-            if (Json::IsBool(manifest.HotReload)) return Json::AsBool(manifest.HotReload) == hotReload;
-            // Older SDKs only record the mode on reloadable apps.
-            if (manifest.HotReload || !hotReload || !Json::IsObject(&manifest.Apps)) return false;
-            for (u32 i = 0; i < manifest.Apps.ObjectValue.Count; ++i)
-                if (StringField(&manifest.Apps.ObjectValue.Members[i].Value, S("hotModule"))[0]) return true;
-            return false;
+            return Json::IsBool(manifest.HotReload) && Json::AsBool(manifest.HotReload) == hotReload;
         }
 
         bool HasNinjaBuild(const Manifest& manifest, const Project& project, const BuildOptions& options)

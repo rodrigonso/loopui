@@ -37,13 +37,13 @@ namespace UiTests
     {
         Session* app = OpenFor<GlyphCacheColorClusterApp>({ 320, 200 });
 
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "perf --reset");
-        DO(app->Engine, "wait --frames 130");
+        DO(app->Engine, "step 130");
         DO(app->Engine, "perf glyphs.rasterized == 0");
 
         GlyphCacheColorClusterApp::ShowFresh = true;
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(Json::IsObject(Json::Get(Automation::Result(DO(app->Engine, "ink fresh")), S("bounds"))));
         Close(app);
     }
@@ -111,9 +111,9 @@ namespace UiTests
         Session* app = OpenFor<ShapeCacheResetApp>();
         Automation::Engine* engine = app->Engine;
 
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         DO(engine, "perf --reset");
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
         DO(engine, "perf text.cacheResets >= 2");
         CHECK(ShapeCacheResetApp::KeptShapeIntact);
 
@@ -166,9 +166,9 @@ namespace UiTests
     {
         Session* app = OpenFor<ShapeCacheTruncatedLabelsApp>({ 1600, 1000 });
         DO(app->Engine, "wait");
-        DO(app->Engine, "assert label:0.truncated == true");
+        DO(app->Engine, "assert label:0 truncated == true");
         DO(app->Engine, "perf --reset");
-        DO(app->Engine, "wait --frames 3");
+        DO(app->Engine, "step 3");
         DO(app->Engine, "perf text.shaped == 0");
         Close(app);
     }
@@ -199,9 +199,9 @@ namespace UiTests
             const Json::Value* value = memory ? Json::Get(memory, S("committed")) : nullptr;
             return value ? Json::AsUInt(value) : UINT64_MAX;
         };
-        DO(app->Engine, "wait --frames 10");
+        DO(app->Engine, "step 10");
         const u64 before = committed();
-        DO(app->Engine, "wait --frames 300");
+        DO(app->Engine, "step 300");
         const u64 after = committed();
         CHECK(before != UINT64_MAX && after < before + (64ull << 20));
         if (after >= before + (64ull << 20)) printf("  arenas grew from %llu MB to %llu MB\n", before >> 20, after >> 20);
@@ -235,10 +235,10 @@ namespace UiTests
         Session* app = OpenFor<ShapeCacheHiddenLabelsApp>({ 1600, 1000 });
         DO(app->Engine, "wait");
         DO(app->Engine, "click toggle");
-        DO(app->Engine, "wait --frames 5");
+        DO(app->Engine, "step 5");
         DO(app->Engine, "perf --reset");
         DO(app->Engine, "click toggle");
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "perf text.shaped == 0");
         Close(app);
     }

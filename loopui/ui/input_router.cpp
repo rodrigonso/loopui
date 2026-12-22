@@ -1502,12 +1502,18 @@ namespace UI
 
     ElementID Internal::PointerOrigin(::Input::PointerButton button)
     {
+        if (const ElementID active = GetActiveID(button); active.IsValid()) return active;
+        // A click has already released capture, and the pointer may have moved since.
+        const ElementID clicked = ClickedElement(button);
+        return clicked.IsValid() ? clicked : g_Context->Input.PressTargetID;
+    }
+
+    ElementID Internal::ClickedElement(::Input::PointerButton button)
+    {
         S_FAIL_IF(!IsMouseButton(button));
         const auto& input = g_Context->Input;
         const u8 index = MouseButtonIndex(button);
-        if (input.ActiveID[index].IsValid()) return input.ActiveID[index];
-        // A click has already released capture, and the pointer may have moved since.
-        return input.Mouse[index].Clicked ? input.PressIDHistory[index][0] : input.PressTargetID;
+        return input.Mouse[index].Clicked ? input.PressIDHistory[index][0] : ElementID{};
     }
 
     ElementID GetActiveID(::Input::PointerButton button) { return IsMouseButton(button) ? g_Context->Input.ActiveID[MouseButtonIndex(button)] : ElementID{}; }

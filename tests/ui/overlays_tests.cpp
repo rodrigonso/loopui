@@ -27,7 +27,7 @@ namespace UiTests
         {
             DO(app->Engine, "click open_dialog --wait");
             DO(app->Engine, "key escape");
-            DO(app->Engine, "wait --frames 2");
+            DO(app->Engine, "step 2");
         }
         DO(full->Engine, "assert dialog");
         DO(reduced->Engine, "assert dialog missing");
@@ -41,7 +41,7 @@ namespace UiTests
         Session* app = Open<0>({ 640, 480 }, false);
         DO(app->Engine, "click open_dialog --wait");
         DO(app->Engine, "key escape");
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "key Primary+o --wait");
         DO(app->Engine, "assert dialog");
         DO(app->Engine, "key escape --wait");
@@ -72,12 +72,12 @@ namespace UiTests
         DO(engine, "click trigger --wait");
         DO(engine, "assert inside");
         DO(engine, "key escape");
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         UI::Popover::Toggle(PopoverReopenApp::Pop);
-        DO(engine, "wait --frames 90");
+        DO(engine, "step 90");
         DO(engine, "assert inside");
-        DO(engine, "assert pop.open == true");
-        DO(engine, "assert inside.style.opacity == 1");
+        DO(engine, "assert pop open == true");
+        DO(engine, "assert inside style.opacity == 1");
         Close(app);
     }
 
@@ -175,24 +175,24 @@ namespace UiTests
         DO(app->Engine, "click show --wait");
         DO(app->Engine, "click show --wait");
         DO(app->Engine, "click show --wait");
-        DO(app->Engine, "assert toasts.count == 2");
+        DO(app->Engine, "assert toasts count == 2");
         DO(app->Engine, "assert toast:1 missing");
-        DO(app->Engine, "assert toast:2.title == \"Toast 2\"");
+        DO(app->Engine, "assert toast:2 title == \"Toast 2\"");
         SChar truncated[192];
-        u32 length = SStr_Format(truncated, S("assert toast:3.title == \"Toast 3"));
+        u32 length = SStr_Format(truncated, S("assert toast:3 title == \"Toast 3"));
         for (u32 i = 0; i < 127 - 7; ++i) truncated[length++] = u'x';
         truncated[length++] = u'"';
         truncated[length] = 0;
         Do(app->Engine, truncated, __LINE__);
         DO(app->Engine, "click toast_close:3 --wait");
-        DO(app->Engine, "assert toasts.count == 1");
+        DO(app->Engine, "assert toasts count == 1");
 
         DO(app->Engine, "click open_locked --wait");
         DO(app->Engine, "key escape --wait");
         DO(app->Engine, "pointer down 20,100");
         DO(app->Engine, "pointer up 20,100");
         DO(app->Engine, "wait");
-        DO(app->Engine, "assert locked.open == true");
+        DO(app->Engine, "assert locked open == true");
         DO(app->Engine, "click done --wait");
         DO(app->Engine, "assert locked missing");
         Close(app);
@@ -257,10 +257,10 @@ namespace UiTests
     {
         Session* app = OpenFor<ToastCustomContentApp>({ 640, 480 }, false);
         DO(app->Engine, "click show --wait");
-        DO(app->Engine, "assert toasts.count == 1");
-        DO(app->Engine, "assert toast:1.title == Copied");
-        DO(app->Engine, "assert toast:1.kind == success");
-        DO(app->Engine, "assert custom_title.text == Copied");
+        DO(app->Engine, "assert toasts count == 1");
+        DO(app->Engine, "assert toast:1 title == Copied");
+        DO(app->Engine, "assert toast:1 kind == success");
+        DO(app->Engine, "assert custom_title text == Copied");
 
         const u64 x = QueryBorderDim(app->Engine, S("toast:1"), S("x"));
         const u64 y = QueryBorderDim(app->Engine, S("toast:1"), S("y"));
@@ -270,11 +270,11 @@ namespace UiTests
         CHECK(y + h == 480 - 60);
 
         DO(app->Engine, "hover toast:1");
-        DO(app->Engine, "wait --frames 30");
-        DO(app->Engine, "assert toasts.count == 1");
+        DO(app->Engine, "step 30");
+        DO(app->Engine, "assert toasts count == 1");
 
         DO(app->Engine, "click custom_close:1 --wait");
-        DO(app->Engine, "assert toasts.count == 0");
+        DO(app->Engine, "assert toasts count == 0");
         CHECK(ToastCustomContentApp::g->Dismissed == 1);
         Close(app);
     }
@@ -336,7 +336,7 @@ namespace UiTests
         OverlayLifecycleApp::LastScale = -1.0f;
 
         Session* app = OpenFor<OverlayLifecycleApp>({ 320, 200 });
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(OverlayLifecycleApp::NativeHandleNull);
         CHECK(OverlayLifecycleApp::PlacementOk);
         CHECK(OverlayLifecycleApp::ClosedReturnedFalse);
@@ -471,7 +471,7 @@ namespace UiTests
         auto theme = UI::Theme::GetBuiltInDark();
         theme.Radii.Panel = 32;
         CHECK(UI::Theme::Set(UI::Theme::Dark, theme, false));
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         auto checkRows = [&](const SChar* popup) {
             const auto panel = QueryBox(engine, popup);
             const auto first = QueryBox(engine, S("__row:1"));
@@ -495,7 +495,7 @@ namespace UiTests
         DO(engine, "click combo --wait");
         CHECK(QueryBox(engine, S("__row:1")).Radius + initialInset == QueryBox(engine, S("combo_flyout")).Radius);
         UI::Settings::SetRoundedCornersEnabled(false);
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         const auto square = QueryBox(engine, S("__row:1"));
         CHECK(square.Radius == 0 && square.X == QueryBox(engine, S("combo_flyout")).X + initialInset);
         Close(app);
@@ -505,7 +505,7 @@ namespace UiTests
     {
         Session* app = OpenFor<PopupFocusRingApp>({ 640, 480 });
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
 
         auto CheckPopup = [&](const SChar* openCmd, const SChar* expectedID, bool supportsOptIn)
         {
@@ -515,7 +515,7 @@ namespace UiTests
             if (supportsOptIn)
             {
                 PopupFocusRingApp::AllowRing = true;
-                DO(engine, "wait --frames 2");
+                DO(engine, "step 2");
                 CHECK(PopupFocusRingApp::FocusedName && !SStr_Compare(PopupFocusRingApp::FocusedName, expectedID));
                 CHECK(!PopupFocusRingApp::FocusedSuppressed);
                 PopupFocusRingApp::AllowRing = false;
@@ -528,7 +528,7 @@ namespace UiTests
         CheckPopup(S("click multi --wait"), S("__lv_scroll_content"), false);
         CheckPopup(S("click tree --wait"), S("__tv_scroll_content"), false);
         UI::TreeSelect::Close(PopupFocusRingApp::Tree);
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "click open_palette --wait");
         const u64 filterX = QueryBorderDim(engine, S("__cp_filter"), S("x"))
             + QueryBorderDim(engine, S("__cp_filter"), S("width")) / 2;
@@ -545,11 +545,11 @@ namespace UiTests
         };
         const u64 suppressedEdge = SampleFilterEdge();
         PopupFocusRingApp::AllowRing = true;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         const u64 focusedEdge = SampleFilterEdge();
         CHECK(suppressedEdge != focusedEdge);
         PopupFocusRingApp::AllowRing = false;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         CHECK(SampleFilterEdge() == suppressedEdge);
         CheckPopup(S("key tab --wait"), S("__lv_scroll_content"), true);
 

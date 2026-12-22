@@ -14,7 +14,8 @@ namespace Tasks
         // Virtual timers keep their handles while waiting without consuming dispatch capacity.
         constexpr u32 c_maxDispatched = 64;
         constexpr u32 c_maxVirtualTimers = 64;
-        constexpr u32 c_maxEntries = c_maxDispatched + c_maxVirtualTimers;
+        constexpr u32 c_firstNamed = c_maxDispatched + c_maxVirtualTimers;
+        constexpr u32 c_maxEntries = c_firstNamed + Internal::c_maxNamed;
 
         enum EntryState : u32
         {
@@ -33,6 +34,7 @@ namespace Tasks
             CompletionFn Completion = nullptr;
             void* Context = nullptr;
             EventQueue::Queue* Completions = nullptr;
+            const SChar* Name = nullptr;
             void* Native = nullptr;
             u64 DueUs = 0;
             u32 PeriodMs = 0;
@@ -70,7 +72,7 @@ namespace Tasks
             if (index < c_maxDispatched) return ArmLocked(system, index, delayMs);
             Entry& entry = system->Entries[index];
             entry.DueUs = EventQueue::Now(entry.Completions) + (u64)delayMs * 1000;
-            entry.State = ES_Waiting;
+            entry.State = entry.Name ? ES_Running : ES_Waiting;
             return true;
         }
 
@@ -131,42 +133,27 @@ namespace Tasks
             if (repeat && !rearmed) Log::Warn(S("Tasks: could not rearm a periodic task"));
         }
 
-        Handle SubmitTask(Fn work, CompletionFn done, void* context, u32 delayMs, u32 periodMs)
+        Handle AddEntry(Entry entry, u32 delayMs = 0)
         {
             TaskSystem* system = g_taskSystem;
             if (IsShuttingDown(system)) return InvalidHandle;
-            auto* completions = EventQueue::Current();
-            S_FAIL_IF(!completions, S("Tasks are submitted from a context's frame thread"));
-            if (EventQueue::IsClosing(completions)) return InvalidHandle;
+            entry.Completions = EventQueue::Current();
+            S_FAIL_IF(!entry.Completions, S("Tasks are submitted from a context's frame thread"));
+            if (EventQueue::IsClosing(entry.Completions)) return InvalidHandle;
+            u32 index = 0, end = c_maxDispatched;
+            if (entry.Name) { index = c_firstNamed; end = c_maxEntries; }
+            else if (delayMs && EventQueue::HasVirtualTime(entry.Completions)) { index = c_maxDispatched; end = c_firstNamed; }
 
+            Handle handle = InvalidHandle;
             SLockAcquire(&system->Lock);
-            if (IsShuttingDown(system))
-            {
-                SLockRelease(&system->Lock);
-                return InvalidHandle;
-            }
-
-            const bool virtualTimer = delayMs && EventQueue::HasVirtualTime(completions);
-            const u32 end = virtualTimer ? c_maxEntries : c_maxDispatched;
-            u32 index = virtualTimer ? c_maxDispatched : 0;
             while (index < end && system->Entries[index].State != ES_Free) ++index;
-            if (index == end)
+            if (index < end && !IsShuttingDown(system))
             {
-                SLockRelease(&system->Lock);
-                return InvalidHandle;
+                entry.Generation = system->Entries[index].Generation;
+                system->Entries[index] = entry;
+                if (ScheduleLocked(system, index, delayMs)) handle = { index, entry.Generation };
+                else FreeEntryLocked(system, index);
             }
-
-            Entry& entry = system->Entries[index];
-            const Handle handle = { index, entry.Generation };
-            entry = { .Work = work, .Completion = done, .Context = context, .Completions = completions,
-                .PeriodMs = periodMs, .Generation = handle.Generation };
-            if (!ScheduleLocked(system, index, delayMs))
-            {
-                FreeEntryLocked(system, index);
-                SLockRelease(&system->Lock);
-                return InvalidHandle;
-            }
-
             SLockRelease(&system->Lock);
             return handle;
         }
@@ -215,7 +202,8 @@ namespace Tasks
         for (const Entry& entry : system->Entries)
         {
             if (entry.Completions != queue) continue;
-            if (entry.State == ES_Waiting)
+            if (entry.Name) activity.Named[activity.NamedCount++] = entry.Name;
+            else if (entry.State == ES_Waiting)
             {
                 if (!entry.PeriodMs) ++activity.Waiting;
                 if (entry.DueUs < activity.NextDueUs) activity.NextDueUs = entry.DueUs;
@@ -299,11 +287,38 @@ namespace Tasks
         Backend::Release(nativeToRelease);
     }
 
-    Handle Submit(Fn work, CompletionFn done, void* context) { return SubmitTask(work, done, context, 0, 0); }
+    Handle Submit(Fn work, CompletionFn done, void* context) { return SubmitDelayed(work, done, context, 0); }
 
-    Handle SubmitDelayed(Fn work, CompletionFn done, void* context, u32 delayMs) { return SubmitTask(work, done, context, delayMs, 0); }
+    Handle SubmitDelayed(Fn work, CompletionFn done, void* context, u32 delayMs)
+    {
+        return AddEntry({ .Work = work, .Completion = done, .Context = context }, delayMs);
+    }
 
-    Handle SubmitPeriodic(Fn work, CompletionFn done, void* context, u32 periodMs) { return SubmitTask(work, done, context, periodMs, periodMs); }
+    Handle SubmitPeriodic(Fn work, CompletionFn done, void* context, u32 periodMs)
+    {
+        return AddEntry({ .Work = work, .Completion = done, .Context = context, .PeriodMs = periodMs }, periodMs);
+    }
+
+    Handle Begin(const SChar* name)
+    {
+        S_FAIL_IF(!name || !name[0], S("Tasks::Begin needs a name"));
+        return AddEntry({ .Name = name });
+    }
+
+    void End(Handle handle)
+    {
+        TaskSystem* system = g_taskSystem;
+        if (!system || handle.Index < c_firstNamed || handle.Index >= c_maxEntries) return;
+        // Hold the lock across the call: once released, CancelQueue may let the queue go.
+        SLockAcquire(&system->Lock);
+        Entry& entry = system->Entries[handle.Index];
+        if (entry.Generation == handle.Generation && entry.State == ES_Running)
+        {
+            entry.State = ES_Pending;
+            EventQueue::Call(entry.Completions, CompleteTask, PackCompletion(handle.Index, handle.Generation));
+        }
+        SLockRelease(&system->Lock);
+    }
 
     void Cancel(Handle handle)
     {
@@ -362,7 +377,7 @@ namespace Tasks
         const u64 now = EventQueue::Now(queue);
         SLockAcquire(&system->Lock);
         bool failed = false;
-        for (u32 i = c_maxDispatched; i < c_maxEntries && system->Dispatched < c_maxDispatched; ++i)
+        for (u32 i = c_maxDispatched; i < c_firstNamed && system->Dispatched < c_maxDispatched; ++i)
         {
             const Entry& entry = system->Entries[i];
             if (entry.State == ES_Waiting && entry.Completions == queue && entry.DueUs <= now && !ArmLocked(system, i, 0))

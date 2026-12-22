@@ -70,12 +70,12 @@ namespace UiTests
         const u64 initial = QueryNumber(engine, width, { S("geometry"), S("border"), S("width") });
 
         DO(engine, "drag __col_resize:0 --by 40,0");
-        DO(engine, "wait --frames 5");
+        DO(engine, "step 5");
         const u64 dragged = QueryNumber(engine, width, { S("geometry"), S("border"), S("width") });
         CHECK(initial != UINT64_MAX && dragged + 1 >= initial + 40 && dragged <= initial + 41);
 
         DO(engine, "click __col_resize:0 --count 2");
-        DO(engine, "wait --frames 5");
+        DO(engine, "step 5");
         const u64 fitted = QueryNumber(engine, width, { S("geometry"), S("border"), S("width") });
         CHECK(fitted != UINT64_MAX && fitted > dragged);
         DO(engine, "click description --wait");
@@ -91,15 +91,15 @@ namespace UiTests
         Session* app = OpenFor<TableCellDefaultsApp>({ 640, 400 });
         DO(app->Engine, "wait");
 
-        DO(app->Engine, "assert description.wrap == false");
-        DO(app->Engine, "assert description.overflow == ellipsis");
-        DO(app->Engine, "assert description.truncated == true");
-        DO(app->Engine, "assert description.alignment == middleLeft");
-        DO(app->Engine, "assert size.alignment == middleRight");
-        DO(app->Engine, "assert size.overflow == ellipsis");
+        DO(app->Engine, "assert description wrap == false");
+        DO(app->Engine, "assert description overflow == ellipsis");
+        DO(app->Engine, "assert description truncated == true");
+        DO(app->Engine, "assert description alignment == middleLeft");
+        DO(app->Engine, "assert size alignment == middleRight");
+        DO(app->Engine, "assert size overflow == ellipsis");
 
-        DO(app->Engine, "assert after.wrap == true");
-        DO(app->Engine, "assert after.overflow == hidden");
+        DO(app->Engine, "assert after wrap == true");
+        DO(app->Engine, "assert after overflow == hidden");
         Close(app);
     }
 
@@ -110,7 +110,7 @@ namespace UiTests
         DO(engine, "wait");
         const auto boundary = QueryBox(engine, S("__col_hdr:1")).X;
         TableCellDefaultsApp::Padded = true;
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
         CHECK(QueryBox(engine, S("__col_hdr:1")).X == boundary);
         CHECK(QueryBox(engine, S("__cell:1")).X == boundary);
         CHECK(QueryBox(engine, S("description")).X == QueryBox(engine, S("__cell:0")).X + 12);
@@ -220,12 +220,12 @@ namespace UiTests
 
         Session* app = OpenFor<TableColumnReorderApp>({ 720, 420 });
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
 
-        DO(engine, "assert __col_hdr:0.geometry.border.width > 0");
+        DO(engine, "assert __col_hdr:0 geometry.border.width > 0");
         DO(engine, "assert __col_hdr:1 missing");
-        DO(engine, "assert __col_hdr:2.geometry.border.width > 0");
-        DO(engine, "assert __col_hdr:3.geometry.border.width > 0");
+        DO(engine, "assert __col_hdr:2 geometry.border.width > 0");
+        DO(engine, "assert __col_hdr:3 geometry.border.width > 0");
 
         DO(engine, "click select_all");
         CHECK(UI::TableView::SelectionCount(TableColumnReorderApp::Table) == 4);
@@ -253,7 +253,7 @@ namespace UiTests
 
         DO(engine, "click toggle_hide");
         DO(engine, "assert __col_hdr:1 exists");
-        DO(engine, "assert __col_hdr:1.geometry.border.width > 0");
+        DO(engine, "assert __col_hdr:1 geometry.border.width > 0");
 
         Close(app);
     }

@@ -53,11 +53,11 @@ namespace UiTests
         Session* app = TreeExpansionApp::Open(nodes, 5);
         Automation::Engine* engine = app->Engine;
         DO(engine, "wait");
-        DO(engine, "assert tree.count == 2");
+        DO(engine, "assert tree count == 2");
         DO(engine, "click expand --wait");
-        DO(engine, "assert tree.count == 5");
+        DO(engine, "assert tree count == 5");
         DO(engine, "click close_two --wait");
-        DO(engine, "assert tree.count == 4");
+        DO(engine, "assert tree count == 4");
         {
             const u16 fontSize = UI::Em(UI::Theme::Type::Caption);
             const u16 down = Renderer::MeasureIcon(UI::IconId::ChevronDown, fontSize).LineBox.Width;
@@ -72,14 +72,14 @@ namespace UiTests
             CHECK(expandedIconW <= expandedW && collapsedIconW <= collapsedW);
         }
         DO(engine, "click collapse --wait");
-        DO(engine, "assert tree.count == 2");
+        DO(engine, "assert tree count == 2");
         DO(engine, "click expand --wait");
-        DO(engine, "assert tree.count == 5");
+        DO(engine, "assert tree count == 5");
         DO(engine, "click collapse --wait");
         DO(engine, "click open_first --wait");
-        DO(engine, "assert tree.count == 4");
+        DO(engine, "assert tree count == 4");
         DO(engine, "click close_first --wait");
-        DO(engine, "assert tree.count == 2");
+        DO(engine, "assert tree count == 2");
         Close(app);
     }
 
@@ -92,11 +92,11 @@ namespace UiTests
         Session* app = TreeExpansionApp::Open(nodes, 9);
         Automation::Engine* engine = app->Engine;
         DO(engine, "wait");
-        DO(engine, "assert tree.count == 2");
+        DO(engine, "assert tree count == 2");
         CHECK(UI::TreeView::Row(TreeExpansionApp::Tree, 0).NodeID == 1 && UI::TreeView::Row(TreeExpansionApp::Tree, 1).NodeID == 4);
 
         DO(engine, "click expand --wait");
-        DO(engine, "assert tree.count == 6");
+        DO(engine, "assert tree count == 6");
         const u64 expectedIDs[6] = { 1, 2, 3, 6, 4, 5 };
         const u8 expectedDepths[6] = { 0, 1, 2, 1, 0, 1 };
         for (i64 i = 0; i < 6; ++i)
@@ -107,11 +107,11 @@ namespace UiTests
 
         DO(engine, "click collapse --wait");
         DO(engine, "click open_first --wait");
-        DO(engine, "assert tree.count == 5");
+        DO(engine, "assert tree count == 5");
         DO(engine, "click close_first --wait");
-        DO(engine, "assert tree.count == 2");
+        DO(engine, "assert tree count == 2");
         DO(engine, "click reveal --wait");
-        DO(engine, "assert tree.count == 5");
+        DO(engine, "assert tree count == 5");
         CHECK(UI::TreeView::CursorNodeID(TreeExpansionApp::Tree) == 3);
         Close(app);
     }
@@ -175,9 +175,9 @@ namespace UiTests
         const auto gridRow = QueryBox(engine, S("__row:1"));
         CHECK(gridRow.X == left + 1 && gridRow.X == QueryBox(engine, S("__col_hdr:0")).X && gridRow.Radius == 0);
         DO(engine, "click drop_columns --wait");
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
         DO(engine, "assert __col_hdr:1 missing");
-        DO(engine, "assert tree.count == 2");
+        DO(engine, "assert tree count == 2");
         const auto row = QueryBox(engine, S("__row:1"));
         CHECK(row.X > left + 3 && row.Radius == row.Height / 2);
         Close(app);
@@ -190,7 +190,7 @@ namespace UiTests
         TreeColumnRemovalApp::Columns = false;
         TreeColumnRemovalApp::Compact = true;
         CHECK(UI::Settings::SetRoundnessPercent(320));
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
         const auto panel = QueryBox(engine, S("tree"));
         const auto row = QueryBox(engine, S("__row:1"));
         CHECK(row.Height == 12 && row.Radius == row.Height / 2);

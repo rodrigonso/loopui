@@ -666,6 +666,7 @@ namespace Host
         bool Shown = false;
         WindowHooks Hooks = {};
 
+        SEvent* OffscreenWake = nullptr;
         Size32 Size = {};
         // The local time, in Time::Internal::ToLocalMs's milliseconds, when TimeUs was c_startTimeUs.
         i64 ClockBaseMs = 0;
@@ -684,6 +685,8 @@ namespace Host
         void PublishClock(const Instance* instance) { Time::Internal::SetLocalClock(LocalMs(instance)); }
 
         u64 OffscreenClock(void* userData) { return ((Instance*)userData)->TimeUs; }
+
+        void WakeOffscreen(void* userData) { SEventSignal(((Instance*)userData)->OffscreenWake); }
 
         Size32 Physical(Size32 size, f32 scale) { return { (u32)(size.Width * scale + 0.5f), (u32)(size.Height * scale + 0.5f) }; }
 
@@ -837,7 +840,9 @@ namespace Host
         Instance* instance = SArena_Push<Instance>(arena);
         instance->Arena = arena;
         instance->TimeUs = c_startTimeUs;
-        instance->Events = EventQueue::Create(arena, { .User = instance, .Clock = OffscreenClock, .VirtualTime = true });
+        instance->OffscreenWake = desc.Wake;
+        instance->Events = EventQueue::Create(arena,
+            { .User = instance, .Clock = OffscreenClock, .Wake = desc.Wake ? WakeOffscreen : nullptr, .VirtualTime = true });
         instance->Target = Renderer::CreateTarget();
         instance->Size = desc.Size;
         instance->Environment.Viewport = Physical(desc.Size, desc.Scale);
@@ -881,7 +886,9 @@ namespace Host
     {
         S_FAIL_IF(!instance || !app, S("CreateApp needs a host and app config"));
         S_FAIL_IF(instance->Context != nullptr, S("DestroyApp must be called before CreateApp"));
-        Offscreen(instance)->TimeUs = c_startTimeUs;
+        // Frame time starts again; the local time carries on.
+        Offscreen(instance)->ClockBaseMs = LocalMs(instance);
+        instance->TimeUs = c_startTimeUs;
         instance->Last = {};
         PublishClock(instance);
 
@@ -916,14 +923,19 @@ namespace Host
 
     Host::Context* GetContext(Instance* instance) { return instance->Context; }
 
+    void AdvanceClock(Instance* instance, u64 deltaUs)
+    {
+        Offscreen(instance)->TimeUs += deltaUs;
+        PublishClock(instance);
+    }
+
     const FrameOutput& Step(Instance* instance, u64 deltaUs)
     {
         if (instance->Last.ShutdownRequested) return instance->Last;
         FrameInput input = {};
         if (instance->Mode == HostMode::Offscreen)
         {
-            instance->TimeUs += deltaUs;
-            PublishClock(instance);
+            AdvanceClock(instance, deltaUs);
             input.DeltaUs = deltaUs;
         }
         else input.DeltaUs = AdvanceLiveClock(instance, deltaUs);

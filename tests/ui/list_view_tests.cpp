@@ -98,7 +98,7 @@ namespace UiTests
         Session* app = OpenFor<ListViewportApp>();
         UI::ListCore::State* list = ListViewportApp::g->List;
         ListViewportApp::g->Shown = true;
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "wait");
         const f32 viewport = UI::ListCore::ViewportExtent(list, UI::FlexDirection::Column);
         CHECK(viewport == 200.0f);
@@ -107,9 +107,9 @@ namespace UiTests
         CHECK(UI::ListCore::ScrollPixels(list, UI::FlexDirection::Column) == end);
 
         ListViewportApp::g->Shown = false;
-        DO(app->Engine, "wait --frames 3");
+        DO(app->Engine, "step 3");
         ListViewportApp::g->Shown = true;
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(UI::ListCore::ViewportExtent(list, UI::FlexDirection::Column) == viewport);
         CHECK(UI::ListCore::MaxScroll(list, UI::FlexDirection::Column) == end);
         DO(app->Engine, "wait");
@@ -122,7 +122,7 @@ namespace UiTests
         Session* app = OpenFor<ListViewportApp>();
         ListViewportApp::g->Shown = true;
         ListViewportApp::g->RevealEnd = true;
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(ListViewportApp::g->Max == ListViewportApp::c_rows * ListViewportApp::c_rowHeight - 480.0f);
         CHECK(ListViewportApp::g->Scroll == ListViewportApp::g->Max);
         DO(app->Engine, "wait");
@@ -136,18 +136,18 @@ namespace UiTests
         CHECK(ListFitHeightApp::g->BuiltEnd == 3);
 
         ListFitHeightApp::g->Count = 15;
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(ListFitHeightApp::g->BuiltEnd == 15);
         DO(app->Engine, "wait");
         CHECK(ListFitHeightApp::g->BuiltEnd == 15);
 
         ListFitHeightApp::g->Count = 0;
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "wait");
         CHECK(ListFitHeightApp::g->BuiltEnd == 0);
 
         ListFitHeightApp::g->Count = 15;
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(ListFitHeightApp::g->BuiltEnd == 15);
 
         ListFitHeightApp::g->ListMaxHeight = 300;
@@ -155,7 +155,7 @@ namespace UiTests
         DO(app->Engine, "wait");
         CHECK(ListFitHeightApp::g->BuiltEnd == 3);
         ListFitHeightApp::g->Count = 10000;
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(ListFitHeightApp::g->BuiltEnd >= 10);
         CHECK(ListFitHeightApp::g->BuiltEnd < 40);
         DO(app->Engine, "wait");
@@ -205,13 +205,13 @@ namespace UiTests
         Session* app = OpenFor<ListRowRevisionApp>();
         Automation::Engine* engine = app->Engine;
         CHECK(UI::Settings::SetRoundnessPercent(320));
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
         const auto insetRow = QueryBox(engine, S("__row:1"));
         CHECK(QueryBox(engine, S("__row:2")).X == insetRow.X);
         const u64 before = QueryNumber(engine, S("query list --fields data"), { S("data"), S("lastVisibleRow") });
         DO(engine, "click grow --wait");
-        DO(engine, "wait --frames 2");
-        DO(engine, "assert __row:1.geometry.border.height == 90");
+        DO(engine, "step 2");
+        DO(engine, "assert __row:1 geometry.border.height == 90");
         CHECK(QueryBox(engine, S("__row:1")).X < insetRow.X);
         CHECK(QueryNumber(engine, S("query list --fields data"), { S("data"), S("lastVisibleRow") }) == before - 2);
         Close(app);
@@ -277,28 +277,28 @@ namespace UiTests
     {
         Session* app = OpenFor<ListAnchorScrollApp>();
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
 
         DO(engine, "click prepend --wait");
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         CHECK(UI::ListView::ScrollPixels(ListAnchorScrollApp::List) == 0.0f);
         CHECK(UI::ListView::FirstVisibleRow(ListAnchorScrollApp::List) == 0);
 
         DO(engine, "scroll list down 200 --wait");
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
         const f32 scrollBefore = UI::ListView::ScrollPixels(ListAnchorScrollApp::List);
         CHECK(scrollBefore > 100.0f);
         const i64 firstBefore = UI::ListView::FirstVisibleRow(ListAnchorScrollApp::List);
         const u64 anchoredKey = ListAnchorScrollApp::Rows[firstBefore].Key;
 
         DO(engine, "click prepend --wait");
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         const i64 firstAfterPrepend = UI::ListView::FirstVisibleRow(ListAnchorScrollApp::List);
         CHECK(ListAnchorScrollApp::Rows[firstAfterPrepend].Key == anchoredKey);
         CHECK(fabsf(UI::ListView::ScrollPixels(ListAnchorScrollApp::List) - (scrollBefore + 5.0f * 34.0f)) < 1.0f);
 
         DO(engine, "click remove --wait");
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         const i64 firstAfterRemove = UI::ListView::FirstVisibleRow(ListAnchorScrollApp::List);
         CHECK(ListAnchorScrollApp::Rows[firstAfterRemove].Key == anchoredKey);
         CHECK(fabsf(UI::ListView::ScrollPixels(ListAnchorScrollApp::List) - (scrollBefore + 2.0f * 34.0f)) < 1.0f);

@@ -355,6 +355,7 @@ namespace Automation
             }
             return false;
         }
+        bool Related(const Json::Value* a, const Json::Value* b) { return Within(a, b) || Within(b, a); }
         bool Inside(const Json::Value* element, const Json::Value* containerId)
         {
             for (const auto* parent = Parent(element); parent; parent = Parent(parent))
@@ -746,6 +747,7 @@ namespace Automation
             event.Modifiers = modifiers;
             return Push(event);
         }
+        void ReportActivated(bool activated) { Set(&g->Result, S("activated"), Json::MakeBool(activated)); }
         bool Follow()
         {
             for (u32 i = 0; i < 8 && (Current().Output.Reasons & FrameReason::Input); ++i)
@@ -879,7 +881,7 @@ namespace Automation
         {
             const auto* hit = ByIdentity(Field(Pointer(), purpose));
             const auto* target = ByIdentity(&identity);
-            const bool reaches = Within(hit, target) || (!Is(purpose, S("scroll")) && Within(target, hit));
+            const bool reaches = Is(purpose, S("scroll")) ? Within(hit, target) : Related(hit, target);
             if (Is(purpose, S("hover")) && (!hit || reaches)) return nullptr;
             if (!hit) return S("unsupported_target");
             if (Flag(Field(hit, S("behavior")), S("disabled"))) return S("disabled_target");
@@ -928,7 +930,7 @@ namespace Automation
             return point.X >= x && point.Y >= y && point.X < x + Number(box, S("width")) && point.Y < y + Number(box, S("height"));
         }
         bool Press(const Json::Value& identity, Input::PointerButton button = Input::PointerButton::Left, u32 count = 1, u16 modifiers = 0,
-            const Point32* offset = nullptr)
+            const Point32* offset = nullptr, bool* activated = nullptr)
         {
             Point32 at = {};
             if (!Aim(identity, S("press"), &at, offset)) return false;
@@ -948,7 +950,9 @@ namespace Automation
                     if (!Button(button, false, modifiers) || !Step()) return false;
                     return Fail(S("moved_target"));
                 }
+                const bool reached = Related(IndexElements().Find(UI::GetActiveID(button).Value), moved);
                 if (!Button(button, false, modifiers) || !Step()) return false;
+                if (activated) *activated = reached && UI::Internal::ClickedElement(button).IsValid();
             }
             return Step() && Follow();
         }
@@ -1363,20 +1367,6 @@ namespace Automation
             return list;
         }
 
-        Json::Value Busy(const Report& report)
-        {
-            auto reasons = ReasonNames(report.Output.Reasons);
-            auto reason = [&](bool present, const SChar* name)
-            {
-                if (present) Json::ArrayPush(g->Arena, &reasons, Text(name));
-            };
-            reason(report.Events, S("events"));
-            reason(report.Tasks.InFlight, S("tasks"));
-            reason(report.Requests, S("requests"));
-            reason(report.Tasks.Waiting, S("timers"));
-            return reasons;
-        }
-
         Json::Value DescribeRequesters(const Host::FrameOutput& output, u32 mask, bool includeReasons)
         {
             auto list = Json::MakeArray(g->Arena, output.RequesterCount);
@@ -1400,6 +1390,28 @@ namespace Automation
             return list;
         }
 
+        void DescribeBusy(Json::Value* out, const Report& report)
+        {
+            auto reasons = ReasonNames(report.Output.Reasons);
+            auto reason = [&](bool present, const SChar* name)
+            {
+                if (present) Json::ArrayPush(g->Arena, &reasons, Text(name));
+            };
+            reason(report.Events, S("events"));
+            reason(report.Tasks.InFlight, S("tasks"));
+            reason(report.Tasks.NamedCount, S("work"));
+            reason(report.Requests, S("requests"));
+            reason(report.Tasks.Waiting, S("timers"));
+            Set(out, S("reasons"), reasons);
+            if (report.Tasks.NamedCount)
+            {
+                auto work = Json::MakeArray(g->Arena, report.Tasks.NamedCount);
+                for (u32 i = 0; i < report.Tasks.NamedCount; ++i) Json::ArrayPush(g->Arena, &work, Text(report.Tasks.Named[i]));
+                Set(out, S("work"), work);
+            }
+            if (report.Output.RequesterCount) Set(out, S("requesters"), DescribeRequesters(report.Output, ~0u, true));
+        }
+
         const Json::Value* Target(const Command& c) { return Json::IsNull(&c.Target) ? nullptr : &c.Target; }
         const Point32* AimOffset(const Command& c) { return c.HasAimOffset ? &c.AimOffset : nullptr; }
 
@@ -1409,59 +1421,63 @@ namespace Automation
                 "'wait --user-idle' then 'query --interactive' before continuing."));
         }
 
-        enum class WaitMode { Standalone, AfterAction };
-
-        bool ReportWait(const Command& wait, WaitMode mode, const Report& report, u32 frames, bool matches)
+        bool ReportWait(const Command& c, const Report& report, u32 frames, bool matches)
         {
             // A timeout after an action describes its result; it must not invite a retry.
-            const bool afterAction = mode == WaitMode::AfterAction;
+            const bool afterAction = c.Wait;
             if (afterAction) Set(&g->Result, S("settled"), Json::MakeBool(matches));
             if (matches || afterAction) Set(&g->Result, S("frames"), Json::MakeNumber(frames));
             if (matches)
             {
-                if (!afterAction && !wait.UserIdle && !Target(wait) && (report.Output.Reasons & FrameReason::Decorative))
+                if (!afterAction && !c.UserIdle && !Target(c) && (report.Output.Reasons & FrameReason::Decorative))
                     Set(&g->Result, S("decorative"), DescribeRequesters(report.Output, FrameReason::Decorative, false));
                 return true;
             }
-            if (wait.UserIdle) return UserActiveError();
-            auto* details = afterAction ? &g->Result : &g->Details;
-            Set(details, S("reasons"), Busy(report));
-            if (report.Output.RequesterCount) Set(details, S("requesters"), DescribeRequesters(report.Output, ~0u, true));
-            return afterAction || Fail(Target(wait) ? S("condition_timeout") : S("settle_timeout"));
+            if (c.UserIdle) return UserActiveError();
+            DescribeBusy(afterAction ? &g->Result : &g->Details, report);
+            return afterAction || Fail(Target(c) ? S("condition_timeout") : S("settle_timeout"));
         }
 
-        bool WaitFor(const Command& wait, WaitMode mode)
+        // Waits for c's condition, or after an action (c.Wait) for the app to settle.
+        bool WaitFor(const Command& c)
         {
-            const u64 deadline = Time::GetTickCountUs() + (u64)wait.TimeoutMs * 1000;
+            // Virtual time runs flat out for ten seconds of frames, then at the clock's pace, so a long
+            // wait on real work doesn't race through the app's own timers.
+            constexpr u32 c_fastFrames = 600;
+            const bool condition = !c.Wait && Target(c);
+            const bool virtualTime = !c.UserIdle && EventQueue::HasVirtualTime(Host::GetEvents(g->Host));
+            // An animation that never ends shouldn't hold every settle for the full default timeout.
+            const u32 maxFrames = virtualTime && !condition && !c.TimeoutMs ? c_fastFrames : UINT32_MAX;
+            const u64 deadline = Time::GetTickCountUs() + (u64)(c.TimeoutMs ? c.TimeoutMs : DefaultTimeoutMs) * 1000;
             for (u32 frames = 0;;)
             {
                 const Report report = Current();
                 const u32 blocking = report.Output.Reasons & ~FrameReason::Decorative;
-                const bool background = report.Tasks.InFlight || report.Requests;
+                const bool background = report.Tasks.InFlight || report.Tasks.NamedCount || report.Requests;
                 const bool idle = !blocking && !report.Events;
                 bool matches = false;
-                if (wait.UserIdle) matches = !UserActive();
-                else if (Target(wait))
+                if (c.UserIdle) matches = !UserActive();
+                else if (condition)
                 {
-                    matches = MatchesCondition(wait);
+                    matches = MatchesCondition(c);
                     if (g->Error) return false;
                 }
                 else matches = idle && !background && !report.Tasks.Waiting;
-                if (matches || frames == wait.MaxFrames || Time::GetTickCountUs() >= deadline)
-                    return ReportWait(wait, mode, report, frames, matches);
+                if (matches || frames == maxFrames || Time::GetTickCountUs() >= deadline) return ReportWait(c, report, frames, matches);
                 u64 deltaUs = DefaultFrameDeltaUs;
-                if (!wait.UserIdle && EventQueue::HasVirtualTime(Host::GetEvents(g->Host)))
+                if (virtualTime)
                 {
                     if (idle && background)
                     {
                         SThreadSleep(1);
                         continue;
                     }
-                    if (background) SThreadSleep(16);
+                    const bool paced = background || frames >= c_fastFrames;
+                    if (paced) SThreadSleep(DefaultFrameDeltaUs / 1000);
                     // Nothing moves until a delayed task is due, so skip straight to it.
                     const u64 nowUs = EventQueue::Now(Host::GetEvents(g->Host));
                     const u64 next = report.Tasks.NextDueUs;
-                    if (idle && next != UINT64_MAX && next > nowUs + deltaUs) deltaUs = next - nowUs;
+                    if (idle && !paced && next != UINT64_MAX && next > nowUs + deltaUs) deltaUs = next - nowUs;
                 }
                 if (!Step(deltaUs)) return false;
                 ++frames;
@@ -2661,10 +2677,7 @@ namespace Automation
 
         bool PrepareLiveCommand(const Command& c)
         {
-            if (c.HasFrame || c.Access == WindowAccess::Unsupported)
-                return Fail(S("attach_unsupported"), c.HasFrame
-                    ? S("--frame requires an offscreen session. A live window advances between commands.")
-                    : S("This command requires an offscreen session."));
+            if (c.Access == WindowAccess::Unsupported) return Fail(S("attach_unsupported"), S("This command requires an offscreen session."));
             if (c.Access == WindowAccess::Observe && !c.UserIdle) return true;
 
             for (;;)
@@ -2690,7 +2703,6 @@ namespace Automation
             auto* driver = g->Driver;
             if (driver && !PrepareLiveCommand(c)) return;
             if (c.UserIdle && !driver) return (void)Invalid(S("wait --user-idle requires an attached window."));
-            if (c.HasFrame && c.Frame != g->Frame) return (void)Fail(S("stale_frame"));
 
             const bool action = driver && c.Access == WindowAccess::Act;
             if (action) driver->InputAction = c.Kind;
@@ -2706,7 +2718,7 @@ namespace Automation
                 driver->InputAction = ActionKind::None;
                 EventQueue::Wake(Host::GetEvents(g->Host));
             }
-            if (g->Error || (c.Wait && !WaitFor({}, WaitMode::AfterAction))) return;
+            if (g->Error || (c.Wait && !WaitFor(c))) return;
             if (c.Report) c.Report();
             if (c.ObserveId && !ObserveTarget(c.ObserveId)) return;
             if (driver && c.Access == WindowAccess::Snapshot && !g->Error && NeedsObservation() && !UserActive())
@@ -2864,8 +2876,9 @@ namespace Automation
         void ClickCommand(const Command& c)
         {
             Json::Value identity;
-            if (ResolvePointerTarget(&c.Target, &identity))
-                Press(identity, c.Button, c.Count, c.Modifiers, AimOffset(c));
+            bool activated = false;
+            if (ResolvePointerTarget(&c.Target, &identity) && Press(identity, c.Button, c.Count, c.Modifiers, AimOffset(c), &activated))
+                ReportActivated(activated);
         }
 
         void HoverCommand(const Command& c)
@@ -2956,11 +2969,10 @@ namespace Automation
             if (!landing)
             {
                 const auto* hit = ByIdentity(Field(drop, S("hit")));
-                const bool hitWithin = Within(aimedNow, hit) || Within(hit, aimedNow);
-                refusal = (!hitWithin && DroppableWithin(aimedNow)) ? S("blocked_target") : S("not_drop_target");
+                refusal = (!Related(aimedNow, hit) && DroppableWithin(aimedNow)) ? S("blocked_target") : S("not_drop_target");
                 if (hit && Is(refusal, S("blocked_target"))) Detail(S("blockedBy"), Describe(hit));
             }
-            else if (!Within(aimedNow, landing) && !Within(landing, aimedNow))
+            else if (!Related(aimedNow, landing))
             {
                 Detail(S("blockedBy"), Describe(landing));
                 refusal = S("blocked_target");
@@ -3049,7 +3061,9 @@ namespace Automation
         {
             if (!Move(c.Point)) return;
             if (c.Action != PointerAction::Move && !Button(c.Button, c.Action == PointerAction::Down, c.Modifiers)) return;
-            if (Step()) Follow();
+            if (!Step()) return;
+            if (c.Action == PointerAction::Up) ReportActivated(UI::Internal::ClickedElement(c.Button).IsValid());
+            Follow();
         }
 
         void TouchCommand(const Command& c)
@@ -3059,16 +3073,15 @@ namespace Automation
             event.TouchId = c.TouchId;
             event.Position = Physical(c.Point);
             event.Modifiers = c.Modifiers;
-            if (Push(event) && Step()) Follow();
+            if (!Push(event) || !Step()) return;
+            if (c.TouchKind == EventKind::TouchUp) ReportActivated(UI::Internal::ClickedElement(Input::PointerButton::Left).IsValid());
+            Follow();
         }
 
-        void WaitCommand(const Command& c)
+        void WaitCommand(const Command& c) { WaitFor(c); }
+
+        void StepCommand(const Command& c)
         {
-            if (!c.Frames)
-            {
-                WaitFor(c, WaitMode::Standalone);
-                return;
-            }
             for (u32 i = 0; i < c.Frames; ++i)
                 if (!Step(c.DeltaUs)) return;
             Set(&g->Result, S("frames"), Json::MakeNumber(c.Frames));
@@ -3319,6 +3332,31 @@ namespace Automation
         engine->Reply = MakeReply();
         g = nullptr;
         return engine->Reply;
+    }
+
+    u64 RunIdle(Engine* engine, u64 elapsedUs)
+    {
+        g = engine;
+        const Report report = Current();
+        g = nullptr;
+        const u64 lastUs = EventQueue::Now(Host::GetEvents(engine->Host));
+        const bool requested = report.Output.Reasons & ~FrameReason::Decorative;
+        u64 dueUs = report.Output.WakeAtUs ? report.Output.WakeAtUs : UINT64_MAX;
+        if (report.Tasks.NextDueUs < dueUs) dueUs = report.Tasks.NextDueUs;
+        if (requested || report.Events || dueUs < lastUs + DefaultFrameDeltaUs) dueUs = lastUs + DefaultFrameDeltaUs;
+        if (dueUs == UINT64_MAX) return UINT64_MAX;
+        if (dueUs > lastUs + elapsedUs) return dueUs - lastUs - elapsedUs;
+
+        // After a rest the clock jumps, but an animation that starts now begins at its first frame.
+        const u64 deltaUs = requested ? elapsedUs : DefaultFrameDeltaUs;
+        Host::AdvanceClock(engine->Host, elapsedUs - deltaUs);
+        // Perf counts the frames that commands run, so its counts do not depend on how long the caller took.
+        const bool counting = Perf::IsEnabled();
+        Perf::Enable(false);
+        Host::Step(engine->Host, deltaUs);
+        Perf::Enable(counting);
+        if (engine->OnFrame) engine->OnFrame(engine->OnFrameUser);
+        return 0;
     }
 
     bool Succeeded(const Json::Value& reply)

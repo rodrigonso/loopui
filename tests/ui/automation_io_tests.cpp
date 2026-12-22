@@ -117,7 +117,7 @@ namespace UiTests
             CHECK(FileSystem::WriteEntireFileAtomic(FileSystem::JoinPath(frame, data, S("init.txt")), "x", 1));
         };
         Session* app = OpenApp(config, { 640, 480 }, true, directory.Path);
-        DO(app->Engine, "wait responses.text == 1");
+        DO(app->Engine, "wait responses text == 1");
         CHECK(IsText(Item(DO(app->Engine, "http requests --count 1"), 0, S("served")), S("offline")));
         CHECK(IsText(Item(DO(app->Engine, "files changes"), 0, S("path")), S("init.txt")));
         Close(app);
@@ -134,13 +134,13 @@ namespace UiTests
         }
         DO(app->Engine, "http hold *");
         DO(app->Engine, "click fetch --wait");
-        DO(app->Engine, "assert state.text == loading");
+        DO(app->Engine, "assert state text == loading");
         const auto& history = DO(app->Engine, "http requests --count 1024 --reset");
         CHECK(Json::AsUInt(Json::Get(Json::Get(&history, S("hint")), S("dropped"))) == 1);
         DO(app->Engine, "http requests --count 1");
         DO(app->Engine, "http release --wait");
-        DO(app->Engine, "assert responses.text == 1025");
-        DO(app->Engine, "assert status.text == 201");
+        DO(app->Engine, "assert responses text == 1025");
+        DO(app->Engine, "assert status text == 201");
         Close(app);
     }
 
@@ -149,18 +149,18 @@ namespace UiTests
         Session* app = OpenFor<HttpApp>();
         DO(app->Engine, "http route https://api.example.test/items* --json '{\"items\":[1]}' --headers '{\"ETag\":\"v2\"}' --times 1");
         DO(app->Engine, "click fetch");
-        DO(app->Engine, "wait responses.text == 1");
-        DO(app->Engine, "assert status.text == 200");
-        DO(app->Engine, "assert body.text contains items");
-        DO(app->Engine, "assert tag.text == v2");
+        DO(app->Engine, "wait responses text == 1");
+        DO(app->Engine, "assert status text == 200");
+        DO(app->Engine, "assert body text contains items");
+        DO(app->Engine, "assert tag text == v2");
         const auto& first = DO(app->Engine, "http requests --count 1");
         CHECK(IsText(Item(first, 0, S("served")), S("route")));
         CHECK(IsText(Item(first, 0, S("method")), S("GET")));
         FAILS(app->Engine, "http requests --count 2", "assertion_failed");
 
         DO(app->Engine, "click fetch");
-        DO(app->Engine, "wait responses.text == 2");
-        DO(app->Engine, "assert state.text == failed");
+        DO(app->Engine, "wait responses text == 2");
+        DO(app->Engine, "assert state text == failed");
         const Json::Value& second = DO(app->Engine, "http requests --url *page=1 --reset");
         CHECK(IsText(Item(second, 1, S("served")), S("offline")));
         CHECK(IsText(Item(second, 1, S("error")), S("transport")));
@@ -186,14 +186,14 @@ namespace UiTests
             HttpApp::Respond(response);
         };
         CHECK(Http::Start(request).IsValid());
-        DO(app->Engine, "wait responses.text == 1");
-        DO(app->Engine, "assert status.text == 201");
+        DO(app->Engine, "wait responses text == 1");
+        DO(app->Engine, "assert status text == 201");
 
         DO(app->Engine, "http hold *");
         const auto held = Http::Start(request);
         CHECK(held.IsValid());
         Http::Cancel(held);
-        DO(app->Engine, "wait responses.text == 2");
+        DO(app->Engine, "wait responses text == 2");
         CHECK(IsText(Item(DO(app->Engine, "http requests"), 1, S("error")), S("cancelled")));
         Close(app);
     }
@@ -204,11 +204,11 @@ namespace UiTests
         DO(app->Engine, "http route https://api.example.test/* --status 201");
         DO(app->Engine, "http fail https://api.example.test/save --method post");
         DO(app->Engine, "click save");
-        DO(app->Engine, "wait responses.text == 1");
-        DO(app->Engine, "assert state.text == failed");
+        DO(app->Engine, "wait responses text == 1");
+        DO(app->Engine, "assert state text == failed");
         DO(app->Engine, "click fetch");
-        DO(app->Engine, "wait responses.text == 2");
-        DO(app->Engine, "assert status.text == 201");
+        DO(app->Engine, "wait responses text == 2");
+        DO(app->Engine, "assert status text == 201");
         FAILS(app->Engine, "http route https://api.example.test/* --status 99", "invalid_arguments");
         FAILS(app->Engine, "http fail https://api.example.test/* --json '{}'", "invalid_arguments");
         FAILS(app->Engine, "http route https://api.example.test/* --json '{'", "invalid_arguments");
@@ -224,19 +224,19 @@ namespace UiTests
         DO(app->Engine, "http hold https://api.example.test/*");
         const Json::Value& clicked = DO(app->Engine, "click fetch --wait");
         CHECK(Json::AsBool(Json::Get(Automation::Result(clicked), S("settled"))));
-        DO(app->Engine, "assert state.text == loading");
+        DO(app->Engine, "assert state text == loading");
         const Json::Value& held = DO(app->Engine, "http requests");
         CHECK(Json::AsBool(Item(held, 0, S("held"))));
         CHECK(IsText(Item(held, 0, S("served")), S("hold")));
         const Json::Value& released = DO(app->Engine, "http release --wait");
         CHECK(Json::AsUInt(Json::Get(Automation::Result(released), S("released"))) == 1);
-        DO(app->Engine, "assert state.text == idle");
-        DO(app->Engine, "assert status.text == 200");
+        DO(app->Engine, "assert state text == idle");
+        DO(app->Engine, "assert status text == 200");
         FAILS(app->Engine, "http release 999", "unknown_request");
 
         DO(app->Engine, "click fetch --wait");
         DO(app->Engine, "click cancel");
-        DO(app->Engine, "wait responses.text == 2");
+        DO(app->Engine, "wait responses text == 2");
         const Json::Value& cancelled = DO(app->Engine, "http requests");
         CHECK(IsText(Item(cancelled, 1, S("error")), S("cancelled")));
         CHECK(Item(cancelled, 1, S("held")) == nullptr);
@@ -245,7 +245,7 @@ namespace UiTests
         DO(app->Engine, "http hold https://api.example.test/save");
         DO(app->Engine, "click save --wait");
         DO(app->Engine, "http release --wait");
-        DO(app->Engine, "assert state.text == failed");
+        DO(app->Engine, "assert state text == failed");
         const Json::Value& unanswered = DO(app->Engine, "http requests --url *save");
         CHECK(IsText(Item(unanswered, 0, S("error")), S("transport")));
         Close(app);
@@ -285,11 +285,11 @@ namespace UiTests
         CHECK(FileSystem::WriteEntireFileAtomic(seed, "seed", 4));
         Session* app = OpenApp(ConfigFor<FilesApp>(), { 640, 480 }, true, directory.Path, directory.Path);
 
-        DO(app->Engine, "assert seed.text == no");
+        DO(app->Engine, "assert seed text == no");
         SStr_Format(command, S("files put folders/Documents/seed.txt --from '%s'"), seed);
         Do(app->Engine, command, __LINE__);
-        DO(app->Engine, "wait --frames 1");
-        DO(app->Engine, "assert seed.text == yes");
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "assert seed text == yes");
         DO(app->Engine, "screenshot");
         CHECK(HasCount(DO(app->Engine, "files changes"), 0));
         FAILS(app->Engine, "files put ../outside.txt --from seed.txt", "invalid_arguments");

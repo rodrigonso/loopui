@@ -25,7 +25,7 @@ namespace UiTests
         CHECK(Theme::ControlRadius() == 9 && Theme::PanelRadius() == 15);
         CHECK(Settings::GetSurfaceMaterial() == UI::SurfaceMaterial::Glass);
         CHECK(Settings::GetWindowMaterial() == UI::WindowMaterial::Layered);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(UI::GetEnvironment().WindowMaterial == UI::WindowMaterial::Solid);
         CHECK(Host::GetLastOutput(app->Host).Appearance.Backdrop == UI::WindowMaterial::Layered);
         const auto custom = Theme::IdOf(S("Custom"));
@@ -89,19 +89,19 @@ namespace UiTests
 
         const Color custom = Color(0x3366cc);
         Session* app = OpenFor<HarnessInteractionApp<0>>(directory);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(UI::Settings::GetAccent() == UI::Theme::DefaultAccent);
         CHECK(!UI::Settings::GetCustomAccent());
         const Color pale = Color(0xf0e68c);
         CHECK(Settings::SetTheme(Theme::Light));
         UI::Settings::SetCustomAccent(pale);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::AccentForeground) == pale.Darken(0.125f));
         const Color paleRing = UI::Theme::GetColor(UI::Theme::ColorToken::FocusRing);
         CHECK(paleRing != pale && paleRing.Luminance() < pale.Luminance());
 
         UI::Settings::SetCustomAccent(custom);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(UI::Settings::GetCustomAccent() && *UI::Settings::GetCustomAccent() == custom);
         CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::Accent) == custom);
         CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::FocusRing) == custom);
@@ -109,11 +109,11 @@ namespace UiTests
         Close(app);
 
         app = OpenFor<HarnessInteractionApp<0>>(directory);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(UI::Settings::GetCustomAccent() && *UI::Settings::GetCustomAccent() == custom);
         CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::Accent) == custom);
         UI::Settings::SetAccent(UI::Theme::Accent::Blue);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(!UI::Settings::GetCustomAccent());
         CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::Accent) == UI::Theme::GetAccentSwatch(UI::Theme::Accent::Blue).Fill);
         Close(app);
@@ -133,7 +133,7 @@ namespace UiTests
         CHECK(Theme::Set(id, brand));
         CHECK(Settings::SetTheme(Theme::Dark));
         UI::Settings::SetAccent(UI::Theme::Accent::Blue);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(UI::Settings::IsAccentApplied());
         CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::Accent) == UI::Theme::GetAccentSwatch(UI::Theme::Accent::Blue).Fill);
         CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::FocusRing) == UI::Theme::GetAccentSwatch(UI::Theme::Accent::Blue).Fill);
@@ -144,7 +144,7 @@ namespace UiTests
             && UI::Theme::Shadow(UI::Theme::Elevation::Floating).Ambient.ShadowColor.A > 0);
 
         CHECK(Settings::SetTheme(id));
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(!UI::Settings::IsAccentApplied());
         CHECK(UI::Theme::GetColor(UI::Theme::ColorToken::Accent) == Color(0xe94560));
         Close(app);
@@ -233,8 +233,8 @@ namespace UiTests
 
         app = OpenFor<ThemeStartupApp>(directory);
         CHECK(Settings::GetTheme() == ocean && Theme::FontSize() == 21);
-        DO(app->Engine, "wait --frames 1");
-        DO(app->Engine, "assert sample.data.fontSize == 21");
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "assert sample data.fontSize == 21");
         CHECK(Settings::SetTheme(Theme::Dark));
         CHECK(Theme::Remove(ocean));
         CHECK(!Theme::Get(ocean, &stored) && Settings::GetTheme() == Theme::Dark);
@@ -289,7 +289,7 @@ namespace UiTests
 
         draft.Colors[(u8)background] = Color(0xf0f0f0);
         CHECK(Theme::Set(Theme::Dark, draft));
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         const Color middle = Theme::GetColor(background);
         CHECK(middle != Color(0x102030) && middle != Color(0xf0f0f0));
         CHECK(Theme::Set(Theme::Dark, draft));
@@ -328,14 +328,14 @@ namespace UiTests
         DO(app->Engine, "wait");
         DO(app->Engine, "perf --reset");
         ThemeFrameApp::Editing = true;
-        DO(app->Engine, "wait --frames 1");
-        DO(app->Engine, "assert before.data.fontSize == 13");
-        DO(app->Engine, "assert after.data.fontSize == 13");
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "assert before data.fontSize == 13");
+        DO(app->Engine, "assert after data.fontSize == 13");
         DO(app->Engine, "perf requested.layout == 1");
         DO(app->Engine, "perf --reset");
-        DO(app->Engine, "wait --frames 1");
-        DO(app->Engine, "assert before.data.fontSize == 22");
-        DO(app->Engine, "assert after.data.fontSize == 22");
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "assert before data.fontSize == 22");
+        DO(app->Engine, "assert after data.fontSize == 22");
         DO(app->Engine, "perf requested.layout == 0");
         ThemeFrameApp::Editing = false;
         Close(app);
@@ -347,20 +347,20 @@ namespace UiTests
         if (!CHECK(directory.Ready)) return;
 
         Session* app = OpenFor<HarnessInteractionApp<0>>(directory);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         const Font::Family family = Font::FamilyOf(S(
             "MissingFamilyNameOne, MissingFamilyNameTwo, MissingFamilyNameThree, MissingFamilyNameFour, "
             "MissingFamilyNameFive, MissingFamilyNameSix, Georgia, serif"));
         CHECK(UI::Settings::SetTypography(family, 18));
         CHECK(!UI::Settings::SetTypography({}, 200));
         CHECK(Settings::SetTheme(Theme::Light));
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(UI::Theme::FontSize() == 18);
         CHECK(UI::Theme::FontFamily() == family);
         Close(app);
 
         app = OpenFor<HarnessInteractionApp<0>>(directory);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(UI::Settings::GetFontSizeOverride() == 18);
         CHECK(UI::Settings::GetFontFamilyOverride() == family);
         CHECK(UI::Theme::FontFamily() == family);

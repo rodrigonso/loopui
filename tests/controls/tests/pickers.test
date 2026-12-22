@@ -4,216 +4,216 @@ test "the combo box on Pickers selects by prefix and cycles on repeated letters"
 click combo_default --wait
 key d --wait
 key enter --wait
-assert combo_default.selectedLabel == Damson
+assert combo_default selectedLabel == Damson
 click combo_default --wait
 key c
 key h --wait
 key enter --wait
-assert combo_default.selectedLabel == Cherry
+assert combo_default selectedLabel == Cherry
 click combo_default --wait
 key a --wait
 key a --wait
 key enter --wait
-assert combo_default.selectedLabel == Apricot
-assert combo_disabled.behavior.disabled == true
+assert combo_default selectedLabel == Apricot
+assert combo_disabled behavior.disabled == true
 
 test "the inline calendar selects dates by pointer and keyboard" --reduced-motion --size 1280x1200
 click inline_calendar:20240520 --wait
-assert inline_calendar:20240520.selected == true
-assert inline_calendar.selected == "2024-05-20"
-assert calendar_value.text == "2024-05-20"
-assert inline_calendar:20240505.behavior.disabled == true
+assert inline_calendar:20240520 selected == true
+assert inline_calendar selected == "2024-05-20"
+assert calendar_value text == "2024-05-20"
+assert inline_calendar:20240505 behavior.disabled == true
 key arrow-right
 key enter
-assert inline_calendar.selected == "2024-05-21"
+assert inline_calendar selected == "2024-05-21"
 assert monday_calendar
 assert disabled_calendar
 
 test "date pickers commit dates and clear them on Delete" --reduced-motion --size 1280x1200
 click date_value --wait
-assert date_value.expanded == true
+assert date_value expanded == true
 click date_value_calendar:20240524 --wait
-assert date_value.value == "2024-05-24"
-assert date_value.expanded == false
+assert date_value value == "2024-05-24"
+assert date_value expanded == false
 click date_long --wait
 key page-down
 key enter --wait
-assert date_long.value == "2024-06-17"
-assert date_long.expanded == false
+assert date_long value == "2024-06-17"
+assert date_long expanded == false
 click date_value --wait
 key escape --wait
 key delete --wait
-assert date_value.value == null
+assert date_value value == null
 assert date_range
-assert date_disabled.behavior.disabled == true
+assert date_disabled behavior.disabled == true
 
 test "the time picker reverts on Escape and outside clicks and commits on Enter" --reduced-motion --size 1280x1200
 click time_24 --wait
-assert time_24.expanded == true
+assert time_24 expanded == true
 key arrow-down --wait
-assert __hours.value == "15"
-assert time_24.value == "15:30"
+assert __hours value == "15"
+assert time_24 value == "15:30"
 key escape --wait
-assert time_24.value == "14:30"
-assert time_24.expanded == false
+assert time_24 value == "14:30"
+assert time_24 expanded == false
 click time_24 --wait
 key arrow-down --wait
 pointer move 1200,750
 pointer down 1200,750
 pointer up 1200,750
 wait
-assert time_24.expanded == false
-assert time_24.value == "14:30"
+assert time_24 expanded == false
+assert time_24 value == "14:30"
 click time_24 --wait
 key arrow-right
 key arrow-down
 key enter --wait
-assert time_24.value == "14:35"
-assert time_24.expanded == false
+assert time_24 value == "14:35"
+assert time_24 expanded == false
 
 test "time pickers accept PM and clear a newly committed time" --reduced-motion --size 1280x1200
 click time_12 --wait
 click __pm --wait
 click __ok --wait
-assert time_12.value == "21:15"
-assert time_12.expanded == false
-assert time_empty.name == "Select time"
-assert time_empty.value == null
+assert time_12 value == "21:15"
+assert time_12 expanded == false
+assert time_empty name == "Select time"
+assert time_empty value == null
 click time_empty --wait
 click __ok --wait
-assert time_empty.value != null
+assert time_empty value != null
 key delete --wait
-assert time_empty.value == null
-assert time_disabled.behavior.disabled == true
+assert time_empty value == null
+assert time_disabled behavior.disabled == true
 
 test "the colour picker previews hex and preset changes and reverts on Escape" --reduced-motion --size 1280x1200
 click color_presets --wait
-assert color_presets.expanded == true
-assert __area.state.keyboardFocus != none
+assert color_presets expanded == true
+assert __area state.keyboardFocus != none
 key shift+tab
-assert __preset:0.state.keyboardFocus == hot
+assert __preset:0 state.keyboardFocus == hot
 key shift+tab
-assert __hex.state.keyboardFocus == active
+assert __hex state.keyboardFocus == active
 key tab
 key tab
-assert __area.state.keyboardFocus != none
+assert __area state.keyboardFocus != none
 key shift+tab
 key arrow-right
-assert __preset:1.state.keyboardFocus == hot
+assert __preset:1 state.keyboardFocus == hot
 key escape --wait
-assert color_presets.expanded == false
+assert color_presets expanded == false
 
 click color_presets --wait
 click __preset:2 --wait
-assert color_presets.value == "#e5484dff"
+assert color_presets value == "#e5484dff"
 key escape --wait
-assert color_presets.value == "#0090ffff"
+assert color_presets value == "#0090ffff"
 click color_presets --wait
 click __preset:2 --wait
 pointer move 1200,750
 pointer down 1200,750
 pointer up 1200,750
 wait
-assert color_presets.expanded == false
-assert color_presets.value == "#e5484dff"
+assert color_presets expanded == false
+assert color_presets value == "#e5484dff"
 
 click color_presets --wait
 click __hex --wait
 key Primary+a
 type "#00FF00"
 key tab --wait
-assert color_presets.value == "#00ff00ff"
+assert color_presets value == "#00ff00ff"
 click __hex --wait
 key Primary+a
 type "#FF0000"
 key escape --wait
-assert color_presets.value == "#00ff00ff"
-assert __hex.value == "#00FF00"
+assert color_presets value == "#00ff00ff"
+assert __hex value == "#00FF00"
 click __preset:1 --wait
-assert color_presets.value == "#30a46cff"
+assert color_presets value == "#30a46cff"
 key escape --wait
-assert color_presets.expanded == false
+assert color_presets expanded == false
 assert color_alpha
 assert color_swatch
-assert color_disabled.behavior.disabled == true
+assert color_disabled behavior.disabled == true
 
 test "Tab reaches the multi-select bulk actions and leaves at the boundary" --reduced-motion --size 1280x1200
 click multi_select --wait
 key tab
-assert __select_all.state.keyboardFocus == hot
+assert __select_all state.keyboardFocus == hot
 key tab
-assert __clear_all.state.keyboardFocus == hot
+assert __clear_all state.keyboardFocus == hot
 key shift+tab
 key enter --wait
-assert multi_select.selectedCount == 8
-assert __clear_all.state.keyboardFocus == hot
+assert multi_select selectedCount == 8
+assert __clear_all state.keyboardFocus == hot
 key space --wait
-assert multi_select.selectedCount == 0
-assert __select_all.state.keyboardFocus == hot
+assert multi_select selectedCount == 0
+assert __select_all state.keyboardFocus == hot
 key tab --wait
-assert multi_select.expanded == false
-assert multi_select_count.state.keyboardFocus == hot
+assert multi_select expanded == false
+assert multi_select_count state.keyboardFocus == hot
 key shift+tab
 key arrow-down --wait
 key tab
 key shift+tab
-assert __ms_search.state.keyboardFocus == active
+assert __ms_search state.keyboardFocus == active
 key shift+tab --wait
-assert multi_select.expanded == false
+assert multi_select expanded == false
 
 test "clicking a multi-select row keeps typing and Tab in the search flow" --reduced-motion --size 1280x1200
 click multi_select --wait
 click __row:2 --in multi_select_flyout --wait
-assert __ms_search.state.keyboardFocus == active
+assert __ms_search state.keyboardFocus == active
 type Docs --wait
-assert multi_select.searchText == Docs
+assert multi_select searchText == Docs
 key tab
-assert __select_all.state.keyboardFocus == hot
+assert __select_all state.keyboardFocus == hot
 click __row:1 --in multi_select_flyout --wait
-assert multi_select.selectedCount == 4
-assert __ms_search.state.keyboardFocus == active
+assert multi_select selectedCount == 4
+assert __ms_search state.keyboardFocus == active
 
 test "tree search highlights a direct match instead of an ancestor or the previous selection" --reduced-motion --size 1280x1200
 click tree_select --wait
 type Pickers --wait
 key arrow-left
-assert __ts_search.caret == 6
+assert __ts_search caret == 6
 key enter --wait
-assert tree_select.selectedNodeID == 201
-assert tree_select.expanded == false
+assert tree_select selectedNodeID == 201
+assert tree_select expanded == false
 click tree_select --wait
 type Missing --wait
 key enter --wait
-assert tree_select.expanded == true
-assert tree_select.selectedNodeID == 201
+assert tree_select expanded == true
+assert tree_select selectedNodeID == 201
 key tab --wait
-assert tree_leaf_only.state.keyboardFocus == hot
+assert tree_leaf_only state.keyboardFocus == hot
 
 test "empty tree search navigates branches and both tree pickers commit the highlighted row" --reduced-motion --size 1280x1200
 click tree_select --wait
 key arrow-down
 key arrow-down
 key arrow-right --wait
-assert __ts_search.state.keyboardFocus == active
+assert __ts_search state.keyboardFocus == active
 key arrow-down
 key enter --wait
-assert tree_select.selectedNodeID == 201
+assert tree_select selectedNodeID == 201
 click tree_select_bare --wait
 key arrow-down
 key enter --wait
-assert tree_select_bare.selectedNodeID == 202
-assert tree_select_bare.expanded == false
+assert tree_select_bare selectedNodeID == 202
+assert tree_select_bare expanded == false
 
 test "multi-select and tree-select expose disabled states and leaf-only mode" --reduced-motion --size 1280x1200
 assert multi_select
-assert multi_select_disabled.behavior.disabled == true
+assert multi_select_disabled behavior.disabled == true
 click multi_select --wait
 key arrow-down
 key enter --wait
 key escape --wait
 assert tree_select
-assert tree_select_disabled.behavior.disabled == true
+assert tree_select_disabled behavior.disabled == true
 click tree_leaf_only --wait
-assert tree_leaf_only.on == true
+assert tree_leaf_only on == true
 click tree_select --wait
 key escape --wait

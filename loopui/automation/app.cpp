@@ -94,6 +94,7 @@ namespace Automation
             Host::OffscreenDesc Offscreen = {};
             bool Offline = false;
             bool Preflight = false;
+            u64 RanAtUs = 0; // When the engine last ran, on the real clock.
             bool Attached = false;
             SChar InstanceId[48] = {};
             SChar Registration[FileSystem::MaxPathLength] = {};
@@ -561,11 +562,16 @@ namespace Automation
             Ipc::StopListening();
         }
 
+        // Whether to run the app between commands. An attached window does that by itself.
+        bool IsLive(Server* server) { return server->Offscreen.Wake && server->Engine && !Closing(server); }
+
         bool ProcessRequest(Server* server)
         {
             const auto request = (Request)SAtomicLoad(&server->Pending);
             if (request == Request::None) return false;
+            if (IsLive(server)) Host::AdvanceClock(server->Host, Time::GetTickCountUs() - server->RanAtUs);
             Answer(server, request);
+            server->RanAtUs = Time::GetTickCountUs();
             SAtomicStore(&server->Pending, 0);
             SEventSignal(&server->Replied);
             return true;
@@ -578,6 +584,7 @@ namespace Automation
             server->Host = Host::CreateOffscreen(server->Offscreen);
 
             if (!server->Preflight) server->Engine = CreateEngine(server);
+            server->RanAtUs = Time::GetTickCountUs();
             PublishLatestFrame(server);
             SAtomicStore(&server->Closing, Closing(server));
 
@@ -592,9 +599,21 @@ namespace Automation
                     break;
                 }
                 if (Closing(server) && !SAtomicLoad(&server->TransportConnected)) break;
+                u64 waitUs = UINT64_MAX;
+                if (IsLive(server))
+                {
+                    const u64 now = Time::GetTickCountUs();
+                    waitUs = Automation::RunIdle(server->Engine, now - server->RanAtUs);
+                    if (!waitUs)
+                    {
+                        server->RanAtUs = now;
+                        SAtomicStore(&server->Closing, Closing(server));
+                        continue;
+                    }
+                }
                 PublishLatestFrame(server);
-                if (server->Live.IsOpen()) SEventWaitFor(&server->Wake, 10);
-                else SEventWait(&server->Wake);
+                const u64 longestUs = server->Live.IsOpen() ? 10000 : 60000000;
+                SEventWaitFor(&server->Wake, (u32)(((waitUs < longestUs ? waitUs : longestUs) + 999) / 1000));
             }
             Host::BeginProcessShutdown();
             StopTransport(server);
@@ -605,7 +624,7 @@ namespace Automation
         }
 
         int RunHarness(MakeConfigFn makeConfig, const SChar* endpoint, const SChar* dataDirectory, const SChar* livePrefix,
-            const Host::OffscreenDesc& offscreen, bool offline, bool preflight)
+            const Host::OffscreenDesc& offscreen, bool offline, bool preflight, bool stepped)
         {
             if (!Windowing::DisableAppActivation())
             {
@@ -616,6 +635,7 @@ namespace Automation
             SArena* arena = SArena_Create();
             Server* server = SArena_Push<Server>(arena);
             server->Offscreen = offscreen;
+            if (!stepped) server->Offscreen.Wake = &server->Wake;
             server->Offline = offline;
             server->Preflight = preflight;
             server->LivePrefix = livePrefix;
@@ -761,7 +781,7 @@ namespace Automation
     {
         using L = LaunchOptions;
         constexpr OptionInfo options[] = { L::Fields[L::Size], L::Fields[L::Scale], L::Fields[L::Theme], L::Fields[L::Clock],
-            L::Fields[L::ReducedMotion], { S("--data-dir"), true }, { S("--live-frame"), true },
+            L::Fields[L::ReducedMotion], L::Fields[L::Pace], { S("--data-dir"), true }, { S("--live-frame"), true },
             { S("--offline"), false }, { S("--preflight"), false } };
         enum : u32 { Data = L::Count, Live, Offline, Preflight, Count };
         static_assert(Count == LoopUI::ArrayCount(options));
@@ -771,10 +791,11 @@ namespace Automation
         {
             LaunchOptions launch;
             if (!launch.Parse(values))
-                return RunHarness(makeConfig, arguments[0], values[Data], values[Live], launch.Settings(), values[Offline], values[Preflight]);
+                return RunHarness(makeConfig, arguments[0], values[Data], values[Live], launch.Settings(), values[Offline], values[Preflight],
+                    launch.Stepped());
         }
         Report("usage: App --harness ENDPOINT --data-dir DIRECTORY [--live-frame PREFIX] [--size WxH] [--scale N] "
-               "[--theme light|dark] [--clock YYYY-MM-DDTHH:MM] [--reduced-motion] [--offline]\n");
+               "[--theme light|dark] [--clock YYYY-MM-DDTHH:MM] [--reduced-motion] [--time live|stepped] [--offline]\n");
         return 2;
     }
 }

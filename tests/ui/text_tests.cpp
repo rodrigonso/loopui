@@ -52,11 +52,11 @@ namespace UiTests
         TextLabelOptionsApp::Selectable = false;
         Session* app = OpenFor<TextLabelOptionsApp>();
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
-        DO(engine, "assert --path parts/card/__title .data.selectable == true");
-        DO(engine, "assert --path parts/check/__label .data.selectable == true");
-        DO(engine, "assert --path parts/toggle/__label .data.selectable == true");
-        DO(engine, "assert --path parts/padded/__label .data.selectable == true");
+        DO(engine, "step 2");
+        DO(engine, "assert --path parts/card/__title data.selectable == true");
+        DO(engine, "assert --path parts/check/__label data.selectable == true");
+        DO(engine, "assert --path parts/toggle/__label data.selectable == true");
+        DO(engine, "assert --path parts/padded/__label data.selectable == true");
         const auto* parts = UI::FindChild(UI::GetRootElement(), S("parts"));
         const auto* snap = UI::FindChild(UI::FindChild(parts, S("snap")), S("__label"));
         CHECK(snap && snap->Style.PixelSnapping == 1);
@@ -67,17 +67,17 @@ namespace UiTests
         DO(engine, "click button --wait");
         CHECK(TextLabelOptionsApp::Clicks == 1);
         TextLabelOptionsApp::Selectable = true;
-        DO(engine, "wait --frames 2");
-        DO(engine, "assert --path parts/button/__label .data.selectable == true");
-        DO(engine, "assert --path parts/button/__label .fontSize == 17");
-        DO(engine, "assert --path parts/button/__label .data.fontFamily == monospace");
-        DO(engine, "assert --path parts/button/__label .data.style contains bold");
+        DO(engine, "step 2");
+        DO(engine, "assert --path parts/button/__label data.selectable == true");
+        DO(engine, "assert --path parts/button/__label fontSize == 17");
+        DO(engine, "assert --path parts/button/__label data.fontFamily == monospace");
+        DO(engine, "assert --path parts/button/__label data.style contains bold");
         DO(engine, "click --path parts/button/__label --wait");
         DO(engine, "key --action edit.selectAll");
-        DO(engine, "assert --path parts/button/__label .data.selectionEnd == 7");
+        DO(engine, "assert --path parts/button/__label data.selectionEnd == 7");
         CHECK(TextLabelOptionsApp::Clicks == 1);
         TextLabelOptionsApp::Selectable = false;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         CHECK(QueryCount(engine, S("query __label --in button")) == 0);
         Close(app);
     }
@@ -114,19 +114,19 @@ namespace UiTests
     void Text_InheritedStyle_RespectsLocalOverrides()
     {
         Session* app = OpenFor<TextInheritanceApp>({ 640, 600 });
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
 
-        DO(app->Engine, "assert plain.color == #ff0000ff");
-        DO(app->Engine, "assert plain.fontSize == 20");
-        DO(app->Engine, "assert plain.data.style contains bold");
-        DO(app->Engine, "assert plain.wrap == false");
+        DO(app->Engine, "assert plain color == #ff0000ff");
+        DO(app->Engine, "assert plain fontSize == 20");
+        DO(app->Engine, "assert plain data.style contains bold");
+        DO(app->Engine, "assert plain wrap == false");
 
-        DO(app->Engine, "assert own.color == #0000ffff");
-        DO(app->Engine, "assert own.fontSize == 12");
-        DO(app->Engine, "assert own.data.style contains bold");
+        DO(app->Engine, "assert own color == #0000ffff");
+        DO(app->Engine, "assert own fontSize == 12");
+        DO(app->Engine, "assert own data.style contains bold");
 
-        DO(app->Engine, "assert underlined.data.style contains bold");
-        DO(app->Engine, "assert underlined.data.style contains underline");
+        DO(app->Engine, "assert underlined data.style contains bold");
+        DO(app->Engine, "assert underlined data.style contains underline");
 
         {
             const Renderer::FontSpec a = { nullptr, 14, Renderer::FontStyle_Bold };
@@ -182,20 +182,20 @@ namespace UiTests
             CHECK(boldChild.Weight == Renderer::FontWeight::Bold && boldChild.IsItalic());
         }
 
-        DO(app->Engine, "assert nested.fontSize == 16");
-        DO(app->Engine, "assert nested.color == #ff0000ff");
+        DO(app->Engine, "assert nested fontSize == 16");
+        DO(app->Engine, "assert nested color == #ff0000ff");
 
-        DO(app->Engine, "assert glyph.color == #ff0000ff");
-        DO(app->Engine, "assert glyph.fontSize == 20");
+        DO(app->Engine, "assert glyph color == #ff0000ff");
+        DO(app->Engine, "assert glyph fontSize == 20");
 
-        DO(app->Engine, "assert in_card.color == #00ff00ff");
-        DO(app->Engine, "assert in_card.fontSize == 20");
+        DO(app->Engine, "assert in_card color == #00ff00ff");
+        DO(app->Engine, "assert in_card fontSize == 20");
 
         const u64 themeSize = QueryNumber(app->Engine, S("query outside --fields data.fontSize"), { S("data"), S("fontSize") });
         CHECK(themeSize != UINT64_MAX && themeSize != 20);
-        FAILS(app->Engine, "assert outside.color == #ff0000ff", "assertion_failed");
+        FAILS(app->Engine, "assert outside color == #ff0000ff", "assertion_failed");
         CHECK(QueryNumber(app->Engine, S("query --path root/styled/badge/__label --fields data.fontSize"), { S("data"), S("fontSize") }) != 20);
-        FAILS(app->Engine, "assert --path root/styled/badge/__label .color == #ff0000ff", "assertion_failed");
+        FAILS(app->Engine, "assert --path root/styled/badge/__label color == #ff0000ff", "assertion_failed");
         Close(app);
     }
 
@@ -273,16 +273,16 @@ namespace UiTests
         }
 
         Session* app = OpenFor<FontWeightComparisonApp>({ 400, 400 });
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
 
-        DO(app->Engine, "assert bold_italic.fontWeight == 700");
-        DO(app->Engine, "assert bold_italic.data.style contains bold");
-        DO(app->Engine, "assert bold_italic.data.style contains italic");
-        DO(app->Engine, "assert light_override.fontWeight == 300");
-        DO(app->Engine, "assert regular_override.fontWeight == 400");
-        DO(app->Engine, "assert numeric_weight.fontWeight == 550");
-        DO(app->Engine, "assert inherited_semibold.fontWeight == 600");
-        FAILS(app->Engine, "assert inherited_semibold.data.style contains bold", "assertion_failed");
+        DO(app->Engine, "assert bold_italic fontWeight == 700");
+        DO(app->Engine, "assert bold_italic data.style contains bold");
+        DO(app->Engine, "assert bold_italic data.style contains italic");
+        DO(app->Engine, "assert light_override fontWeight == 300");
+        DO(app->Engine, "assert regular_override fontWeight == 400");
+        DO(app->Engine, "assert numeric_weight fontWeight == 550");
+        DO(app->Engine, "assert inherited_semibold fontWeight == 600");
+        FAILS(app->Engine, "assert inherited_semibold data.style contains bold", "assertion_failed");
 
         const SArenaTemp pixels = SArena_BeginScratch();
         const Image::Pixels frame = Host::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
@@ -366,7 +366,7 @@ namespace UiTests
     void Text_LineLimit_TruncatesAtParagraphBoundaries()
     {
         Session* app = OpenFor<TextLineLimitApp>({ 320, 480 });
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
 
         const u64 singleH = QueryBorderDim(app->Engine, S("single"), S("height"));
         const u64 clampedH = QueryBorderDim(app->Engine, S("clamped_2"), S("height"));
@@ -379,16 +379,16 @@ namespace UiTests
         CHECK(hardH == singleH * 2);
         CHECK(richH == singleH * 2);
 
-        DO(app->Engine, "assert clamped_2.data.maxLines == 2");
-        DO(app->Engine, "assert clamped_2.data.truncated == true");
-        DO(app->Engine, "assert clamped_2_hidden.data.truncated == true");
-        DO(app->Engine, "assert height_clamped.data.truncated == true");
-        DO(app->Engine, "assert fits_2.data.truncated == false");
-        DO(app->Engine, "assert hard_2.data.truncated == true");
-        DO(app->Engine, "assert empty_2.data.truncated == true");
-        DO(app->Engine, "assert rich_2.data.lineCount == 2");
-        DO(app->Engine, "assert rich_2.data.maxLines == 2");
-        DO(app->Engine, "assert rich_2.data.truncated == true");
+        DO(app->Engine, "assert clamped_2 data.maxLines == 2");
+        DO(app->Engine, "assert clamped_2 data.truncated == true");
+        DO(app->Engine, "assert clamped_2_hidden data.truncated == true");
+        DO(app->Engine, "assert height_clamped data.truncated == true");
+        DO(app->Engine, "assert fits_2 data.truncated == false");
+        DO(app->Engine, "assert hard_2 data.truncated == true");
+        DO(app->Engine, "assert empty_2 data.truncated == true");
+        DO(app->Engine, "assert rich_2 data.lineCount == 2");
+        DO(app->Engine, "assert rich_2 data.maxLines == 2");
+        DO(app->Engine, "assert rich_2 data.truncated == true");
 
         const SArenaTemp pixels = SArena_BeginScratch();
         const Image::Pixels frame = Host::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
@@ -532,7 +532,7 @@ namespace UiTests
         }
 
         Session* app = OpenFor<TypographyFeaturesApp>({ 480, 1120 });
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
 
         CHECK(QueryBorderDim(app->Engine, S("lh_two_lines"), S("height")) == 64);
         CHECK(QueryBorderDim(app->Engine, S("lh_mult"), S("height")) == 80);
@@ -550,8 +550,8 @@ namespace UiTests
 
         CHECK(QueryBorderDim(app->Engine, S("ot_tnum_1"), S("width")) == QueryBorderDim(app->Engine, S("ot_tnum_8"), S("width")));
 
-        DO(app->Engine, "assert deco_wavy.data.style contains wavyUnderline");
-        DO(app->Engine, "assert deco_dashed.data.style contains dashedUnderline");
+        DO(app->Engine, "assert deco_wavy data.style contains wavyUnderline");
+        DO(app->Engine, "assert deco_dashed data.style contains dashedUnderline");
         {
             const SArenaTemp pixels = SArena_BeginScratch();
             const Image::Pixels frame = Host::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
@@ -578,31 +578,31 @@ namespace UiTests
             SArena_EndScratch(pixels);
         }
 
-        DO(app->Engine, "assert sel_text.data.selectable == true");
-        DO(app->Engine, "assert sel_text.data.selectionStart == null");
+        DO(app->Engine, "assert sel_text data.selectable == true");
+        DO(app->Engine, "assert sel_text data.selectionStart == null");
         DO(app->Engine, "click sel_text --offset 12,8 --count 2 --wait");
-        DO(app->Engine, "assert sel_text.data.selectionStart == 0");
-        DO(app->Engine, "assert sel_text.data.selectionEnd == 5");
+        DO(app->Engine, "assert sel_text data.selectionStart == 0");
+        DO(app->Engine, "assert sel_text data.selectionEnd == 5");
         DO(app->Engine, "key Primary+c --wait");
         DO(app->Engine, "click paste_target --wait");
         DO(app->Engine, "key Primary+v --wait");
-        DO(app->Engine, "assert paste_target.value == Hello");
+        DO(app->Engine, "assert paste_target value == Hello");
         DO(app->Engine, "click sel_text --wait");
         DO(app->Engine, "key Primary+a --wait");
-        DO(app->Engine, "assert sel_text.data.selectionStart == 0");
-        DO(app->Engine, "assert sel_text.data.selectionEnd == 11");
+        DO(app->Engine, "assert sel_text data.selectionStart == 0");
+        DO(app->Engine, "assert sel_text data.selectionEnd == 11");
         DO(app->Engine, "key escape --wait");
-        DO(app->Engine, "assert sel_text.data.selectionStart == null");
+        DO(app->Engine, "assert sel_text data.selectionStart == null");
 
         DO(app->Engine, "click sel_text --wait");
         DO(app->Engine, "key Primary+a --wait");
-        DO(app->Engine, "assert sel_text.data.selectionEnd == 11");
+        DO(app->Engine, "assert sel_text data.selectionEnd == 11");
         TypographyFeaturesApp::TextSelectable = false;
-        DO(app->Engine, "wait --frames 1");
-        DO(app->Engine, "assert sel_text.data.selectionStart == null");
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "assert sel_text data.selectionStart == null");
         TypographyFeaturesApp::TextSelectable = true;
-        DO(app->Engine, "wait --frames 1");
-        DO(app->Engine, "assert sel_text.data.selectionStart == null");
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "assert sel_text data.selectionStart == null");
 
         CHECK(QueryBorderDim(app->Engine, S("tab_8"), S("width")) > QueryBorderDim(app->Engine, S("tab_2"), S("width")));
         {
@@ -612,9 +612,9 @@ namespace UiTests
         }
 
         CHECK(QueryBorderDim(app->Engine, S("maxlines_narrow"), S("width")) < 60);
-        DO(app->Engine, "assert wrap_unbreakable.data.truncated == true");
+        DO(app->Engine, "assert wrap_unbreakable data.truncated == true");
         CHECK(QueryBorderDim(app->Engine, S("rt_ellipsis"), S("width")) <= 80);
-        DO(app->Engine, "assert rt_ellipsis.data.truncated == true");
+        DO(app->Engine, "assert rt_ellipsis data.truncated == true");
         {
             const SChar surrogate[3] = { 0xD83D, 0xDE00, 0 };
             const SChar combining[3] = { u'e', 0x0301, 0 };
@@ -658,7 +658,7 @@ namespace UiTests
     void Text_CapitalLetters_CenterInkVertically()
     {
         Session* app = OpenFor<TextCapHeightApp>({ 240, 120 });
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
 
         const SChar* ids[] = { S("sans_cap"), S("mono_cap") };
         for (const SChar* id : ids)

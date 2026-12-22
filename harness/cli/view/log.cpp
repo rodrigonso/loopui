@@ -31,6 +31,7 @@ namespace Harness::Cli::ViewApp
                 { S("assert"),     { Id::Trackers } },
                 { S("query"),      { Id::Search, LogCategory::Probe } },
                 { S("wait"),       { Id::Clock, LogCategory::Probe } },
+                { S("step"),       { Id::Clock, LogCategory::Probe } },
                 { S("status"),     { Id::Info, LogCategory::Probe } },
                 { S("logs"),       { Id::Page, LogCategory::Probe } },
                 { S("screenshot"), { Id::Camera, LogCategory::Probe } },
@@ -61,14 +62,12 @@ namespace Harness::Cli::ViewApp
             // Compact the arguments in place, keeping the original command for the expanded row.
             const SChar** args = tokens + 1;
             u32 argCount = 0;
-            const SChar* framesArg = nullptr;
             const SChar* actionArg = nullptr;
             for (u32 i = 1; i < count; ++i)
             {
                 const SChar* t = tokens[i];
                 if (Is(t, S("--session")) && i + 1 < count) { ++i; continue; }
                 if (Is(t, S("--wait")) || Is(t, S("--raw"))) continue;
-                if (Is(t, S("--frames")) && i + 1 < count) { framesArg = tokens[++i]; continue; }
                 if (Is(t, S("--action")) && i + 1 < count) { actionArg = tokens[++i]; continue; }
                 args[argCount++] = t;
             }
@@ -133,11 +132,11 @@ namespace Harness::Cli::ViewApp
             else if (Is(verb, S("wait")))
             {
                 const auto* frames = Field(detail, S("frames"));
-                if (framesArg) SStr_Format(dst.Details, S("%s frames"), framesArg);
-                else if (argCount) joinArgs();
+                if (argCount) joinArgs();
                 else if (frames) SStr_Format(dst.Details, S("%u frames"), Json::AsUInt(frames));
                 else SStr_Copy(dst.Details, S("Settle"));
             }
+            else if (Is(verb, S("step")) && argCount) SStr_Format(dst.Details, S("%s frames"), args[0]);
             else if (Is(verb, S("query")))
             {
                 if (argCount) joinArgs();

@@ -15,7 +15,7 @@ namespace UiTests
         CHECK(ErrorDetail(inactive, S("keyboardFocus")));
         CHECK(Contains(Json::AsString(ErrorDetail(inactive, S("message"))), S("Primary+a")));
         DO(app->Engine, "type name \"Hello, World!\" --wait");
-        DO(app->Engine, "assert name.value == \"Hello, World!\"");
+        DO(app->Engine, "assert name value == \"Hello, World!\"");
         DO(app->Engine, "key Primary+a --wait");
         const auto* input = SingleResult(DO(app->Engine, "query name --interactive --depth 0"));
         CHECK(IsText(Json::Get(input, S("keyboardFocus")), S("active")));
@@ -25,7 +25,7 @@ namespace UiTests
         DO(app->Engine, "key Primary+c --wait");
         DO(app->Engine, "click copy --wait");
         DO(app->Engine, "key Primary+v --wait");
-        DO(app->Engine, "assert copy.value == \"Hello, World!\"");
+        DO(app->Engine, "assert copy value == \"Hello, World!\"");
         FAILS(app->Engine, "type increment text", "not_text_target");
         Close(app);
     }
@@ -34,61 +34,61 @@ namespace UiTests
     {
         Session* app = Open<0>();
         DO(app->Engine, "type name abc");
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         EventQueue::Queue* queue = Host::GetEvents(app->Host);
         for (u32 i = 0; i < 3; i++) EventQueue::Sink(queue).Key(Input::Keys::ArrowLeft, Input::KeyPhase::Press, 0);
-        DO(app->Engine, "wait --frames 1");
-        DO(app->Engine, "assert name.caret == 0");
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "assert name caret == 0");
 
         DO(app->Engine, "key end --wait");
         EventQueue::Sink(queue).Text(u'x');
         EventQueue::Sink(queue).Key(Input::Keys::Backspace, Input::KeyPhase::Press, 0);
         EventQueue::Sink(queue).Text(u'y');
-        DO(app->Engine, "wait --frames 1");
-        DO(app->Engine, "assert name.value == abcy");
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "assert name value == abcy");
 
         for (u32 i = 0; i < 2; i++) EventQueue::Sink(queue).Key(Input::Keys::Backspace, Input::KeyPhase::Press, 0);
-        DO(app->Engine, "wait --frames 1");
-        DO(app->Engine, "assert name.value == ab");
-        DO(app->Engine, "assert name.state.keyboardFocus == active");
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "assert name value == ab");
+        DO(app->Engine, "assert name state.keyboardFocus == active");
 
         EventQueue::Sink(queue).Key(Input::Keys::Backspace, Input::KeyPhase::Press, 0);
         EventQueue::Sink(queue).Key(Input::Keys::Backspace, Input::KeyPhase::Press, 0);
         for (u32 i = 0; i < 300; ++i) EventQueue::Sink(queue).Key(Input::Keys::Character(u'z'), Input::KeyPhase::Press, 0);
         EventQueue::Sink(queue).Text(u'q');
-        DO(app->Engine, "wait --frames 1");
-        DO(app->Engine, "assert name.value == q");
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "assert name value == q");
         EventQueue::Sink(queue).Text(0x1f600);
         EventQueue::Sink(queue).Key(Input::Keys::ArrowLeft, Input::KeyPhase::Press, 0);
         EventQueue::Sink(queue).Text(u'x');
         EventQueue::Sink(queue).Key(Input::Keys::Delete, Input::KeyPhase::Press, 0);
-        DO(app->Engine, "wait --frames 1");
-        DO(app->Engine, "assert name.value == qx");
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "assert name value == qx");
         DO(app->Engine, "key backspace --wait");
         CHECK(Input::IsTextKey(Input::Keys::Space, Input::Modifier::Shift));
         CHECK(!Input::IsTextKey(Input::Keys::Space, Input::Modifier::Control));
         CHECK(!Input::IsTextKey(Input::Key::FromCode(Input::KeyCode::NumpadEnter), 0));
         DO(app->Engine, "key numpad-7 --wait");
         DO(app->Engine, "key numpad-equals --wait");
-        DO(app->Engine, "assert name.value == q7=");
+        DO(app->Engine, "assert name value == q7=");
 
-        DO(app->Engine, "wait --frames 130");
+        DO(app->Engine, "step 130");
         EventQueue::Sink(queue).Text(u'h');
         EventQueue::Sink(queue).Key(Input::Keys::Space, Input::KeyPhase::Press, 0);
         EventQueue::Sink(queue).Text(u' ');
         EventQueue::Sink(queue).Text(u'i');
-        DO(app->Engine, "wait --frames 1");
-        DO(app->Engine, "assert name.value == \"q7=h i\"");
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "assert name value == \"q7=h i\"");
         DO(app->Engine, "key --action edit.undo --wait");
-        DO(app->Engine, "assert name.value == q7=");
+        DO(app->Engine, "assert name value == q7=");
 
         EventQueue::Sink(queue).Text(u'a');
         EventQueue::Sink(queue).Text(u'b');
         EventQueue::Sink(queue).Key(Input::Keys::Tab, Input::KeyPhase::Press, 0);
         EventQueue::Sink(queue).Text(u'c');
         DO(app->Engine, "wait");
-        DO(app->Engine, "assert name.value == q7=ab");
-        DO(app->Engine, "assert copy.value == c");
+        DO(app->Engine, "assert name value == q7=ab");
+        DO(app->Engine, "assert copy value == c");
         Close(app);
     }
 
@@ -104,7 +104,7 @@ namespace UiTests
                 EventQueue::Sink(queue).Key(Input::Keys::Space, Input::KeyPhase::Press, 0);
                 EventQueue::Sink(queue).Text(u' ');
             }
-            DO(app->Engine, "wait --frames 1");
+            DO(app->Engine, "step 1");
             return UI::GetArena()->Used;
         };
         const size_t small = burst(1024);
@@ -145,8 +145,8 @@ namespace UiTests
         UI::TextInput::State* secret = TextInputPasswordApp::Secret;
 
         DO(app->Engine, "type secret \"hunter2 x\" --wait");
-        DO(app->Engine, "assert secret.value == \"\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\"");
-        DO(app->Engine, "assert secret.masked == true");
+        DO(app->Engine, "assert secret value == \"\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\"");
+        DO(app->Engine, "assert secret masked == true");
         if (const Json::Value* tree = Automation::Result(DO(app->Engine, "query")))
         {
             const SArenaTemp arena = SArena_BeginScratch();
@@ -154,16 +154,16 @@ namespace UiTests
             SArena_EndScratch(arena);
         }
         DO(app->Engine, "key Primary+arrow-left --wait");
-        DO(app->Engine, "assert secret.caret == 0");
+        DO(app->Engine, "assert secret caret == 0");
         DO(app->Engine, "key Primary+arrow-right --wait");
-        DO(app->Engine, "assert secret.caret == 9");
+        DO(app->Engine, "assert secret caret == 9");
         DO(app->Engine, "key Primary+a --wait");
         DO(app->Engine, "key Primary+c --wait");
         DO(app->Engine, "key Primary+x --wait");
         CHECK(!SStr_Compare(SString_Cstr(UI::TextInput::Text(secret)), S("hunter2 x")));
         DO(app->Engine, "click plain --wait");
         DO(app->Engine, "key Primary+v --wait");
-        DO(app->Engine, "assert plain.value == \"\"");
+        DO(app->Engine, "assert plain value == \"\"");
         DO(app->Engine, "type plain pasted --wait");
         DO(app->Engine, "key Primary+a --wait");
         DO(app->Engine, "key Primary+c --wait");
@@ -172,7 +172,7 @@ namespace UiTests
         DO(app->Engine, "key Primary+v --wait");
         CHECK(!SStr_Compare(SString_Cstr(UI::TextInput::Text(secret)), S("pasted")));
         DO(app->Engine, "click __text_input_trailing_button --wait");
-        DO(app->Engine, "assert secret.value == pasted");
+        DO(app->Engine, "assert secret value == pasted");
         Close(app);
     }
 
@@ -211,12 +211,12 @@ namespace UiTests
     void TextInput_MutationBetweenBeginAndEnd_UpdatesPlainAndMaskedValues()
     {
         Session* app = OpenFor<TextInputMutationApp>();
-        DO(app->Engine, "assert field.value == initial");
-        DO(app->Engine, "assert secret.value == \"\u2022\u2022\u2022\u2022\u2022\u2022\"");
+        DO(app->Engine, "assert field value == initial");
+        DO(app->Engine, "assert secret value == \"\u2022\u2022\u2022\u2022\u2022\u2022\"");
         DO(app->Engine, "click clear_field --wait");
-        DO(app->Engine, "assert field.value == \"\"");
+        DO(app->Engine, "assert field value == \"\"");
         DO(app->Engine, "click replace_secret --wait");
-        DO(app->Engine, "assert secret.value == \"\u2022\u2022\"");
+        DO(app->Engine, "assert secret value == \"\u2022\u2022\"");
         Close(app);
     }
 
@@ -243,7 +243,7 @@ namespace UiTests
         CHECK(QueryNumber(engine, scroll, { S("data"), S("scrollPixels") }) == 0);
 
         DO(engine, "scroll notes --by 0,40 --wait");
-        DO(engine, "wait --frames 5");
+        DO(engine, "step 5");
         const u64 wheeled = QueryNumber(engine, scroll, { S("data"), S("scrollPixels") });
         CHECK(wheeled > 0 && wheeled != UINT64_MAX);
 

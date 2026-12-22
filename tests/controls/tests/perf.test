@@ -2,7 +2,7 @@ wait
 
 test "an idle frame does no new work" --reduced-motion
 perf --reset
-wait --frames 30
+step 30
 perf frames == 30
 perf elements.created == 0
 perf elements.retired == 0
@@ -15,14 +15,14 @@ perf memory.committedChange == 0
 test "a Light dialog follows the surface material and reuses its textures" --reduced-motion --scale 1
 perf --reset
 click open_dialog --wait
-assert dialog.style.backdropShader == false
+assert dialog style.backdropShader == false
 perf shader.snapshots == 0
 key escape --wait
 click --in surface --text Frost --wait
 click open_dialog --wait
-assert dialog.style.backdropShader == true
+assert dialog style.backdropShader == true
 perf --reset
-wait --frames 2
+step 2
 perf shader.snapshots == 2
 perf shader.passes <= 8
 perf shader.surfaceCreates == 0
@@ -30,9 +30,9 @@ perf shader.surfaceReuses > 0
 key escape --wait
 click --in surface --text Glass --wait
 click open_dialog --wait
-assert dialog.style.backdropShader == true
+assert dialog style.backdropShader == true
 perf --reset
-wait --frames 2
+step 2
 perf shader.snapshots == 2
 perf shader.surfaceCreates == 0
 perf shader.surfaceReuses > 0
@@ -43,7 +43,7 @@ click --in page_nav --text Feedback --wait
 perf elements.created <= 180
 perf text.shaped <= 90
 perf --reset
-wait --frames 10
+step 10
 perf page text.shaped == 0
 
 test "a page seen before shapes no text" --reduced-motion
@@ -56,7 +56,7 @@ perf glyphs.rasterized == 0
 
 test "an unchanged icon is not measured again" --reduced-motion
 perf --reset
-wait --frames 10
+step 10
 perf --path page/buttons/row/btn_icon/__icon text.requests <= 10
 
 test "typing shapes only the field's text" --reduced-motion

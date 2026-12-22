@@ -72,7 +72,7 @@ if(_rel_pos EQUAL -1)
     message(FATAL_ERROR "test_hot_reload: expected reloaded:true:\n${_out2}")
 endif()
 
-_expect_cli(_unused "post-reload assert" assert count.text == 0)
+_expect_cli(_unused "post-reload assert" assert count text == 0)
 
 _expect_cli(_changed "changed scale" start LoopUITemplateApp --scale 1.25)
 _extract_pid("${_changed}" "changed scale" _changed_pid)
@@ -93,7 +93,7 @@ if(NOT _rel_pos2 EQUAL -1)
 endif()
 
 set(_invalid "${CMAKE_CURRENT_BINARY_DIR}/template-preflight.test")
-string(REPEAT "assert count.text == 0\n" 3000 _commands)
+string(REPEAT "assert count text == 0\n" 3000 _commands)
 file(WRITE "${_invalid}" "test \"late syntax error\"\n${_commands}click --unknown-option\n")
 execute_process(
     COMMAND "${LOOPUI_CLI}" test LoopUITemplateApp "${_invalid}" --session "${_session}" --no-build
@@ -107,10 +107,10 @@ endif()
 
 _expect_cli(_out5 "HotReloadApp initial start" start HotReloadApp)
 _extract_pid("${_out5}" "HotReloadApp" _hot_pid1)
-_expect_cli(_unused "HotReloadApp summary" assert summary.text == inc-ok:149)
+_expect_cli(_unused "HotReloadApp summary" assert summary text == inc-ok:149)
 if(LOOPUI_IS_WIN32)
-    _expect_cli(_unused "HotReloadApp VERSIONINFO" assert exe_version.text == 9.8.7.6)
-    _expect_cli(_unused "HotReloadApp extra .rc" assert exe_extra_rc.text == rc-extra-ok)
+    _expect_cli(_unused "HotReloadApp VERSIONINFO" assert exe_version text == 9.8.7.6)
+    _expect_cli(_unused "HotReloadApp extra .rc" assert exe_extra_rc text == rc-extra-ok)
 endif()
 
 file(TOUCH "${LOOPUI_HOT_APP_SOURCE}")
@@ -126,9 +126,9 @@ if(_rel_pos3 EQUAL -1)
     message(FATAL_ERROR "test_hot_reload: expected HotReloadApp reloaded:true:\n${_out6}")
 endif()
 
-_expect_cli(_unused "HotReloadApp post-reload summary" assert summary.text == inc-ok:149)
+_expect_cli(_unused "HotReloadApp post-reload summary" assert summary text == inc-ok:149)
 if(LOOPUI_IS_WIN32)
-    _expect_cli(_unused "HotReloadApp post-reload VERSIONINFO" assert exe_version.text == 9.8.7.6)
+    _expect_cli(_unused "HotReloadApp post-reload VERSIONINFO" assert exe_version text == 9.8.7.6)
 endif()
 
 function(_expect_reload_crash label expected_substring)

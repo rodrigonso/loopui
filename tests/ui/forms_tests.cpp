@@ -94,17 +94,17 @@ namespace UiTests
     {
         Session* app = OpenFor<FormUploadApp>({ 640, 560 });
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
 
-        DO(engine, "assert email_field.label == Email");
-        DO(engine, "assert email_field.required == true");
-        DO(engine, "assert email_field.status == none");
-        DO(engine, "assert email_field.message == \"Work address\"");
-        DO(engine, "assert horiz_field.horizontal == true");
+        DO(engine, "assert email_field label == Email");
+        DO(engine, "assert email_field required == true");
+        DO(engine, "assert email_field status == none");
+        DO(engine, "assert email_field message == \"Work address\"");
+        DO(engine, "assert horiz_field horizontal == true");
 
         DO(engine, "click toggle_err --wait");
-        DO(engine, "assert email_field.status == error");
-        DO(engine, "assert email_field.message == \"Invalid email\"");
+        DO(engine, "assert email_field status == error");
+        DO(engine, "assert email_field message == \"Invalid email\"");
 
         DO(engine, "click __browse --in drop_zone --wait");
         CHECK(FormUploadApp::BrowseClicks == 1);
@@ -112,8 +112,8 @@ namespace UiTests
         CHECK(FormUploadApp::DirectBrowseClicks == 1);
 
         DO(engine, "drop drop_zone --files C:/img/photo.PNG,C:/docs/readme.txt,C:/img/banner.jpg --hold");
-        DO(engine, "assert drop_zone.dragActive == true");
-        DO(engine, "assert drop_zone.dragOver == true");
+        DO(engine, "assert drop_zone dragActive == true");
+        DO(engine, "assert drop_zone dragOver == true");
         DO(engine, "drop drop_zone");
         CHECK(FormUploadApp::LastAccepted == 2);
         CHECK(FormUploadApp::LastRejected == 1);
@@ -229,7 +229,7 @@ namespace UiTests
     {
         Session* app = OpenFor<FieldSurfaceShadowApp>({ 400, 360 });
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
 
         CHECK(FieldSurfaceShadowApp::OptionsMergeOk);
         CHECK(FieldSurfaceShadowApp::ElementStylesOk);

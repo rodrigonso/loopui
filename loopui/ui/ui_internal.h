@@ -430,6 +430,8 @@ namespace UI::Internal
     void UpdatePostLayoutDrop();
     void SetInputModality(InputModality modality);
     ElementID PointerOrigin(::Input::PointerButton button);
+    // The element that received a click this frame, if any.
+    ElementID ClickedElement(::Input::PointerButton button);
     KeyboardFocusState FocusOnPress(Element* element);
     void ProcessKeyboardNavFocus();
     void RetireElementFocus(ElementID id);

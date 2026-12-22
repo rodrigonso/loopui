@@ -37,7 +37,7 @@ with a command-line harness that lets an agent or a script build, drive and test
   settings and logging.
 - **Predictable memory.** Arena allocation throughout, with frame arenas for per-frame work.
 - **Agent-drivable.** The `loopui` CLI builds an app, starts it offscreen, sends real input,
-  steps virtual time, queries the UI tree, asserts on state, takes screenshots and counts the work
+  controls time, queries the UI tree, asserts on state, takes screenshots and counts the work
   each frame did. The same commands become `.test` files that run in CI.
 - **Crash reports that point at your code.** Faults and failed checks report the line of your
   app, the phase and element it was building, and the command that led there.
@@ -124,7 +124,7 @@ the `loopui` CLI, in Debug and [Release](docs/harness.md#release-builds) alike. 
 $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
 & $loopui start Controls
 & $loopui type field "Typed by an agent"
-& $loopui assert field.value == "Typed by an agent"
+& $loopui assert field value == "Typed by an agent"
 & $loopui screenshot
 & $loopui stop
 ```
@@ -135,7 +135,7 @@ Leave a check behind as a regression test in the app's `tests` directory and run
 ```text
 test "the slider starts at 40"
 click --name Inputs --wait
-assert volume_slider.value == 40
+assert volume_slider value == 40
 ```
 
 An app that opts into `Host::AutomationMode::Attach` also supports

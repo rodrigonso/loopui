@@ -12,7 +12,7 @@ driven it.
 ```sh
 loopui start                        # build the app and start it
 loopui click increment
-loopui assert count.text == 1
+loopui assert count text == 1
 loopui test                         # build, then run every test in tests/
 loopui stop                         # always, including after a failure
 ```

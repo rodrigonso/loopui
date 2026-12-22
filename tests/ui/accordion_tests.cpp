@@ -79,16 +79,16 @@ namespace UiTests
     {
         Session* app = OpenFor<LayoutPresetApp>();
 
-        DO(app->Engine, "assert multi.expandedCount == 2");
-        DO(app->Engine, "assert single.expandedCount == 1");
-        DO(app->Engine, "assert __item:3.expanded == false");
-        DO(app->Engine, "assert __item:4.expanded == true");
+        DO(app->Engine, "assert multi expandedCount == 2");
+        DO(app->Engine, "assert single expandedCount == 1");
+        DO(app->Engine, "assert __item:3 expanded == false");
+        DO(app->Engine, "assert __item:4 expanded == true");
         const u64 contentBorderTop = QueryNumber(app->Engine, S("query --path root/multi/__item:1/__clip/__content --fields geometry.border"), { S("geometry"), S("border"), S("y") });
         const u64 contentInnerTop = QueryNumber(app->Engine, S("query --path root/multi/__item:1/__clip/__content --fields geometry.content"), { S("geometry"), S("content"), S("y") });
         CHECK(contentBorderTop != UINT64_MAX && contentInnerTop != UINT64_MAX && contentInnerTop > contentBorderTop);
 
-        DO(app->Engine, "assert ellipsized.overflow == ellipsis");
-        DO(app->Engine, "assert clipped.overflow == hidden");
+        DO(app->Engine, "assert ellipsized overflow == ellipsis");
+        DO(app->Engine, "assert clipped overflow == hidden");
         const u64 smallGap = QueryNumber(app->Engine, S("query small_item --fields layout.columnGap"), { S("layout"), S("columnGap") });
         const u64 largeGap = QueryNumber(app->Engine, S("query large_item --fields layout.columnGap"), { S("layout"), S("columnGap") });
         CHECK(smallGap != UINT64_MAX && largeGap != UINT64_MAX && largeGap > smallGap);
@@ -157,8 +157,8 @@ namespace UiTests
         Session* app = OpenFor<App>({ 640, 480 }, false);
 
         DO(app->Engine, "wait");
-        DO(app->Engine, "assert __item:1.expanded == false");
-        DO(app->Engine, "assert --path root/owned/__item:2/__header .behavior.clickable == false");
+        DO(app->Engine, "assert __item:1 expanded == false");
+        DO(app->Engine, "assert --path root/owned/__item:2/__header behavior.clickable == false");
         CHECK(QueryCount(app->Engine, S("query __chevron")) == 1);
         CHECK(QueryCount(app->Engine, S("query static_body")) == 0);
         const u64 headerHeight = QueryNumber(app->Engine, S("query --path root/owned/__item:1/__header --fields geometry.border"), { S("geometry"), S("border"), S("height") });
@@ -171,13 +171,13 @@ namespace UiTests
         u32 frames = 0;
         while (frames < 4 && QueryCount(app->Engine, S("query owned_body")) == 0)
         {
-            DO(app->Engine, "wait --frames 1");
+            DO(app->Engine, "step 1");
             ++frames;
         }
         CHECK(frames < 4);
         const u64 clipHeight = QueryNumber(app->Engine, S("query --path root/owned/__item:1/__clip --fields geometry.border"), { S("geometry"), S("border"), S("height") });
         CHECK(clipHeight == 40);
-        DO(app->Engine, "assert __item:1.expanded == true");
+        DO(app->Engine, "assert __item:1 expanded == true");
         CHECK(App::Toggles == 1 && App::Open);
         CHECK(!UI::Accordion::IsExpanded(App::Owned, 1));
 
@@ -244,7 +244,7 @@ namespace UiTests
         DO(app->Engine, "click --path root/outer/__item:1/__clip/__content/inner/__item:2/__header --wait");
         CHECK(QueryCount(app->Engine, S("query inner_body")) == 1);
         DO(app->Engine, "click field --wait");
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         CHECK(UI::TextInput::IsFocused(App::Field));
         DO(app->Engine, "type field typed --wait");
         CHECK(!SStr_Compare(SString_Cstr(UI::TextInput::Text(App::Field)), S("typed")));

@@ -162,6 +162,7 @@ namespace Harness::Cli
             const auto& launch = g_session.Launch;
             const auto& desc = launch.Settings();
             Set(&info, S("reducedMotion"), Json::MakeBool(desc.ReducedMotion));
+            Set(&info, S("time"), Text(launch.Stepped() ? S("stepped") : S("live")));
             if (launch.Argument(L::Size))
             {
                 auto size = Object();
@@ -982,7 +983,10 @@ namespace Harness::Cli
         if ((!prepared && !PreparePaths(g_arena, arguments, nullptr)) || !Attach()) return;
         auto message = Object();
         Set(&message, S("args"), CommandArguments(arguments));
-        Json::Value reply;
-        if (Exchange(message, &reply)) Absorb(reply);
+        // The app answers once its own wait ends. It reports any arguments that don't parse.
+        Automation::Command command;
+        Json::Value error, reply;
+        Automation::Parse(g_arena, arguments.Values + 1, arguments.Count - 1, &command, &error);
+        if (Exchange(message, &reply, c_replyTimeoutMs + command.TimeoutMs)) Absorb(reply);
     }
 }

@@ -133,13 +133,13 @@ namespace UiTests
     static void CheckSegmentAndSliderNavigation(Automation::Engine* engine)
     {
         FAILS(engine, "click --in seg_single __segment:1", "disabled_target");
-        DO(engine, "assert seg_single.activeIndex == 0");
-        DO(engine, "assert --in seg_single --id __segment:0 .state.keyboardFocus == none");
+        DO(engine, "assert seg_single activeIndex == 0");
+        DO(engine, "assert --in seg_single --id __segment:0 state.keyboardFocus == none");
         DO(engine, "key tab --wait");
-        DO(engine, "assert --in seg_single --id __segment:0 .state.keyboardFocus == hot");
+        DO(engine, "assert --in seg_single --id __segment:0 state.keyboardFocus == hot");
         DO(engine, "key Right --wait");
         DO(engine, "key enter --wait");
-        DO(engine, "assert seg_single.activeIndex == 2");
+        DO(engine, "assert seg_single activeIndex == 2");
         CHECK(QueryNumber(engine, S("query seg_single --interactive --depth 0"), { S("activeIndex") }) == 2);
         const auto* segment = SingleResult(DO(engine, "query --interactive --in seg_single __segment:2"));
         CHECK(Contains(Json::AsString(Json::Get(segment, S("path"))), S("seg_single/")));
@@ -149,8 +149,8 @@ namespace UiTests
         DO(engine, "click --in seg_multi __segment:0 --wait");
         CHECK(!ControlsNavigationApp::SegMulti[0] && ControlsNavigationApp::SegMulti[2]);
 
-        DO(engine, "assert v_slider.vertical == true");
-        DO(engine, "assert v_range.vertical == true");
+        DO(engine, "assert v_slider vertical == true");
+        DO(engine, "assert v_range vertical == true");
         CHECK(QueryBorderDim(engine, S("v_slider"), S("height")) > QueryBorderDim(engine, S("v_slider"), S("width")));
         DO(engine, "click v_slider --wait");
         const u64 afterClickVal = QueryNumber(engine, S("query v_slider --fields data"), { S("data"), S("value") });
@@ -171,30 +171,30 @@ namespace UiTests
         SChar command[128];
         SStr_Format(command, S("drag v_range --offset %u,%u --by 0,-%u --wait"), x, y, travel / 2);
         Do(engine, command, __LINE__);
-        DO(engine, "assert v_range.low >= 69");
-        DO(engine, "assert v_range.low <= 71");
-        DO(engine, "assert v_range.high == 80");
+        DO(engine, "assert v_range low >= 69");
+        DO(engine, "assert v_range low <= 71");
+        DO(engine, "assert v_range high == 80");
     }
 
     static void CheckToolbarAndFallbackLayout(Automation::Engine* engine)
     {
         CHECK(QueryBorderDim(engine, S("tb_sep"), S("width")) > QueryBorderDim(engine, S("tb_sep"), S("height")));
 
-        DO(engine, "assert img_fallback.ready == false");
+        DO(engine, "assert img_fallback ready == false");
         const Json::Value* imgInk = Automation::Result(DO(engine, "ink img_fallback"));
         CHECK(imgInk && Json::AsUInt(Json::Get(Json::Get(imgInk, S("bounds")), S("width")), 0) > 0);
-        DO(engine, "assert av_fallback.initials == AL");
+        DO(engine, "assert av_fallback initials == AL");
     }
 
     static void CheckLinkNavigation(Automation::Engine* engine)
     {
         DO(engine, "click tb_b --wait");
         DO(engine, "key tab --wait");
-        DO(engine, "assert rt.focusedLink == 0");
+        DO(engine, "assert rt focusedLink == 0");
         DO(engine, "key enter --wait");
         CHECK(ControlsNavigationApp::RichClicked == 0);
         DO(engine, "key arrow-right --wait");
-        DO(engine, "assert rt.focusedLink == 1");
+        DO(engine, "assert rt focusedLink == 1");
         DO(engine, "key enter --wait");
         CHECK(ControlsNavigationApp::RichClicked == 1);
     }
@@ -202,14 +202,14 @@ namespace UiTests
     static void CheckCollapsibleLayouts(Automation::Engine* engine)
     {
         UI::SplitView::ToggleCollapse(ControlsNavigationApp::Split, 0);
-        DO(engine, "wait --frames 2");
-        DO(engine, "assert sv.collapsedPane == 0");
+        DO(engine, "step 2");
+        DO(engine, "assert sv collapsedPane == 0");
         CHECK(UI::SplitView::IsCollapsed(ControlsNavigationApp::Split, 0));
         DO(engine, "click --count 2 --in sv __handle --wait");
-        DO(engine, "assert sv.collapsedPane == null");
+        DO(engine, "assert sv collapsedPane == null");
         CHECK(!UI::SplitView::IsCollapsed(ControlsNavigationApp::Split, 0));
 
-        DO(engine, "assert bc.collapsedCount == 2");
+        DO(engine, "assert bc collapsedCount == 2");
         DO(engine, "click --in bc __ellipsis --wait");
         CHECK(ControlsNavigationApp::BreadcrumbOverflow);
         DO(engine, "click --in bc __crumb:0 --wait");
@@ -220,7 +220,7 @@ namespace UiTests
     {
         Session* app = OpenFor<ControlsNavigationApp>({ 760, 560 });
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
 
         CheckSegmentAndSliderNavigation(engine);
         CheckToolbarAndFallbackLayout(engine);
@@ -281,12 +281,12 @@ namespace UiTests
 
         Session* app = OpenFor<PaginationStepperApp>({ 720, 480 });
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
 
-        DO(engine, "assert pager.page == 1");
-        DO(engine, "assert pager.pageCount == 10");
-        DO(engine, "assert compact_pager.compact == true");
-        DO(engine, "assert __summary.text == \"1 / 10\"");
+        DO(engine, "assert pager page == 1");
+        DO(engine, "assert pager pageCount == 10");
+        DO(engine, "assert compact_pager compact == true");
+        DO(engine, "assert __summary text == \"1 / 10\"");
         DO(engine, "click __next --in pager --wait");
         CHECK(PaginationStepperApp::Page == 2);
         DO(engine, "click __last --in pager --wait");
@@ -303,12 +303,12 @@ namespace UiTests
 
         CHECK(nextX() == nextXPage1);
 
-        DO(engine, "assert stepper.activeStep == 1");
-        DO(engine, "assert --path root/stepper/__step:0 .data.state == completed");
-        DO(engine, "assert --path root/stepper/__step:1 .data.state == active");
-        DO(engine, "assert --path root/stepper/__step:2 .data.state == pending");
-        DO(engine, "assert vstepper.vertical == true");
-        DO(engine, "assert --path root/vstepper/__step:1 .data.state == error");
+        DO(engine, "assert stepper activeStep == 1");
+        DO(engine, "assert --path root/stepper/__step:0 data.state == completed");
+        DO(engine, "assert --path root/stepper/__step:1 data.state == active");
+        DO(engine, "assert --path root/stepper/__step:2 data.state == pending");
+        DO(engine, "assert vstepper vertical == true");
+        DO(engine, "assert --path root/vstepper/__step:1 data.state == error");
 
         const auto step1X = [&] { return QueryNumber(engine, S("query --path root/stepper/__step:1 --fields geometry.border"), { S("geometry"), S("border"), S("x") }); };
         const auto step1W = [&] { return QueryNumber(engine, S("query --path root/stepper/__step:1 --fields geometry.border"), { S("geometry"), S("border"), S("width") }); };
@@ -320,7 +320,7 @@ namespace UiTests
         CHECK(step1X() == xBefore && step1W() == wBefore);
 
         PaginationStepperApp::AllowFuture = true;
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         DO(engine, "click --path root/stepper/__step:2 --wait");
         CHECK(PaginationStepperApp::ActiveStep == 2 && PaginationStepperApp::LastStepClick == 2);
         CHECK(step1X() == xBefore && step1W() == wBefore);

@@ -2,149 +2,149 @@ click --in page_nav --text Overlays --wait
 
 test "tooltips appear on hover or focus and close on Escape" --reduced-motion
 hover tip_above
-wait --frames 40
-assert above_tip.open == true
-assert above_tip.text == "Shown above the button"
+step 40
+assert above_tip open == true
+assert above_tip text == "Shown above the button"
 key escape
 wait
-assert above_tip.open == false
+assert above_tip open == false
 pointer move 700,650
 wait
 click tip_start
 pointer move 700,650
 key tab
-wait --frames 40
-assert end_tip.open == true
+step 40
+assert end_tip open == true
 key escape
 wait
-assert end_tip.open == false
+assert end_tip open == false
 
 test "tooltips resume during fade-out but wait again after closing"
 hover tip_above
-wait --frames 40
-assert above_tip.open == true
+step 40
+assert above_tip open == true
 pointer move 700,650
-assert above_tip.open == false
+assert above_tip open == false
 hover tip_above
-assert above_tip.open == true
+assert above_tip open == true
 pointer move 700,650
 wait
 hover tip_above
-assert above_tip.open == false
-wait --frames 40
-assert above_tip.open == true
+assert above_tip open == false
+step 40
+assert above_tip open == true
 
 test "the filters popover closes on Escape and outside clicks" --reduced-motion
 click popover_trigger --wait
-assert filters_popover.open == true
+assert filters_popover open == true
 click archived --wait
-assert archived.checked == true
+assert archived checked == true
 key escape --wait
-assert filters_popover.open == false
+assert filters_popover open == false
 click popover_trigger --wait
-assert filters_popover.open == true
+assert filters_popover open == true
 pointer down 700,600
 pointer up 700,600
 wait
-assert filters_popover.open == false
+assert filters_popover open == false
 
 test "toasts dismiss by close button, action or timeout" --reduced-motion
 click toast_success --wait
-assert toast_stack.count == 1
-assert toast:1.title == "Saved"
-assert toast:1.kind == success
+assert toast_stack count == 1
+assert toast:1 title == "Saved"
+assert toast:1 kind == success
 click toast_close:1 --wait
 assert toast:1 missing
 click toast_sticky --wait
-assert toast:2.sticky == true
+assert toast:2 sticky == true
 click toast_action:2 --wait
 assert toast:2 missing
-assert toast:3.title == "Note restored"
+assert toast:3 title == "Note restored"
 click toast_close:3 --wait
 click toast_info --wait
 assert toast:4
-wait --frames 250
+step 250
 wait
 assert toast:4 missing
 
 test "sheets dismiss on Escape or outside clicks and show a toast after saving" --reduced-motion
 click open_sheet --wait
-assert sheet.open == true
-assert sheet.title == "Edit profile"
+assert sheet open == true
+assert sheet title == "Edit profile"
 key escape --wait
 assert sheet missing
 click open_sheet_left --wait
-assert sheet.side == left
+assert sheet side == left
 pointer down 1000,400
 pointer up 1000,400
 wait
 assert sheet missing
 click open_sheet_bottom --wait
-assert sheet.side == bottom
+assert sheet side == bottom
 click save --wait
 assert sheet missing
-assert toast:1.title == "Profile saved"
+assert toast:1 title == "Profile saved"
 click toast_close:1 --wait
-assert toast_stack.count == 0
+assert toast_stack count == 0
 
 test "a dialog accepts typing immediately and Escape returns to its opener" --reduced-motion
 click open_dlg --wait
 key a
-assert dlg_name.value == a
+assert dlg_name value == a
 key shift+tab
-assert dlg_close.state.keyboardFocus == hot
+assert dlg_close state.keyboardFocus == hot
 key tab
-assert dlg_name.state.keyboardFocus == active
+assert dlg_name state.keyboardFocus == active
 key escape --wait
 assert dlg missing
-assert open_dlg.state.keyboardFocus == hot
+assert open_dlg state.keyboardFocus == hot
 
 test "dialogs wrap long titles and restore focus after nested actions" --reduced-motion
 click open_dlg --wait
-assert --in dlg --id __title .geometry.border.height > 40
+assert --in dlg --id __title geometry.border.height > 40
 click dlg_confirm --wait
-assert confirm.open == true
-assert dlg.open == true
+assert confirm open == true
+assert dlg open == true
 key escape --wait
 assert confirm missing
-assert dlg.open == true
-assert dlg_confirm.state.keyboardFocus != none
+assert dlg open == true
+assert dlg_confirm state.keyboardFocus != none
 click dlg_toast --wait
 click toast_close:1 --wait
-assert dlg.open == true
-wait --frames 30
-assert dlg_toast.state.keyboardFocus != none
+assert dlg open == true
+step 30
+assert dlg_toast state.keyboardFocus != none
 key escape --wait
 assert dlg missing
-assert open_dlg.state.keyboardFocus != none
+assert open_dlg state.keyboardFocus != none
 
 test "a sheet regains focus after its confirmation closes" --reduced-motion
 click open_sheet --wait
 click sheet_confirm --wait
-assert confirm.open == true
-assert sheet.open == true
+assert confirm open == true
+assert sheet open == true
 click --in confirm --id __button:1 --wait
-assert sheet.open == true
-assert sheet_confirm.state.keyboardFocus != none
+assert sheet open == true
+assert sheet_confirm state.keyboardFocus != none
 key escape --wait
 assert sheet missing
 
 test "strict dialogs ignore Escape and outside clicks" --reduced-motion
 click open_strict --wait
 key escape --wait
-assert strict.open == true
+assert strict open == true
 pointer move 100,700
 pointer down 100,700
 pointer up 100,700
 wait
-assert strict.open == true
+assert strict open == true
 click --in strict --id __button:0 --wait
 assert strict missing
 
 test "tall dialogs keep the action visible" --reduced-motion
 click open_tall --wait
-assert tall.geometry.border.height <= 600
-assert tall_ok.geometry.border.y < 700
-assert tall_line:39.geometry.border.height > 10
+assert tall geometry.border.height <= 600
+assert tall_ok geometry.border.y < 700
+assert tall_line:39 geometry.border.height > 10
 click tall_ok --wait
 assert tall missing

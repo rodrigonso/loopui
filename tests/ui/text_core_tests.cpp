@@ -385,7 +385,7 @@ namespace UiTests
         Session* app = OpenFor<TextHighlightRevisionApp>({ 400, 300 });
         Automation::Engine* engine = app->Engine;
 
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         CHECK(TextHighlightRevisionApp::LastEditorRange.TextLength == 22);
         CHECK(TextHighlightRevisionApp::LastEditorRange.Start == 0);
         CHECK(TextHighlightRevisionApp::LastEditorRange.Length == 22);
@@ -470,7 +470,7 @@ namespace UiTests
         CHECK(TextHighlightRevisionApp::PasswordCallbackCalls == 0);
 
         TextHighlightRevisionApp::MutateAndRelease = true;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "assert hl_editor missing");
 
         Close(app);

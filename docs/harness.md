@@ -17,7 +17,7 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
 & $loopui start Controls
 @'
 type field "Typed by a script"
-assert field.value == "Typed by a script"
+assert field value == "Typed by a script"
 click open_dialog
 wait dialog
 '@ | & $loopui run -
@@ -25,8 +25,11 @@ wait dialog
 & $loopui stop
 ```
 
-The app keeps running between commands until `stop`. Use `run FILE` or `run -` (stdin)
-to execute several commands over one connection.
+The app keeps running in real time between commands until `stop`, so there is no need to sleep and
+then step frames. A toast or tooltip may be gone by the next command: `wait` for it in the same `run`
+script, or use `start --time stepped`, which holds time still between commands.
+
+Use `run FILE` or `run -` (stdin) to execute several commands over one connection.
 
 ## Commands
 
@@ -43,7 +46,7 @@ loopui [--session NAME] <command> [arguments]
 
 | Command | Does |
 |---|---|
-| `start [app\|path] [--no-build] [--restart] [--config Debug\|Release] [--arch x64\|arm64] [--sdk VER\|PATH] [--script FILE] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--clock TIME] [--reduced-motion]` | [Builds and starts or reloads](#edit-build-look) an offscreen app and waits for its first frame. Defaults: 1280x800 logical pixels, scale 1 (range 1–4), dark theme. |
+| `start [app\|path] [--no-build] [--restart] [--config Debug\|Release] [--arch x64\|arm64] [--sdk VER\|PATH] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--time live\|stepped] [--clock TIME] [--reduced-motion]` | [Builds and starts or reloads](#edit-build-look) an offscreen app and waits for its first frame. Defaults: 1280x800 logical pixels, scale 1 (range 1–4), dark theme, `--time live`. |
 | `windows` | List opted-in windows for this user across projects without requesting access. |
 | `attach PID` | Ask to drive a [live window](#driving-a-live-window) by process ID. |
 | `attach APP` | Ask to drive the one running window named APP. If none is registered, open the built app. |
@@ -65,7 +68,7 @@ loopui [--session NAME] <command> [arguments]
 | `resize WxH` | Resizes the app's viewport, in logical pixels, and returns the size it took. |
 | `prefer [theme light\|dark \| scale N \| motion full\|reduced]` | Changes one system setting while the app runs, as a person would in the OS's settings, and returns them all: `systemTheme`, `effectiveTheme`, `themeOverridden` (plus `appTheme` when the app overrides the system theme), `scale`, and `motion`. An app that follows the system switches theme; one set to its own theme keeps it and reports `themeOverridden: true`. `scale` (1 to 4, such as 1.5) keeps the logical size, so screenshots grow. Without arguments, it only reports. Takes `--wait`. The settings last until the app restarts; `start` takes them as options. LoopUI has no text-size or locale setting to vary. |
 | `desktop files PATH[,PATH...]`, `desktop button INDEX`, `desktop cancel`, `desktop fail`, `desktop accept` | Script the next desktop request. Button indices are zero-based; `accept` is for opening or revealing external targets. A later command replaces an unused response. Without a script the result is `Unsupported`. No native windows or external apps open. |
-| `clock [set TIME]` | Reports the app's local time, `{"now":"2026-01-15T09:30:00.016"}`, or sets it: `clock set 2026-01-15T09:30` (`:SS` optional, or a date alone for midnight). The clock moves with frame time, so `wait --frames 60` moves it a second. `start --clock TIME` sets it from the first frame; otherwise it starts at the system's time. Takes `--wait`. |
+| `clock [set TIME]` | Reports the app's local time, `{"now":"2026-01-15T09:30:00.016"}`, or sets it: `clock set 2026-01-15T09:30` (`:SS` optional, or a date alone for midnight). It moves with [the app's time](#how-it-drives-the-app), so `step 60` moves it a second. `start --clock TIME` sets it from the first frame; otherwise it starts at the system's time. Takes `--wait`. |
 | `http route PATTERN [--method M] [--status N] [--json TEXT \| --body FILE] [--headers JSON] [--times N]`, `http fail PATTERN`, `http hold PATTERN`, `http release [ID]`, `http offline \| live`, `http requests [--url PATTERN] [--count N] [--reset]` | Answer, fail or hold the app's HTTP requests, and list them. See [HTTP and files](#http-and-files). |
 | `files changes [--reset]`, `files put PATH --from FILE` | List the files the app wrote, renamed or deleted, or put a file in the data directory. See [HTTP and files](#http-and-files). |
 | `run <file\|-> [--keep-going]` | Runs commands from a file, or stdin with `-`, one per line, over one connection. |
@@ -74,7 +77,7 @@ loopui [--session NAME] <command> [arguments]
 | `screenshot [target] --reference PNG [--origin X,Y] [--tolerance N] [--out PATH]` | Instead counts the pixels of the frame, or the target's border box, that differ from a reference image, and writes an image of the differences to `--out`. |
 | `ink [target] [--tolerance N]` | The logical bounds of everything drawn in the target's content box (or the frame) that differs from its background, the colour most common along its edge. |
 | `ink --at X,Y` | The `#rrggbbaa` colour at a logical position. |
-| `click <target> [--button B] [--count N] [--modifiers A+B]` | Aims the pointer, confirms routing, presses and releases a button (left by default; `right`, `middle`). `--count 2` is a double-click and `3` a triple-click, the presses a frame apart. |
+| `click <target> [--button B] [--count N] [--modifiers A+B]` | Aims the pointer, confirms routing, presses and releases a button (left by default; `right`, `middle`). `--count 2` is a double-click and `3` a triple-click, the presses a frame apart. Returns [`activated`](#activated). |
 | `hover <target>` | Rests the pointer on the target and steps until the hover lands, without pressing anything. |
 | `drag <target> --to <id> \| --by DX,DY [--modifiers A+B]` | Presses the left button on the target, moves in steps to the centre of the `--to` element or by `DX,DY` logical pixels, rests a frame and releases. Returns `{"from":{x,y},"to":{x,y}}`. |
 | `drop <target> [--files P,P] [--virtual P,P] [--url URL] [--plain TEXT] [--html HTML] [--image PNG] [--hold]` | Drags what another app would offer in over the window, to the target, and drops it: file paths, virtual files (a file's name and bytes, as a browser offers an image), a URL, plain text, HTML, a PNG image, or several at once as a browser does. Returns the element that took it as `target`, `at`, and the `kinds` it carried. `--hold` leaves the drag over the target, to check its highlight; a later `drop` moves it on, dropping what it holds unless given something new, and `drop --leave` carries it away. See [Drops from other apps](#drops-from-other-apps). |
@@ -84,11 +87,11 @@ loopui [--session NAME] <command> [arguments]
 | `scroll <target> [up\|down\|left\|right [N]] [--by DX,DY] [--unit pixel\|line] [--phase P] [--modifiers M]` | Scrolls by pixel (default) or line deltas (`--by DX,DY`, positive right and down), or by a direction (`up`, `down`, `left`, `right`) with an optional positive distance (default 300 px or 3 lines), with optional gesture phase (`none`, `began`, `changed`, `momentum`, `ended`, `cancelled`). |
 | `scroll --into-view <target>` | Scrolls scrollable ancestors so `<target>` is brought into view, returning `{"scrolled":bool,"delta":{"x":N,"y":N}}` (or `clipped_target` if it cannot be scrolled into view). Takes `--wait`. |
 | `magnify <target> [--delta F] [--phase P] [--modifiers M]` | Sends a pinch-to-zoom magnify event (`--delta` fractional scale change, e.g. `0.25`) with optional gesture phase. |
-| `pointer <move\|down\|up> X,Y [--button B] [--modifiers A+B]` | Raw pointer input in logical pixels, for a gesture the commands above don't make: holding a press while checking the UI, or a click on empty space. |
-| `touch <down\|move\|up\|cancel> <id> X,Y [--modifiers A+B]` | Raw touch contact input in logical pixels (contact `id` 1-65535), for testing 1-finger touch scroll/momentum, taps, `TouchAction::None` surfaces, and 2-finger pinch/pan gestures. |
-| `wait [condition] [--max-frames N] [--timeout-ms N]` | Steps until the condition holds, or with none until the app settles. Returns `{"frames":N}`. |
-| `wait --user-idle [--observe ID] [--max-frames N] [--timeout-ms N]` | In a [live window](#driving-a-live-window), wait for human gestures to end and 500 ms of quiet. Returns `frames` and, if requested, `observed`, or `user_active` at the limit. |
-| `wait --frames N [--delta-us N]` | Steps exactly 1-600 frames of virtual time (default 16667 µs each), whatever happens. Takes no condition. Returns `{"frames":N}`. |
+| `pointer <move\|down\|up> X,Y [--button B] [--modifiers A+B]` | Raw pointer input in logical pixels, for a gesture the commands above don't make: holding a press while checking the UI, or a click on empty space. `up` returns [`activated`](#activated). |
+| `touch <down\|move\|up\|cancel> <id> X,Y [--modifiers A+B]` | Raw touch contact input in logical pixels (contact `id` 1-65535), for testing 1-finger touch scroll/momentum, taps, `TouchAction::None` surfaces, and 2-finger pinch/pan gestures. `up` returns [`activated`](#activated). |
+| `wait [condition] [--timeout-ms N]` | Steps until the condition holds, or with none until the app [settles](#how-it-drives-the-app). `--timeout-ms` takes up to 300000 and defaults to 5000. Returns `{"frames":N}`. |
+| `wait --user-idle [--observe ID] [--timeout-ms N]` | In a [live window](#driving-a-live-window), wait for human gestures to end and 500 ms of quiet. Returns `frames` and, if requested, `observed`, or `user_active` at the limit. |
+| `step N [--delta-us N]` | Skips exactly 1-600 frames ahead (default 16667 µs each), whatever happens. To see a result, use `wait`. Returns `{"frames":N}`. |
 | `assert <condition>` | Checks the condition once, without stepping. |
 | `perf [target] [--top N] [--by COUNT]` | Reports the work the app has done since it started or the last reset, the elements that did the most of it, and frame times. With a target, the counts of the elements in its subtree. See [Perf](#perf). |
 | `perf [target] <count> <op> <number>` | Checks one count, once, without stepping: `perf text.shaped == 0`. |
@@ -114,7 +117,7 @@ text, **omit the target on the final `type`** so a second click doesn't reset th
 click field
 key Primary+a
 type "Release candidate" --observe field
-assert field.value == "Release candidate"
+assert field value == "Release candidate"
 ```
 
 For sliders, use `thumbOffset` (`lowOffset` and `highOffset` for a range) directly with `--offset`.
@@ -127,15 +130,22 @@ or, for `vertical:true`, up. For a 0–100 slider with `travel:160` and `thumbOf
 action. Use it after anything that animates (opening a modal, smooth scrolling) instead of
 guessing a frame count. The result then says whether the app got there:
 `{"settled":true,"frames":N}`, or `{"settled":false,"frames":600,"reasons":[...],"requesters":[...]}` when
-it was still busy after 600 frames or 5 s. An app that never settles is not an error, since the
-action happened; a plain `wait` that runs out is. In offscreen sessions, `--frame N` fails
-with `stale_frame` unless N is still the current frame.
+it was still busy at the [limit](#how-it-drives-the-app). For slower work, give the wait its own:
+`click build --wait --timeout-ms 60000`. An app that never settles is not an error, since the
+action happened; a plain `wait` that runs out is.
+
+<a id="activated"></a>
+**`activated`** in the result of `click`, `pointer up` and `touch up` says whether a control
+received the click. `false` means the input was delivered but nothing was clicked, for example
+because the control was disabled between the press and the release: check the app before clicking
+again. `true` doesn't say what the app did with the click, so assert its effect as well. A drag
+isn't a click, even one through an open menu that chooses an item.
 
 **`--observe ID`** adds one element's state to `result.observed` after any of the actions
 above or any `wait`. For example, `click increment --wait --observe count` returns the
 count label's `text` alongside `settled` and `frames`. The summary follows `query --interactive`
 but also works on non-interactive elements. For text longer than the 120-unit preview,
-use `query field --fields value` or `assert field.value == "..."`.
+use `query field --fields value` or `assert field value == "..."`.
 
 `--observe` reads the last frame without waiting for the ID to appear. To wait first, use
 `wait dialog --observe field`. If `observed` is `null`, `hint.observation`
@@ -281,7 +291,7 @@ in `hint` on success (omitted when both are false) or `error` on rejection.
 
 | Action rejected | What to do |
 |---|---|
-| `user_active` | A gesture is held or the last input was less than 500 ms ago. Use `wait --user-idle` (default limits: 5 s or 600 frames). |
+| `user_active` | A gesture is held or the last input was less than 500 ms ago. Use `wait --user-idle` (5 s by default). |
 | `interrupted` | Stop the sequence. A pending press or drag is cancelled without a synthetic release. For `type`, `completedCharacters` counts Unicode characters in completed batches, not necessarily the text inserted. The interrupted batch may have had partial effects. Check the actual value after `wait --user-idle` before retrying. |
 | `observation_required` | Inspect the window **after** the quiet period with `query`, `screenshot` or `wait --user-idle --observe ID`, then reassess the next action. A wait without a matching observation, `status` or observing while the user is active does not clear this requirement. |
 
@@ -292,15 +302,14 @@ don't invalidate it. Nothing replays automatically.
 Targets and action checks are the same as for `start`.
 
 - `wait` and `--wait` run on real time, without advancing timers. `perf` counts real frames and
-  is not deterministic. Live windows advance between commands, so `--frame` is rejected with
-  `attach_unsupported`.
+  is not deterministic.
 - `screenshot` and `ink` read the app's last rendered frame, not the desktop. Without `--out`,
   captures go to `loopui-attach-PID` in the temporary directory. Watch the window itself;
   the shared-memory viewer and automatic activity log are for offscreen sessions.
 - `clock` and `prefer` report only. `http requests` and `files changes` observe operations while
   connected, not a history of the user's activity before attach. Window request URLs omit query
-  and fragment. `reload`, `resize`, `logs`, `desktop`, `clock set`, preference changes, `wait
-  --frames`, HTTP scripting, `files put`, raw `pointer`, `touch` and external `drop` are refused
+  and fragment. `reload`, `resize`, `logs`, `desktop`, `clock set`, preference changes, `step`,
+  HTTP scripting, `files put`, raw `pointer`, `touch` and external `drop` are refused
   (`attach_unsupported`).
 
 ## Edit, build, look
@@ -308,14 +317,14 @@ Targets and action checks are the same as for `start`.
 After changing code, one command brings the running app up to date:
 
 ```powershell
-& $loopui start Controls --script nav.txt
+& $loopui start Controls
+& $loopui run nav.txt      # go back to the screen you are editing
 ```
 
 `start` rebuilds the named target and restarts the app or [hot-reloads](#hot-reload) it.
 Omit the name to reuse the session's last app or the project's `app` in `loopui.json`.
 Both paths reset in-memory state (`App::Shutdown` → `App::Initialize`) but keep the app's
-data directory and launch settings unless you override them. Use `--script` with a `run`
-script to navigate back to the screen you're editing.
+data directory and launch settings unless you override them.
 
 For SDK projects, `build`, `start` and `test` invoke Ninja directly when the configured
 tree matches the SDK, architecture, configuration and hot-reload mode. The SDK build
@@ -324,6 +333,7 @@ still builds all default targets; `build <app>` builds just that target and its 
 
 `--no-build` or an executable path skips the build. For apps in `loopui-apps.json`, a newer
 source, build file or declared `RESOURCES` file causes `stale_build`; `changed` names the file.
+Files under the project's `build` directory don't count.
 
 ### Hot reload
 
@@ -336,7 +346,7 @@ A successful hot reload returns `"reloaded":true` alongside `"pid"` and `"buildM
 automatically falls back to a full stop, rebuild and restart when:
 
 - `--restart` is passed (for example after changing `.rc` resources, manifests or CMake files),
-- a launch setting changed (`--size`, `--scale`, `--theme`, `--clock`, `--reduced-motion`,
+- a launch setting changed (`--size`, `--scale`, `--theme`, `--time`, `--clock`, `--reduced-motion`,
   `--data-dir`); equivalent values such as `--scale 1.5` and `--scale 1.50` reuse the process,
 - a framework source file changed (in a framework checkout),
 - the previous process is no longer running, or
@@ -349,7 +359,6 @@ how CMake forwards libraries, includes, defines and `.rc` files between `<App>` 
 ### Build diagnostics
 
 `start` reports `buildMs` and, if applicable, `compilerWarnings` and `compilerWarningCount`.
-With `--script`, it then prints one result per command and returns the worst exit code.
 `build_failed` leaves the app stopped and includes the build's `exitCode`, `compilerErrors`,
 `compilerErrorCount`, warnings and full log `outputPath`. If no diagnostic could be parsed,
 look at the tail in `output`.
@@ -369,19 +378,19 @@ the `Controls` app):
 click --name Inputs --wait
 
 test "the slider starts at 40"
-assert volume_slider.value == 40
+assert volume_slider value == 40
 
 test "End moves it to the top" --size 900x600 --reduced-motion
 click volume_slider --wait
 key end --wait
-assert volume_slider.value == 100
+assert volume_slider value == 100
 ```
 
 A test is a `test "name"` line and the commands under it, up to the next one; the lines are the
 ones `run` takes, except `start` and `stop`, since the runner starts and stops each test's app.
 `--size WxH`, `--scale N`, `--theme light|dark`, `--clock TIME` and `--reduced-motion` start that test's app as
-`start`'s options do. A file with no `test` line is one test, named after the file. A relative `--out` or
-`--reference` path is relative to the test file, so a reference image can sit beside it.
+`start`'s options do; time is always stepped. A file with no `test` line is one test, named after the
+file. A relative `--out` or `--reference` path is relative to the test file, so a reference image can sit beside it.
 
 ```powershell
 & $loopui test Controls                          # every .test file in the app's tests directory
@@ -477,8 +486,6 @@ The same [automation setting](writing-an-app.md#automation) controls Release and
 
 **Match automation protocols, not release numbers.** `loopui version` shows `protocolVersion`.
 The CLI checks it in `loopui-apps.json` before launching a listed app and on every connection.
-Protocol 3 supports offline tests and validation before initialization; the CLI never retries
-without these guarantees.
 
 On `protocol_mismatch` (exit 2), compare `error.cliVersion` and `error.appVersion` (protocol
 numbers). Stop running sessions, then update the older CLI or upgrade the SDK and rebuild.
@@ -533,7 +540,7 @@ additional metadata:
 & $loopui assert --text "Saved"                 # the element showing exactly this text or label
 & $loopui click --type collectionRow --text media --in dir_tree   # the row holding that text, in dir_tree
 & $loopui query --path page/fields/row/field
-& $loopui click --element 0x0123456789abcdef --frame 42
+& $loopui click --element 0x0123456789abcdef
 ```
 
 `--text` matches an element whose own `text` or `label` is exactly the text. With `--type`, it
@@ -556,25 +563,26 @@ currently mounted types). An
 has the element's `id`, `type`, `name`, `elementId` and `path`, ready to narrow the target with.
 Use `query` to discover actual paths and identities rather than guessing them.
 
-A condition names a target, then nothing (the element exists), `missing`, or a property, an
-operator and a value:
+A condition names a target, then nothing or `exists`, `missing`, or a property, an operator and a
+value, each a separate argument:
 
 ```text
 assert dialog                       # exists
 wait toast:1 missing
-assert field.value == "Hello"
-assert count.text != 0
-wait count.text >= 3
-assert title.text contains Draft
-assert --type modal .open == true
-assert __root.geometry.border.width >= 900
+assert field value == "Hello"
+assert count text != 0
+wait count text >= 3
+assert title text contains Draft
+assert --type modal open == true
+assert __root geometry.border.width >= 900
 ```
 
-The target is an id, written before the property's first `.`, or target options, after which the
-property starts with `.`; an id that contains `.` is given with `--id`. A property's first name,
+The target is the same id or target options that `query` and `click` take, so an id may contain
+`.`: `assert chat.composer value == Hi`. Dots only separate the names in a property.
+A property's first name,
 when it isn't one of the element's own fields (`id`, `elementId`, `type`, `name`, `parent`,
 `visualParent`, `geometry`, `layout`, `style`, `behavior`, `state`, `scroll`, `diagnostics`), is
-read from `data`, so `field.value` reads `data.value`; a data field that shares an element field's
+read from `data`, so `value` reads `data.value`; a data field that shares an element field's
 name, such as a text's `data.style`, is written out in full. The operators are `==`, `!=`, `<`,
 `<=`, `>`, `>=` and `contains`. The value is parsed as JSON when it can be (`true`, `42`, `null`,
 `"quoted"`, `[]`, `{"x":0}`) and is otherwise a string; arrays and objects compare deeply, members
@@ -596,15 +604,15 @@ value, the `operator` and the `expected` value.
 
 ## Perf
 
-`perf` counts the work the app does in the frames the harness steps: frames, elements built and
-laid out, text shaped, glyphs rasterized, draws recorded. A count depends only on what the app did,
+`perf` counts the work the app does in the frames that commands run, not those between commands:
+frames, elements built and laid out, text shaped, glyphs rasterized, draws recorded. A count depends only on what the app did,
 not on the machine or how busy it was, so the same steps give the same counts on every run and
 every computer, and a test can hold the app to a budget:
 
 ```text
 test "an idle frame does no new work" --reduced-motion
 perf --reset
-wait --frames 30
+step 30
 perf elements.created == 0
 perf text.shaped == 0
 
@@ -745,7 +753,7 @@ answers with `--status` (200 by default), a body from `--json` (which also sets
 `Content-Type: application/json`) or the file `--body`, and the `--headers` given as a JSON object;
 `fail` fails the request with a transport error. `hold` keeps it in flight, as a slow server would,
 so the app's loading state can be checked: a held request does not keep `wait` from settling.
-`http release [ID] [--wait]` answers one held request, or all, by the other rules; one that no rule
+`http release [ID] [--wait [--timeout-ms N]]` answers one held request, or all, by the other rules; one that no rule
 answers fails as it would offline, since a held request never goes to the network.
 
 A request no rule takes goes to the network, unless the session is offline, when it fails with a
@@ -802,10 +810,10 @@ To check what the app shows while a drag is over it, hold it there:
 
 ```text
 drop library --files cat.png --hold
-assert library.state.dropTarget == true
+assert library state.dropTarget == true
 drop sidebar --hold          # moves the held drag on; it still carries cat.png
 drop --leave                 # carries it away; nothing is dropped
-assert library.state.dropTarget == false
+assert library state.dropTarget == false
 ```
 
 A held drag stays until a `drop` without `--hold` drops it, a refused `drop` or `drop --leave`
@@ -828,7 +836,7 @@ the same engine, so agents, scripts and tests share one language.
 
 The offscreen app listens on a private, per-session local endpoint: a named pipe restricted to the current
 user on Windows, a Unix-domain socket in a private directory on macOS. Each CLI invocation (or
-`run` script) connects, reads a hello, `{"protocolVersion":3,"pid":N,"frame":N}`, exchanges JSON
+`run` script) connects, reads a hello, `{"protocolVersion":4,"pid":N,"frame":N}`, exchanges JSON
 lines, and disconnects. Both ends encode and decode lines with `Json::ToUtf8` and
 `Json::FromUtf8`. In the app a transport thread reads the connection and
 hands each line to the thread that runs frames, which replies before taking the next:
@@ -839,18 +847,21 @@ hands each line to the thread that runs frames, which replies before taking the 
 | `{"quit":true}` | Asks the app to quit, as its close button would, and replies `{"ok":true}`. |
 
 **Settling.** A `wait` without a condition steps until the app settles: the last frame asked
-for no successor, the event queue is empty, and no one-shot task or HTTP request the app started
-is in flight or waiting.
+for no successor, the event queue is empty, and no one-shot task, HTTP request or
+[work the app reports](services.md#work-the-app-runs-itself) is in flight or waiting. A thread or child
+process that the app doesn't report is invisible: wait for a condition its result changes.
 Timed renders such as the caret blink do not count as activity, and neither do periodic tasks.
-While only tasks or requests are outstanding, the clock holds still: the engine waits for their
-completions without stepping, bounded by `--timeout-ms`. Delayed and periodic tasks run on frame
+While only such work is outstanding, the clock holds still: the engine waits for its
+completion without stepping, bounded by `--timeout-ms` (5 s by default). Otherwise a wait steps its
+first 600 frames at full speed. A settle without `--timeout-ms` then gives up; any other wait
+continues at 60 frames a second until its limit. Delayed and periodic tasks run on frame
 time, not the platform's timers: one due in 5 s starts after 300 frames, and when the app has
 nothing else to do, `wait` steps straight to it in one frame (reason `timers` while it waits). A
 `wait` that runs out fails with
 `settle_timeout` and lists the busy `reasons` along with the `requesters` (element `id`, `type`,
-`path`, `reasons`) that kept requesting frames; after an action's `--wait`, the same fields come
-back in its result with `settled: false`. Settling does not wait out the UI's own timers (for
-example a tooltip's hover delay); step past them with `wait --frames` instead.
+`path`, `reasons`) that kept requesting frames and the names of reported `work`; after an action's
+`--wait`, the same fields come back in its result with `settled: false`. Settling does not wait out the UI's own timers (for
+example a tooltip's hover delay); wait for what they show, or step past them with `step N`.
 [Decorative animations](styling.md#motion--surface-material) request `UI::FrameReason::Decorative`
 without blocking `wait` or `--wait`. A standalone `wait` lists active effects in `decorative`, including
 cursor feedback, spinners and indeterminate progress bars and rings. Custom components that
@@ -900,7 +911,12 @@ another app is over the window, `drop` holds its logical position, the `kinds` i
 its `fileCount` and `virtualFileCount`, the `target` that would take it and the `hit` a click
 there would reach; otherwise it is null.
 
-The harness controls input and time; it only reads what the app rendered. Frame time drives
+**Time.** During a command, time moves only with the frames it steps. Between commands an offscreen app
+keeps real time, running a frame only when one is due, at up to 60 a second. Decorative animations alone
+run none. With `--time stepped`, and in `.test` files, time stands still instead, so a sequence repeats
+exactly.
+
+The harness controls input; it only reads what the app rendered. Frame time drives
 animations, delayed and periodic tasks, and the local clock (`Time::GetLocalDateTime`, which
 `UI::Calendar::Today` reads): it starts at the system's time, or at `--clock`, and `clock set` moves it.
 Task work runs for real; HTTP and the user's folders are the harness's to script

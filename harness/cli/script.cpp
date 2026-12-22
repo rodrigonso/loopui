@@ -66,7 +66,7 @@ namespace Harness::Cli
         return false;
     }
 
-    int RunLines(const SChar* source, bool keepGoing)
+    static int RunLines(const SChar* source, bool keepGoing)
     {
         SArena_Reset(g_scriptArena);
         ScriptLines lines;

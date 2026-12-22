@@ -40,13 +40,13 @@ namespace UiTests
             Pointer(engine, S("up"), at);
             CHECK(App::Clicks == before + activates);
         };
-        DO(engine, "wait --frames 2");
-        DO(engine, "assert panel.geometry.border.width == 100");
+        DO(engine, "step 2");
+        DO(engine, "assert panel geometry.border.width == 100");
         click({ 2, 2 }, true);
         App::Clip = true;
-        DO(engine, "wait --frames 2");
-        DO(engine, "assert panel.geometry.border.width == 100");
-        DO(engine, "assert panel.layout.overflow == visible");
+        DO(engine, "step 2");
+        DO(engine, "assert panel geometry.border.width == 100");
+        DO(engine, "assert panel layout.overflow == visible");
         CHECK(IsText(Json::Get(Automation::Result(DO(engine, "ink --at 2,2")), S("color")), S("#000000ff")));
         click({ 2, 2 }, false);
         DO(engine, "pointer down 60,2");
@@ -54,16 +54,16 @@ namespace UiTests
         CHECK(App::Clicks == 1);
         click({ 60, 2 }, true);
         App::Transform.TranslateX = 30;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         click({ 32, 2 }, false);
         click({ 110, 40 }, true);
         App::Transform.ScaleX = App::Transform.ScaleY = 0.5f;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         click({ 56, 21 }, false);
         click({ 80, 21 }, true);
         App::Transform = {};
         App::HostTransform.ScaleX = App::HostTransform.ScaleY = 0.5f;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         CHECK(IsText(Json::Get(Automation::Result(DO(engine, "ink --at 22,40")), S("color")), S("#ff0000ff")));
         click({ 22, 40 }, true);
         click({ 73, 40 }, false);
@@ -100,14 +100,14 @@ namespace UiTests
     {
         Session* app = OpenFor<LayoutOutOfViewApp>();
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "pointer down 100,20");
         DO(engine, "pointer up 100,20");
         CHECK(LayoutOutOfViewApp::Clicks == 1);
 
         LayoutOutOfViewApp::Pushed = true;
-        DO(engine, "wait --frames 2");
-        DO(engine, "assert badge.geometry.border.width == 40");
+        DO(engine, "step 2");
+        DO(engine, "assert badge geometry.border.width == 40");
         const Json::Value* color = Json::Get(Automation::Result(Automation::Run(engine, S("ink --at 30,30"))), S("color"));
         CHECK(color && Json::IsString(color) && SStr_Compare(Json::AsString(color), S("#ff0000ff")) == 0);
         DO(engine, "pointer down 100,20");
@@ -136,10 +136,10 @@ namespace UiTests
     {
         Session* app = OpenFor<LayoutAbsoluteTextApp>();
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
-        DO(engine, "assert note.geometry.border.width <= 80");
-        DO(engine, "assert words.truncated == false");
-        DO(engine, "assert words.geometry.border.height > 30");
+        DO(engine, "step 2");
+        DO(engine, "assert note geometry.border.width <= 80");
+        DO(engine, "assert words truncated == false");
+        DO(engine, "assert words geometry.border.height > 30");
         Close(app);
     }
 
@@ -156,7 +156,7 @@ namespace UiTests
     void ElementPool_SeventyThousandElements_RemainLive()
     {
         Session* app = OpenFor<ElementPoolGrowthApp>();
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "perf elements.live > 70000");
         Close(app);
     }
@@ -302,7 +302,7 @@ namespace UiTests
     void FlexLayout_SizeConstraints_RespectAvailableSpace()
     {
         Session* app = OpenFor<FlexLayoutConstraintsApp>({ 640, 600 });
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
 
         auto Border = [&](const SChar* id, const SChar* field) { return QueryBorderDim(app->Engine, id, field); };
 
@@ -388,9 +388,9 @@ namespace UiTests
     {
         Session* app = OpenFor<LayoutScrollOverflowApp>({ 320, 300 });
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         DO(engine, "perf --reset");
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
 
         const u64 bodyH = QueryNumber(engine, S("query body --in card:0 --fields geometry.border"), { S("geometry"), S("border"), S("height") });
         const u64 pctH = QueryBorderDim(engine, S("pct_child"), S("height"));

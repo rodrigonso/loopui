@@ -11,6 +11,7 @@
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/settings.h"
+#include <thread>
 
 namespace UiTests
 {
@@ -20,22 +21,22 @@ namespace UiTests
         CHECK(QueryCount(app->Engine, S("query root")) == 1);
         CHECK(QueryCount(app->Engine, S("query root --depth 1")) == 12);
         CHECK(QueryCount(app->Engine, S("query time --depth 1000")) == 1);
-        DO(app->Engine, "assert increment.style.opacity == 1");
-        DO(app->Engine, "assert increment.variant == secondary");
-        DO(app->Engine, "assert name.readOnly == false");
-        DO(app->Engine, "assert name.selectionStart == null");
-        DO(app->Engine, "assert count.data.style == []");
-        FAILS(app->Engine, "assert increment.variant == primary", "assertion_failed");
+        DO(app->Engine, "assert increment style.opacity == 1");
+        DO(app->Engine, "assert increment variant == secondary");
+        DO(app->Engine, "assert name readOnly == false");
+        DO(app->Engine, "assert name selectionStart == null");
+        DO(app->Engine, "assert count data.style == []");
+        FAILS(app->Engine, "assert increment variant == primary", "assertion_failed");
 
-        const Json::Value& typo = FAILS(app->Engine, "wait name.valeu == x", "unknown_property");
+        const Json::Value& typo = FAILS(app->Engine, "wait name valeu == x", "unknown_property");
         CHECK(IsText(ErrorDetail(typo, S("property")), S("data.valeu")));
         CHECK(IsText(ErrorDetail(typo, S("suggestion")), S("value")));
         CHECK(Json::AsBool(Json::Get(&typo, S("fatal"))));
-        const Json::Value& field = FAILS(app->Engine, "assert increment.styel.opacity == 1", "unknown_property");
+        const Json::Value& field = FAILS(app->Engine, "assert increment styel.opacity == 1", "unknown_property");
         CHECK(IsText(ErrorDetail(field, S("property")), S("data.styel.opacity")));
         CHECK(IsText(ErrorDetail(field, S("suggestion")), S("style")));
-        CHECK(IsText(ErrorDetail(FAILS(app->Engine, "assert root.stlye == 1", "unknown_property"), S("suggestion")), S("style")));
-        FAILS(app->Engine, "assert increment.geometry.border.x.y == 1", "unknown_property");
+        CHECK(IsText(ErrorDetail(FAILS(app->Engine, "assert root stlye == 1", "unknown_property"), S("suggestion")), S("style")));
+        FAILS(app->Engine, "assert increment geometry.border.x.y == 1", "unknown_property");
 
         const Json::Value& action = FAILS(app->Engine, "key --action edit.undoo", "unknown_action");
         CHECK(IsText(ErrorDetail(action, S("action")), S("edit.undoo")));
@@ -105,7 +106,7 @@ namespace UiTests
         CHECK(IsText(Json::Get(editor, S("value")), S("Hello")));
         CHECK(IsText(Json::Get(editor, S("keyboardFocus")), S("active")));
         CHECK(Json::AsUInt(Json::Get(editor, S("caret"))) == 5);
-        const auto* waited = Automation::Result(DO(engine, "wait count.text == 1 --observe name"));
+        const auto* waited = Automation::Result(DO(engine, "wait count text == 1 --observe name"));
         CHECK(Json::Get(waited, S("frames")));
         CHECK(IsText(Json::Get(Json::Get(waited, S("observed")), S("value")), S("Hello")));
 
@@ -116,8 +117,8 @@ namespace UiTests
             CHECK(IsText(Json::Get(problem, S("code")), code));
         };
         checkProblem(DO(engine, "click increment --observe absent"), S("missing_target"));
-        checkProblem(DO(engine, "wait --frames 1 --observe __text_input_text_area"), S("ambiguous_target"));
-        DO(engine, "assert count.text == 2");
+        checkProblem(DO(engine, "step 1 --observe __text_input_text_area"), S("ambiguous_target"));
+        DO(engine, "assert count text == 2");
         CHECK(!Json::Get(Automation::Result(DO(engine, "click increment --wait")), S("observed")));
         Close(app);
     }
@@ -126,26 +127,29 @@ namespace UiTests
     {
         Session* app = Open<0>();
         DO(app->Engine, "click increment");
-        DO(app->Engine, "assert count.text != 0");
-        DO(app->Engine, "assert count.text >= 1");
-        DO(app->Engine, "assert count.text < 2");
-        DO(app->Engine, "assert increment.label contains crem");
-        FAILS(app->Engine, "assert increment.label contains CREM", "assertion_failed");
-        const Json::Value& failed = FAILS(app->Engine, "assert count.text > 1", "assertion_failed");
+        DO(app->Engine, "assert count text != 0");
+        DO(app->Engine, "assert count text >= 1");
+        DO(app->Engine, "assert count text < 2");
+        DO(app->Engine, "assert increment label contains crem");
+        FAILS(app->Engine, "assert increment label contains CREM", "assertion_failed");
+        const Json::Value& failed = FAILS(app->Engine, "assert count text > 1", "assertion_failed");
         CHECK(IsText(ErrorDetail(failed, S("operator")), S(">")) && IsText(ErrorDetail(failed, S("actual")), S("1")));
         CHECK(IsText(ErrorDetail(failed, S("expected")), S("1")));
-        DO(app->Engine, "assert --type button --name Increment .behavior.disabled == false");
-        DO(app->Engine, "assert --id count exists");
+        DO(app->Engine, "assert --type button --name Increment behavior.disabled == false");
+        DO(app->Engine, "assert count exists");
         DO(app->Engine, "wait --id dialog missing");
 
-        FAILS(app->Engine, "assert count.text", "invalid_arguments");
-        FAILS(app->Engine, "assert count.text = 1", "invalid_arguments");
-        FAILS(app->Engine, "assert count.text > one", "invalid_arguments");
-        FAILS(app->Engine, "assert count..text == 1", "invalid_arguments");
+        DO(app->Engine, "assert --id count text == 1");
+        FAILS(app->Engine, "assert count.text", "assertion_failed");
+
+        FAILS(app->Engine, "assert count.text == 1", "invalid_arguments");
+        FAILS(app->Engine, "assert count text = 1", "invalid_arguments");
+        FAILS(app->Engine, "assert count text > one", "invalid_arguments");
+        FAILS(app->Engine, "assert count .text == 1", "invalid_arguments");
         FAILS(app->Engine, "assert count gone", "invalid_arguments");
-        FAILS(app->Engine, "assert .text == 1", "invalid_arguments");
-        FAILS(app->Engine, "assert --id count text == 1", "invalid_arguments");
-        FAILS(app->Engine, "wait count missing --frames 2", "invalid_arguments");
+        FAILS(app->Engine, "assert text == 1", "invalid_arguments");
+        FAILS(app->Engine, "click increment --timeout-ms 50", "invalid_arguments");
+        FAILS(app->Engine, "wait count missing --delta-us 2", "invalid_arguments");
         Close(app);
     }
 
@@ -159,12 +163,12 @@ namespace UiTests
             && IsText(Json::Get(&suggestions->ArrayValue.Items[0], S("path")), S("root/increment")));
         const Json::Value& absent = FAILS(app->Engine, "assert incremnt", "assertion_failed");
         CHECK(ErrorDetail(absent, S("suggestions")));
-        FAILS(app->Engine, "assert incremnt.label == x", "missing_target");
-        const auto& timeout = FAILS(app->Engine, "wait incremnt.label == x --max-frames 0", "condition_timeout");
+        FAILS(app->Engine, "assert incremnt label == x", "missing_target");
+        const auto& timeout = FAILS(app->Engine, "wait incremnt label == x --timeout-ms 1", "condition_timeout");
         CHECK(Json::IsArray(ErrorDetail(timeout, S("reasons"))) && !ErrorDetail(timeout, S("suggestions")));
         FAILS(app->Engine, "assert --type button missing", "ambiguous_target");
 
-        const Json::Value& ambiguous = FAILS(app->Engine, "wait --type button .label == x", "ambiguous_target");
+        const Json::Value& ambiguous = FAILS(app->Engine, "wait --type button label == x", "ambiguous_target");
         const Json::Value* count = ErrorDetail(ambiguous, S("count"));
         const Json::Value* matches = ErrorDetail(ambiguous, S("matches"));
         CHECK(count && matches && Json::IsArray(matches) && Json::AsUInt(count) >= 2 && matches->ArrayValue.Count == Json::AsUInt(count)
@@ -189,11 +193,137 @@ namespace UiTests
             && reasons && Json::IsArray(reasons) && reasons->ArrayValue.Count
             && requesters && Json::IsArray(requesters) && requesters->ArrayValue.Count
             && IsText(Json::Get(&requesters->ArrayValue.Items[0], S("id")), S("__debug_overlay")));
-        DO(app->Engine, "assert count.text == 2");
-        const Json::Value& timeout = FAILS(app->Engine, "wait --max-frames 5", "settle_timeout");
+        DO(app->Engine, "assert count text == 2");
+        const Json::Value& timeout = FAILS(app->Engine, "wait --timeout-ms 50", "settle_timeout");
         const Json::Value* timeoutRequesters = ErrorDetail(timeout, S("requesters"));
         CHECK(timeoutRequesters && Json::IsArray(timeoutRequesters) && timeoutRequesters->ArrayValue.Count
             && IsText(Json::Get(&timeoutRequesters->ArrayValue.Items[0], S("id")), S("__debug_overlay")));
+        Close(app);
+    }
+
+    // Work on the app's own thread, reported with Tasks::Begin or not.
+    struct AppOwnedWorkApp
+    {
+        struct Job
+        {
+            EventQueue::Queue* Events = nullptr;
+            Tasks::Handle Work = Tasks::InvalidHandle;
+            SEvent Release = {};
+            std::thread Thread;
+        };
+        static inline Job* g_job = nullptr;
+        static inline u32 g_finished = 0;
+
+        static void Initialize(SArena*, SArena*, const SChar*) { g_finished = 0; }
+        static void Start(bool reported, u32 delayMs)
+        {
+            g_job->Events = EventQueue::Current();
+            g_job->Work = reported ? Tasks::Begin(S("indexing")) : Tasks::InvalidHandle;
+            CHECK(Tasks::IsValid(g_job->Work) == reported);
+            g_job->Thread = std::thread([job = g_job, delayMs]
+            {
+                if (delayMs) SThreadSleep(delayMs);
+                else SEventWait(&job->Release);
+                EventQueue::Call(job->Events, [](void*) { ++g_finished; }, nullptr);
+                Tasks::End(job->Work);
+            });
+        }
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Padding(UI::Padding(UI::Sp(16))).Gap(UI::Sp(8)));
+            {
+                if (UI::Button::Build(S("job.report"), SString_Literal(frame, S("Report"))).Activated()) Start(true, 0);
+                if (UI::Button::Build(S("job.hide"), SString_Literal(frame, S("Hide"))).Activated()) Start(false, 500);
+                ShowNumber(S("job.finished"), g_finished);
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void Harness_AppOwnedWork_HoldsWaitsUntilItsResultArrives()
+    {
+        auto namesWork = [](const Json::Value* work)
+        {
+            CHECK(Json::IsArray(work) && work->ArrayValue.Count == 1 && IsText(work->ArrayValue.Items, S("indexing")));
+        };
+        AppOwnedWorkApp::Job reported, hidden;
+        Session* app = OpenFor<AppOwnedWorkApp>();
+        auto* engine = app->Engine;
+
+        AppOwnedWorkApp::g_job = &reported;
+        const auto* clicked = Automation::Result(DO(engine, "click job.report --wait --timeout-ms 50"));
+        CHECK(!Json::AsBool(Json::Get(clicked, S("settled")), true));
+        namesWork(Json::Get(clicked, S("work")));
+        namesWork(ErrorDetail(FAILS(engine, "wait --timeout-ms 50", "settle_timeout"), S("work")));
+        SEventSignal(&reported.Release);
+        DO(engine, "wait");
+        DO(engine, "assert job.finished text == 1");
+        reported.Thread.join();
+
+        // Nothing reports this one, so only a condition can wait for it, however many idle frames pass.
+        AppOwnedWorkApp::g_job = &hidden;
+        DO(engine, "click job.hide --wait");
+        DO(engine, "assert job.finished text == 1");
+        DO(engine, "wait job.finished text == 2");
+        hidden.Thread.join();
+        Close(app);
+    }
+
+    void Harness_BetweenCommands_RunsOnlyDueFramesAndLeavesPerfAlone()
+    {
+        AppOwnedWorkApp::Job job;
+        Session* app = OpenFor<AppOwnedWorkApp>();
+        auto* engine = app->Engine;
+        AppOwnedWorkApp::g_job = &job;
+        DO(engine, "click job.report");
+        DO(engine, "step 60");
+        CHECK(Automation::RunIdle(engine, 60000000) == UINT64_MAX);
+        DO(engine, "perf --reset");
+
+        SEventSignal(&job.Release);
+        job.Thread.join();
+        const u64 rest = Automation::RunIdle(engine, 0);
+        CHECK(rest && rest != UINT64_MAX);
+        CHECK(Automation::RunIdle(engine, 3000000) == 0);
+        DO(engine, "assert job.finished text == 1");
+        DO(engine, "perf frames == 0");
+        Close(app);
+    }
+
+    struct PressCanceledApp
+    {
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(UI::Sp(16))).Gap(UI::Sp(8)));
+            {
+                UI::Button::Build(S("steady"), SString_Literal(frame, S("Steady")));
+                UI::Button::Build(S("canceled"), SString_Literal(frame, S("Canceled")),
+                    UI::Button::Options{}.Disabled(UI::GetActiveID(Input::PointerButton::Left).IsValid()));
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void Harness_Activated_ReportsWhetherTheControlReceivedTheClick()
+    {
+        Session* app = OpenFor<PressCanceledApp>();
+        auto* engine = app->Engine;
+        auto activated = [](const Json::Value& reply)
+        {
+            const auto* value = Json::Get(Automation::Result(reply), S("activated"));
+            CHECK(value);
+            return Json::AsBool(value);
+        };
+        CHECK(activated(DO(engine, "click steady")));
+        CHECK(activated(DO(engine, "click steady --count 2 --wait")));
+        CHECK(!activated(DO(engine, "click canceled")));
+
+        CHECK(!Json::Get(Automation::Result(DO(engine, "pointer down 24,24")), S("activated")));
+        CHECK(activated(DO(engine, "pointer up 24,24")));
+        DO(engine, "pointer down 24,24");
+        CHECK(!activated(DO(engine, "pointer up 600,440")));
         Close(app);
     }
 
@@ -212,6 +342,7 @@ namespace UiTests
         };
         Session* app = OpenApp(config, { 640, 480 }, false);
         const Json::Value* result = Automation::Result(DO(app->Engine, "wait"));
+        CHECK(Automation::RunIdle(app->Engine, 60000000) == UINT64_MAX);
         const Json::Value* decorative = result ? Json::Get(result, S("decorative")) : nullptr;
         if (CHECK(decorative && Json::IsArray(decorative) && decorative->ArrayValue.Count == 2))
         {
@@ -223,7 +354,7 @@ namespace UiTests
 
         DO(app->Engine, "pointer move 500,400 --wait");
         DO(app->Engine, "perf --reset");
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "perf requested.decorative >= 2");
         DO(app->Engine, "perf requested.animation == 0");
 
@@ -245,7 +376,7 @@ namespace UiTests
         Session* app = OpenApp(config, { 64, 64 });
         auto* engine = app->Engine;
         DO(engine, "perf --reset");
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         DO(engine, "perf draw.pathTriangles == 0");
         DO(engine, "perf requested.decorative == 0");
         auto inkColor = [](const Json::Value& reply) { return Json::Get(Automation::Result(reply), S("color")); };
@@ -344,7 +475,7 @@ namespace UiTests
             case 3: SStr_Format(line, S("type \"r%u\""), next(1000)); break;
             case 4: SStr_Format(line, S("click %s"), c_targets[next(LoopUI::ArrayCount(c_targets))]); break;
             case 5: SStr_Format(line, S("scroll root --by 0,%d"), (i32)next(400) - 200); break;
-            default: SStr_Format(line, S("wait --frames %u"), 1 + next(5)); break;
+            default: SStr_Format(line, S("step %u"), 1 + next(5)); break;
             }
             const Json::Value& reply = Automation::Run(app->Engine, line);
             if (Json::AsBool(Json::Get(&reply, S("fatal"))))
@@ -469,12 +600,12 @@ namespace UiTests
         SChar rest[16], hovered[16], pressed[16];
         colorAt(rest);
         DO(engine, "hover bare");
-        DO(engine, "wait --frames 30");
+        DO(engine, "step 30");
         colorAt(hovered);
         SChar down[48];
         SStr_Format(down, S("pointer down %llu,%llu"), (unsigned long long)(x + 4), (unsigned long long)(y + h / 2));
         Do(engine, down, __LINE__);
-        DO(engine, "wait --frames 30");
+        DO(engine, "step 30");
         colorAt(pressed);
         SStr_Format(down, S("pointer up %llu,%llu"), (unsigned long long)(x + 4), (unsigned long long)(y + h / 2));
         Do(engine, down, __LINE__);
@@ -502,8 +633,8 @@ namespace UiTests
     static void CheckModalMessageWrap(Automation::Engine* engine)
     {
         DO(engine, "click confirm --wait");
-        DO(engine, "assert --id __message .wrap == true");
-        DO(engine, "assert --id __message .truncated == false");
+        DO(engine, "assert __message wrap == true");
+        DO(engine, "assert __message truncated == false");
         DO(engine, "key escape --wait");
     }
 
@@ -518,7 +649,7 @@ namespace UiTests
         DO(engine, "assert __row:102 missing");
         DO(engine, "click reveal --wait");
         DO(engine, "assert __row:102");
-        DO(engine, "assert __row:102.selected == true");
+        DO(engine, "assert __row:102 selected == true");
         CHECK(UI::TreeView::IsExpanded(g->Tree, 100) && UI::TreeView::IsExpanded(g->Tree, 101));
         CHECK(UI::TreeView::ExpansionRevision(g->Tree) != revision);
         CHECK(g->Toggled == 0);
@@ -617,8 +748,8 @@ namespace UiTests
         Automation::Engine* engine = app->Engine;
         DO(engine, "wait");
 
-        DO(engine, "assert nan_num.value == 5");
-        DO(engine, "assert huge_num.value == 1000000000000000");
+        DO(engine, "assert nan_num value == 5");
+        DO(engine, "assert huge_num value == 1000000000000000");
 
         const Json::Value* numField = Automation::Result(DO(engine, "query --id __field --in nan_num --depth 0"));
         CHECK(numField && numField->ArrayValue.Count == 1 && !Json::Get(&numField->ArrayValue.Items[0], S("name")));

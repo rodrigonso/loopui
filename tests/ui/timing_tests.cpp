@@ -58,11 +58,11 @@ namespace UiTests
     {
         Session* app = Open<0>();
         const u64 before = NumberText(app->Engine, S("query time --fields data.text"));
-        DO(app->Engine, "wait --frames 3 --delta-us 1000");
+        DO(app->Engine, "step 3 --delta-us 1000");
         const u64 after = NumberText(app->Engine, S("query time --fields data.text"));
         CHECK(before != UINT64_MAX && after == before + 3000);
-        FAILS(app->Engine, "wait time --frames 1", "invalid_arguments");
-        FAILS(app->Engine, "wait --delta-us 1000", "invalid_arguments");
+        FAILS(app->Engine, "step", "invalid_arguments");
+        FAILS(app->Engine, "step 601", "invalid_arguments");
         Close(app);
     }
 
@@ -158,7 +158,7 @@ namespace UiTests
         const f32 phase = App::Phase;
         Host::Step(app->Host, 100000);
         CHECK(App::Progress == 0.5f && App::Phase != phase);
-        DO(app->Engine, "wait --max-frames 2");
+        DO(app->Engine, "wait");
         CHECK(App::Fade.Value > 0.0f && App::Fade.Value < 1.0f);
         Host::SetReducedMotion(app->Host, true);
         const auto& reduced = Host::Step(app->Host, 1);
@@ -195,9 +195,9 @@ namespace UiTests
         const auto delayed = Tasks::Internal::Snapshot(events);
         CHECK(delayed.Waiting == 1 && delayed.InFlight == 0);
 
-        DO(app->Engine, "wait --frames 240");
-        DO(app->Engine, "assert done.text == 0");
-        CHECK(FramesTaken(DO(app->Engine, "wait done.text == 1")) <= 5);
+        DO(app->Engine, "step 240");
+        DO(app->Engine, "assert done text == 0");
+        CHECK(FramesTaken(DO(app->Engine, "wait done text == 1")) <= 5);
         CHECK(StartsWith(ClockNow(app->Engine), S("2026-01-15T09:30:05")));
         CHECK(Tasks::Internal::Snapshot(events).Waiting == 0);
 
@@ -205,10 +205,10 @@ namespace UiTests
         DO(app->Engine, "click cancel_delay");
         CHECK(FramesTaken(DO(app->Engine, "wait")) <= 2);
         CHECK(Tasks::Internal::Snapshot(events).Waiting == 0);
-        DO(app->Engine, "assert done.text == 1");
+        DO(app->Engine, "assert done text == 1");
 
         DO(app->Engine, "click periodic");
-        DO(app->Engine, "wait ticks.text >= 3");
+        DO(app->Engine, "wait ticks text >= 3");
         DO(app->Engine, "wait");
         DO(app->Engine, "click stop_periodic");
         DO(app->Engine, "wait");
@@ -222,14 +222,14 @@ namespace UiTests
     {
         Session* app = OpenFor<TimerSchedulingApp>();
         DO(app->Engine, "clock set 2026-01-15T09:30 --wait");
-        DO(app->Engine, "assert today.text == 2026-01-15");
+        DO(app->Engine, "assert today text == 2026-01-15");
         const Time::DateTime now = Time::GetLocalDateTime();
         CHECK(now.Year == 2026 && now.Month == 1 && now.Day == 15 && now.Hour == 9 && now.Minute == 30);
 
         DO(app->Engine, "clock set 2024-02-29T23:59:59");
-        DO(app->Engine, "wait --frames 61");
+        DO(app->Engine, "step 61");
         CHECK(StartsWith(ClockNow(app->Engine), S("2024-03-01T00:00:00")));
-        DO(app->Engine, "assert today.text == 2024-03-01");
+        DO(app->Engine, "assert today text == 2024-03-01");
 
         FAILS(app->Engine, "clock set 2026-02-30", "invalid_arguments");
         FAILS(app->Engine, "clock set 1969-12-31T23:00", "invalid_arguments");

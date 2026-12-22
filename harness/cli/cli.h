@@ -51,7 +51,7 @@ namespace Harness::Cli
 
     enum Option : u32
     {
-        ODataDir = Automation::LaunchOptions::Count, OTail, OKeepGoing, OScript, OOnly, ONoBuild, OPath,
+        ODataDir = Automation::LaunchOptions::Count, OTail, OKeepGoing, OOnly, ONoBuild, OPath,
         OSdk, OConfig, OArch, ORestart, ONoHotReload, ORaw, OForeground,
         OptionCount
     };
@@ -220,7 +220,6 @@ namespace Harness::Cli
 
     bool Tokenize(const SChar* line, u32 length, Platform::Arguments* arguments);
     bool ReadScript(const SChar* source, SChar** text, u32* length);
-    int RunLines(const SChar* source, bool keepGoing);
     int RunScript(const Platform::Arguments& arguments);
 
     bool MakeDirectories(const SChar* path);

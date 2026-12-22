@@ -111,10 +111,10 @@ namespace UiTests
 
     static void CheckPinnedAndDisabledTabs(Automation::Engine* engine)
     {
-        DO(engine, "assert __tabs_item:1.pinned == true");
-        DO(engine, "assert __tabs_item:1.closable == false");
-        DO(engine, "assert __tabs_item:2.disabled == true");
-        DO(engine, "assert __tabs_item:3.closable == true");
+        DO(engine, "assert __tabs_item:1 pinned == true");
+        DO(engine, "assert __tabs_item:1 closable == false");
+        DO(engine, "assert __tabs_item:2 disabled == true");
+        DO(engine, "assert __tabs_item:3 closable == true");
         const u64 pinnedW = QueryBorderDim(engine, S("__tabs_item:1"), S("width"));
         const u64 regularW = QueryBorderDim(engine, S("__tabs_item:3"), S("width"));
         CHECK(pinnedW < regularW);
@@ -133,14 +133,14 @@ namespace UiTests
     static void CheckToastUpdate(Automation::Engine* engine)
     {
         DO(engine, "click show_toast --wait");
-        DO(engine, "assert toasts.count == 1");
-        DO(engine, "assert toast:1.title == \"Saving...\"");
-        DO(engine, "assert toast:1.kind == info");
+        DO(engine, "assert toasts count == 1");
+        DO(engine, "assert toast:1 title == \"Saving...\"");
+        DO(engine, "assert toast:1 kind == info");
         DO(engine, "click update_toast --wait");
         CHECK(TabsAndToastActionsApp::UpdatedOk);
-        DO(engine, "assert toasts.count == 1");
-        DO(engine, "assert toast:1.title == Saved");
-        DO(engine, "assert toast:1.kind == success");
+        DO(engine, "assert toasts count == 1");
+        DO(engine, "assert toast:1 title == Saved");
+        DO(engine, "assert toast:1 kind == success");
         DO(engine, "click dismiss_toast --wait");
         CHECK(!TabsAndToastActionsApp::UpdatedAfterDismiss);
         CHECK(!UI::Toast::Update(TabsAndToastActionsApp::Toasts, UI::Toast::Handle{}, {}));
@@ -152,7 +152,7 @@ namespace UiTests
 
         Session* app = OpenFor<TabsAndToastActionsApp>();
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
 
         CheckPinnedAndDisabledTabs(engine);
         CheckToastUpdate(engine);

@@ -41,7 +41,7 @@ namespace UiTests
         static Image::Pixels Capture(Session* app, Mode mode, SArena* arena)
         {
             Whitespace = mode;
-            DO(app->Engine, "wait --frames 2");
+            DO(app->Engine, "step 2");
             return Host::ReadFrame(app->Host, { 0, 0, 300, 220 }, arena);
         }
 
@@ -100,7 +100,7 @@ namespace UiTests
         Session* app = OpenFor<App>({ 300, 220 });
         const SChar* text = S("  WWWWWWWW  WWWWWWWWWWWWWWWWWWWW");
         UI::TextEditor::SetText(App::Editor, text, SStr_Length(text));
-        DO(app->Engine, "wait --frames 3");
+        DO(app->Engine, "step 3");
 
         // The two spaces share a caret at the wrap but have distinct painted advances.
         const SArenaTemp scratch = SArena_BeginScratch();
@@ -117,7 +117,7 @@ namespace UiTests
         }
 
         App::Wrap = false;
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         const i32 origin = App::Carets[0].Left;
         UI::TextEditor::SetScrollX(App::Editor, 100.0f);
         const Image::Pixels frame = App::Capture(app, App::Mode::All, scratch.Arena);
@@ -213,7 +213,7 @@ namespace UiTests
         DO(app->Engine, "perf --reset");
         SetText(editor, text, length);
         SArena_EndScratch(arena);
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "perf text.requests < 64");
         CHECK(Viewport(editor).TotalVisualRows == count + 2);
         CHECK(Text(editor).Length == length);
@@ -221,7 +221,7 @@ namespace UiTests
         const size_t shared = EditorMemory::Sample().SharedShapeBytes;
         DO(app->Engine, "perf --reset");
         SetScrollX(editor, 100.0f);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "perf text.widthProbes > 0");
         DO(app->Engine, "perf text.widthProbes <= 256");
         DO(app->Engine, "perf text.widthUnits <= 16384");
@@ -229,7 +229,7 @@ namespace UiTests
         CHECK(Viewport(editor).ScrollX == 0.0f);
         SetScrollX(editor, 0);
         DO(app->Engine, "perf --reset");
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "perf text.widthProbes == 0");
         DO(app->Engine, "scroll document --by 100,0 --wait");
         DO(app->Engine, "perf text.widthProbes > 256");
@@ -239,7 +239,7 @@ namespace UiTests
         CHECK(Viewport(editor).ScrollX == 100.0f);
         SetScrollX(editor, 0);
         SelectRange(editor, length, length);
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         const auto caret = CaretRect(editor, length);
         CHECK(caret && OffsetAtPoint(editor, { caret->Left, caret->Top + 1 }).Or(0) == length);
         DO(app->Engine, "perf --reset");
@@ -250,7 +250,7 @@ namespace UiTests
         CHECK(Text(editor).Length == length);
         CHECK(ReplaceRange(editor, wide, wide + 100, S("short"), 5));
         SetScrollX(editor, 100.0f);
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         CHECK(Viewport(editor).ScrollX == 0.0f);
         Close(app);
     }
@@ -279,10 +279,10 @@ namespace UiTests
         for (u32 i = 0; i < length; ++i) text[i] = i % 256 == 255 ? u'\n' : (i % 512 < 256 ? u'a' : u'b');
         SetText(editor, text, length);
         SArena_EndScratch(arena);
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "perf --reset");
         SetScrollX(editor, 1000000);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "perf text.widthUnits > 0");
         DO(app->Engine, "perf text.widthUnits <= 16384");
         DO(app->Engine, "perf text.widthProbes < 256");
@@ -295,7 +295,7 @@ namespace UiTests
         CHECK(limit > 0 && limit < 1000000);
         DO(app->Engine, "perf --reset");
         SetScrollX(editor, 2000000);
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "perf text.widthProbes == 0");
         CHECK(Viewport(editor).ScrollX == limit);
         constexpr u32 oversized = UI::TextCore::WidthUnitLimit + 1;
@@ -304,10 +304,10 @@ namespace UiTests
         for (u32 i = 0; i < oversized + 100; ++i) longLine[i] = i < 100 ? u'\n' : u'x';
         SetText(editor, longLine, oversized + 100);
         SArena_EndScratch(scratch);
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "perf --reset");
         SetScrollX(editor, 100);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "perf text.widthUnits == 16385");
         CHECK(Viewport(editor).ScrollX == 100);
         Close(app);
@@ -325,13 +325,13 @@ namespace UiTests
         {
             TextEditorLargeEditApp::Wrap = wrap;
             SetText(editor, text, length);
-            DO(app->Engine, "wait --frames 3");
+            DO(app->Engine, "step 3");
             const u32 rows = Viewport(editor).TotalVisualRows;
             DO(app->Engine, "perf --reset");
             CHECK(ReplaceRange(editor, length - 2, length - 1, S("z"), 1));
             CHECK(ReplaceRange(editor, 1, 2, S("a\nb"), 3));
             CHECK(ReplaceRange(editor, 4, 5, S("c"), 1));
-            DO(app->Engine, "wait --frames 2");
+            DO(app->Engine, "step 2");
             DO(app->Engine, "perf text.indexed == 5");
             DO(app->Engine, "perf text.paragraphs == 3");
             CHECK(Viewport(editor).TotalVisualRows == rows + 1);
@@ -355,10 +355,10 @@ namespace UiTests
         }
         CHECK(UI::TextEditor::Selection(document).Start == 0 && UI::TextEditor::Selection(document).End == 0);
         UI::TextEditor::SelectRange(document, c_length, c_length);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "type ! --wait");
         CHECK(TextEditorLargeEditApp::BuildBytes < 64 * 1024);
-        DO(app->Engine, "assert document.caret == 262145");
+        DO(app->Engine, "assert document caret == 262145");
         DO(app->Engine, "key --action edit.moveDocumentStart --wait");
         DO(app->Engine, "perf --reset");
         DO(app->Engine, "key x");
@@ -372,9 +372,9 @@ namespace UiTests
         CHECK(value && Json::IsString(value) && value->StringValue.Length == c_length + 1
             && Json::AsString(value)[c_length - 1] == u'\n' && Json::AsString(value)[c_length] == u'!');
         UI::TextEditor::SetText(document, S("first\nsecond"), 12);
-        DO(app->Engine, "wait --frames 1");
-        DO(app->Engine, "assert document.caret == 0");
-        DO(app->Engine, "assert document.firstVisibleLine == 0");
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "assert document caret == 0");
+        DO(app->Engine, "assert document firstVisibleLine == 0");
         Close(app);
     }
 
@@ -416,7 +416,7 @@ namespace UiTests
         UI::TextEditor::State* output = TextEditorScrollLimitApp::Output;
 
         UI::TextEditor::SetText(output, S("one\ntwo"), 7);
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         const Json::Value* scrolled = ErrorDetail(FAILS(app->Engine, "scroll output --by 0,300", "blocked_target"), S("blockedBy"));
         const Json::Value* scrolledId = scrolled ? Json::Get(scrolled, S("id")) : nullptr;
         CHECK(scrolledId && Json::IsString(scrolledId) && !SStr_Compare(Json::AsString(scrolledId), S("page")));
@@ -428,9 +428,9 @@ namespace UiTests
         for (u32 i = 0; i < c_lines; ++i)
             length += SStr_Format(text + length, c_capacity - length, i + 1 < c_lines ? S("line %u\n") : S("line %u"), i);
         UI::TextEditor::SetText(output, text, length);
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "scroll output --by 0,10000 --wait");
-        DO(app->Engine, "assert page.scroll.y == 0");
+        DO(app->Engine, "assert page scroll.y == 0");
         const UI::TextEditor::ViewportInfo view = UI::TextEditor::Viewport(output);
         const f32 below = (f32)c_lines * view.LineHeight
             - ((f32)view.FirstVisibleLine * view.LineHeight + view.ScrollOffsetY);
@@ -444,7 +444,7 @@ namespace UiTests
         Session* app = OpenFor<TextEditorLargeEditApp>({ 640, 480 });
         State* editor = TextEditorLargeEditApp::Document;
         TextEditorLargeEditApp::Wrap = false;
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         const EditorMemory baseline = EditorMemory::Sample();
         constexpr u32 mb = 1024 * 1024;
         const SArenaTemp arena = SArena_BeginScratch();
@@ -467,14 +467,14 @@ namespace UiTests
             };
             DO(app->Engine, "perf --reset");
             SetText(editor, text, length);
-            DO(app->Engine, "wait --frames 2");
+            DO(app->Engine, "step 2");
             DO(app->Engine, "perf text.requests < 64");
             checkMemory();
             const f32 line = Viewport(editor).LineHeight;
             for (u32 i = 1; i <= 12; ++i)
             {
                 SetScrollY(editor, i * 32 * line);
-                DO(app->Engine, "wait --frames 1");
+                DO(app->Engine, "step 1");
             }
             DO(app->Engine, "perf text.runEvictions > 0");
             DO(app->Engine, "perf text.widthProbes == 0");
@@ -482,28 +482,28 @@ namespace UiTests
             checkMemory();
             DO(app->Engine, "perf --reset");
             SetScrollY(editor, 385 * line);
-            DO(app->Engine, "wait --frames 1");
+            DO(app->Engine, "step 1");
             DO(app->Engine, "perf text.runMisses <= 2");
             DO(app->Engine, "perf text.runHits > 0");
             DO(app->Engine, "perf --reset");
-            DO(app->Engine, "wait --frames 4");
+            DO(app->Engine, "step 4");
             DO(app->Engine, "perf text.requests == 0");
             DO(app->Engine, "perf text.runEvictions == 0");
         }
         for (u32 i = 0; i < mb; ++i) text[i] = i % 512 == 511 ? u'\n' : u'w';
         SetText(editor, text, mb);
         SArena_EndScratch(arena);
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "perf --reset");
         for (u32 i = 1; i <= 4; ++i)
         {
             SetScrollY(editor, i * 32 * Viewport(editor).LineHeight);
-            DO(app->Engine, "wait --frames 1");
+            DO(app->Engine, "step 1");
         }
         DO(app->Engine, "perf text.runEvictions > 0");
         CHECK(EditorMemory::Sample().RunBytes <= baseline.RunBytes + UI::TextCore::EditorShapeMemoryBudget);
         Clear(editor);
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         CHECK(EditorMemory::Sample().Used <= baseline.Used + mb);
         Close(app);
     }
@@ -522,21 +522,21 @@ namespace UiTests
         SArena_TakePeakLiveCount();
         SetText(editor, text, length);
         SArena_EndScratch(arena);
-        DO(app->Engine, "wait --frames 3");
+        DO(app->Engine, "step 3");
         CHECK(EditorMemory::Sample().SharedShapeBytes == baseline.SharedShapeBytes);
         CHECK(SArena_TakePeakLiveCount() < SArena_LiveCount() + 100);
         DO(app->Engine, "perf --reset");
         SetScrollY(editor, 4000 * Viewport(editor).LineHeight);
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "perf text.runEvictions > 0");
         CHECK(EditorMemory::Sample().Reserved <= baseline.Reserved + (200u << 20));
         DO(app->Engine, "perf --reset");
         DO(app->Engine, "resize 390x300");
-        DO(app->Engine, "wait --frames 3");
+        DO(app->Engine, "step 3");
         DO(app->Engine, "perf text.paragraphs >= 5000");
         DO(app->Engine, "perf text.requests == 0");
         TextEditorLargeEditApp::Wrap = false;
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         CHECK(Viewport(editor).TotalVisualRows == count + 1);
         CHECK(EditorMemory::Sample().ReservedRows == 0);
         Close(app);
@@ -554,16 +554,16 @@ namespace UiTests
         DO(app->Engine, "perf --reset");
         SetText(editor, text, length);
         SArena_EndScratch(arena);
-        DO(app->Engine, "wait --frames 3");
+        DO(app->Engine, "step 3");
         DO(app->Engine, "perf text.shaped < 10");
         const u32 rows = Viewport(editor).TotalVisualRows;
         CHECK(rows > 1025);
         CHECK(ReplaceRange(editor, 0, 128, nullptr, 0));
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "perf --reset");
         DO(app->Engine, "resize 380x200");
         DO(app->Engine, "resize 320x200");
-        DO(app->Engine, "wait --frames 3");
+        DO(app->Engine, "step 3");
         DO(app->Engine, "perf text.paragraphs >= 1023");
         DO(app->Engine, "perf text.shaped == 0");
         CHECK(Viewport(editor).TotalVisualRows == rows - (rows - 1) / 512);
@@ -599,7 +599,7 @@ namespace UiTests
         Session* app = OpenFor<TextEditorFontReuseApp>();
         DO(app->Engine, "wait");
         DO(app->Engine, "perf --reset");
-        DO(app->Engine, "wait --frames 3");
+        DO(app->Engine, "step 3");
         DO(app->Engine, "perf text.requests == 0");
         DO(app->Engine, "click narrow --wait");
         DO(app->Engine, "click narrow --wait");
@@ -684,7 +684,7 @@ namespace UiTests
         SetText(editor, S("a\n\U0001F600\nb"), 6);
         const u64 beforeTyping = Revision(editor);
         SelectRange(editor, 2, 5);
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "type X");
         DO(app->Engine, "type Y");
         DO(app->Engine, "type Z");
@@ -707,7 +707,7 @@ namespace UiTests
         DO(engine, "wait");
         const f32 naturalLineHeight = UI::TextEditor::Viewport(TextEditorReplaceRangeApp::Editor).LineHeight;
         TextEditorReplaceRangeApp::LineHeightMult = 1.6f;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         const f32 expandedLineHeight = UI::TextEditor::Viewport(TextEditorReplaceRangeApp::Editor).LineHeight;
         CHECK(expandedLineHeight > naturalLineHeight);
         CHECK(expandedLineHeight >= 22.0f);
@@ -789,8 +789,8 @@ namespace UiTests
 
     static void CheckRadioDescriptions(Automation::Engine* engine)
     {
-        DO(engine, "assert __item:0.description == \"Runs locally in milliseconds\"");
-        DO(engine, "assert __item:1.description == \"Full verification suite\"");
+        DO(engine, "assert __item:0 description == \"Runs locally in milliseconds\"");
+        DO(engine, "assert __item:1 description == \"Full verification suite\"");
         DO(engine, "click __item:1");
         CHECK(TextEditorFindBarApp::RadioSel == 1);
     }
@@ -798,10 +798,10 @@ namespace UiTests
     static void CheckTopSheet(Automation::Engine* engine)
     {
         DO(engine, "click open_sheet --wait");
-        DO(engine, "assert top_sheet.open == true");
-        DO(engine, "assert top_sheet.side == top");
-        DO(engine, "assert top_sheet.geometry.border.y == 0");
-        DO(engine, "assert top_sheet.geometry.border.width == 760");
+        DO(engine, "assert top_sheet open == true");
+        DO(engine, "assert top_sheet side == top");
+        DO(engine, "assert top_sheet geometry.border.y == 0");
+        DO(engine, "assert top_sheet geometry.border.width == 760");
         DO(engine, "click __close --in top_sheet --wait");
         DO(engine, "assert top_sheet missing");
     }
@@ -812,31 +812,31 @@ namespace UiTests
         DO(engine, "click open_find");
         CHECK(UI::TextEditor::IsFindBarOpen(TextEditorFindBarApp::FindBar));
         DO(engine, "type __find_query foo");
-        DO(engine, "assert find_bar.matchCount == 4");
-        DO(engine, "assert find_bar.currentMatch == 1");
+        DO(engine, "assert find_bar matchCount == 4");
+        DO(engine, "assert find_bar currentMatch == 1");
 
         DO(engine, "key Enter --wait");
-        DO(engine, "assert find_bar.currentMatch == 2");
-        DO(engine, "assert __find_count.text == \"2 of 4\"");
+        DO(engine, "assert find_bar currentMatch == 2");
+        DO(engine, "assert __find_count text == \"2 of 4\"");
         DO(engine, "key Shift+Enter --wait");
-        DO(engine, "assert find_bar.currentMatch == 1");
-        DO(engine, "assert __find_count.text == \"1 of 4\"");
+        DO(engine, "assert find_bar currentMatch == 1");
+        DO(engine, "assert __find_count text == \"1 of 4\"");
 
         DO(engine, "click __find_case");
-        DO(engine, "assert find_bar.caseSensitive == true");
-        DO(engine, "assert find_bar.matchCount == 3");
+        DO(engine, "assert find_bar caseSensitive == true");
+        DO(engine, "assert find_bar matchCount == 3");
         DO(engine, "click __find_word");
-        DO(engine, "assert find_bar.wholeWord == true");
-        DO(engine, "assert find_bar.matchCount == 2");
+        DO(engine, "assert find_bar wholeWord == true");
+        DO(engine, "assert find_bar matchCount == 2");
 
         DO(engine, "click __toggle_replace");
-        DO(engine, "assert find_bar.showReplace == true");
+        DO(engine, "assert find_bar showReplace == true");
         DO(engine, "type __replace_input baz");
         DO(engine, "click __replace_one");
-        DO(engine, "assert find_bar.matchCount == 1");
+        DO(engine, "assert find_bar matchCount == 1");
         CHECK(SStr_Compare(UI::TextEditor::Text(TextEditorFindBarApp::Editor).Data, S("baz Foo foobar foo")) == 0);
         DO(engine, "click __replace_all");
-        DO(engine, "assert find_bar.matchCount == 0");
+        DO(engine, "assert find_bar matchCount == 0");
         CHECK(SStr_Compare(UI::TextEditor::Text(TextEditorFindBarApp::Editor).Data, S("baz Foo foobar baz")) == 0);
 
         DO(engine, "click __find_query");
@@ -844,7 +844,7 @@ namespace UiTests
         CHECK(!UI::TextEditor::IsFindBarOpen(TextEditorFindBarApp::FindBar));
         DO(engine, "assert find_bar missing");
         DO(engine, "click open_find");
-        DO(engine, "assert find_bar.showReplace == false");
+        DO(engine, "assert find_bar showReplace == false");
     }
 
     void TextEditor_FindBarNavigation_FiltersAndReplacesMatches()
@@ -853,7 +853,7 @@ namespace UiTests
 
         Session* app = OpenFor<TextEditorFindBarApp>({ 760, 520 });
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
 
         CheckRadioDescriptions(engine);
         CheckTopSheet(engine);
@@ -1048,10 +1048,10 @@ namespace UiTests
 
         Session* app = OpenFor<TextEditorGutterScrollApp>({ 480, 240 });
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
-        DO(engine, "assert ed.lineGaps == 3");
-        DO(engine, "assert ed.gutterColumns == 3");
-        DO(engine, "assert ed.lineNumbers == true");
+        DO(engine, "step 2");
+        DO(engine, "assert ed lineGaps == 3");
+        DO(engine, "assert ed gutterColumns == 3");
+        DO(engine, "assert ed lineNumbers == true");
 
         const UI::TextEditor::ViewportInfo vp0 = UI::TextEditor::Viewport(TextEditorGutterScrollApp::Editor);
         CHECK(vp0.TotalVisualRows == 14);
@@ -1073,7 +1073,7 @@ namespace UiTests
         CHECK(trailGapPx >= (i32)floorf(vp0.LineHeight) && trailGapPx <= (i32)ceilf(vp0.LineHeight));
 
         UI::TextEditor::SetScrollY(TextEditorGutterScrollApp::Editor, vp0.LineHeight * 1.5f);
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         const UI::TextEditor::ViewportInfo vpFrac = UI::TextEditor::Viewport(TextEditorGutterScrollApp::Editor);
         CHECK(vpFrac.ScrollOffsetY > 1.0f);
         {
@@ -1087,7 +1087,7 @@ namespace UiTests
 
         const f32 smallTarget = vpFrac.ScrollY + 0.15f;
         UI::TextEditor::SetScroll(TextEditorGutterScrollApp::Editor, smallTarget, 60.0f);
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         const UI::TextEditor::ViewportInfo vpSmall = UI::TextEditor::Viewport(TextEditorGutterScrollApp::Editor);
         CHECK(fabsf(vpSmall.ScrollY - smallTarget) < 0.05f);
         CHECK(fabsf(vpSmall.ScrollX - 60.0f) < 0.5f);
@@ -1097,7 +1097,7 @@ namespace UiTests
         CHECK(TextEditorGutterScrollApp::Hit.Or(UINT32_MAX) == 18);
 
         TextEditorGutterScrollApp::PinOutOfRangeScroll = true;
-        DO(engine, "wait --max-frames 8");
+        DO(engine, "wait");
         const UI::TextEditor::ViewportInfo vpMax = UI::TextEditor::Viewport(TextEditorGutterScrollApp::Editor);
         CHECK(vpMax.ScrollY > vpFrac.ScrollY && vpMax.ScrollY <= vpMax.ContentHeight);
         CHECK(vpMax.ScrollX > 0.0f);
@@ -1105,12 +1105,12 @@ namespace UiTests
 
         TextEditorGutterScrollApp::ShowLineNumbers = false;
         TextEditorGutterScrollApp::OnlyBeforeNum = true;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         CHECK(TextEditorGutterScrollApp::LeftEdgeBand.Right - TextEditorGutterScrollApp::BeforeNumLane.Right == 4);
 
         TextEditorGutterScrollApp::OnlyBeforeNum = false;
         TextEditorGutterScrollApp::OnlyLeftEdge = true;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         CHECK(TextEditorGutterScrollApp::LeftEdgeLane.Right < 40);
         {
             const Json::Value* color = Json::Get(Automation::Result(Automation::Run(engine, S("ink --at 120,40"))), S("color"));
@@ -1118,18 +1118,18 @@ namespace UiTests
         }
 
         UI::TextEditor::SetScroll(TextEditorGutterScrollApp::Editor, 0.0f, 0.0f);
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         CHECK(UI::TextEditor::Viewport(TextEditorGutterScrollApp::Editor).ScrollY < 0.5f);
         CHECK(UI::TextEditor::Viewport(TextEditorGutterScrollApp::Editor).ScrollX < 0.5f);
 
         TextEditorGutterScrollApp::Wrap = true;
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
         CHECK(TextEditorGutterScrollApp::Anchor && TextEditorGutterScrollApp::Anchor->Top > anchor->Top);
         CHECK(TextEditorGutterScrollApp::Hit.Or(UINT32_MAX) == 62);
         const i32 wrappedTop = TextEditorGutterScrollApp::Anchor->Top;
         DO(engine, "scroll root --by 0,12 --unit pixel --wait");
-        DO(engine, "assert root.scroll.y == 12");
-        DO(engine, "wait --frames 1");
+        DO(engine, "assert root scroll.y == 12");
+        DO(engine, "step 1");
         CHECK(TextEditorGutterScrollApp::Anchor && TextEditorGutterScrollApp::Anchor->Top == wrappedTop - 12);
         CHECK(TextEditorGutterScrollApp::Hit.Or(UINT32_MAX) == 62);
 

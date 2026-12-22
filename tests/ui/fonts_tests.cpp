@@ -243,7 +243,7 @@ namespace UiTests
     void Fonts_Registration_InvalidatesMetricsAndUpdatesFamilies()
     {
         Session* app = OpenFor<FontRegistrationApp>({ 640, 480 });
-        DO(app->Engine, "wait --frames 3");
+        DO(app->Engine, "step 3");
         CHECK(FontRegistrationApp::Phase == 2);
 
         constexpr u32 c_fontCount = 12;
@@ -446,7 +446,7 @@ namespace UiTests
         }
 
         Session* app = OpenFor<FontDecorationFallbackApp>({ 480, 760 });
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
 
         {
             const SArenaTemp pixels = SArena_BeginScratch();
