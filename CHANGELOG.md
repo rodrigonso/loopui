@@ -66,6 +66,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - Controls no longer take keys they don't use. Scrolling keys scroll the page from selectable text, lists and other
   controls that ignore them, and Page Up and Page Down also do from a single-line `UI::TextInput`. Single-letter
   shortcuts work unless the focus accepts typing, and `Use` receives unused editing keys such as undo.
+- Arrow keys scroll the page when there is no other control or link in that direction. They used to do nothing.
 - Files an app or script writes under the project's `build` directory no longer cause `stale_build`.
 - `loopui reload` keeps the app's local time moving instead of returning it to the launch time.
 - On Windows, long `loopui start` and `loopui test` runs no longer build up about 25 MB of extra graphics

@@ -268,7 +268,7 @@ namespace UI
             }
         }
 
-        Element* ArrowFocusRoot(const Event& event)
+        Element* ArrowFocusTarget(const Event& event)
         {
             const auto& nav = g_Context->Nav;
             const auto focus = GetKeyboardFocus();
@@ -278,23 +278,23 @@ namespace UI
             if (!move.Valid || move.DeltaUnit != Input::Unit::Char) return nullptr;
 
             Element* scope = NavigationRoot();
-            const Element* target = GetElement(focus.TargetID);
-            if (!IsDescendantOf(target, scope)) return nullptr;
+            Element* focused = GetElement(focus.TargetID);
+            if (!IsDescendantOf(focused, scope)) return nullptr;
             Element* root = scope;
-            for (Element* p = VisualParentOf(target); p; p = VisualParentOf(p))
+            for (Element* p = VisualParentOf(focused); p; p = VisualParentOf(p))
                 if (p->Behavior.ArrowNav != 0 || p == scope) { root = p; break; }
-            return root->Behavior.HasArrowNav(move.DeltaX ? ArrowNav::Horizontal : ArrowNav::Vertical) ? root : nullptr;
+            if (!root->Behavior.HasArrowNav(move.DeltaX ? ArrowNav::Horizontal : ArrowNav::Vertical)) return nullptr;
+            return FindDirectionalCandidate(root, focused, move.DeltaX, move.DeltaY);
         }
 
         void MoveArrowFocus()
         {
             Event* event = g_Context->Nav.Boundary;
-            Element* root = event ? ArrowFocusRoot(*event) : nullptr;
-            if (!root) return;
-            const auto move = Input::Internal::GetCommand(event->Action).Navigate;
+            Element* target = event ? ArrowFocusTarget(*event) : nullptr;
+            if (!target) return;
             SetInputModality(InputModality::Keyboard);
             ConsumeEvent(event);
-            FocusAndReveal(FindDirectionalCandidate(root, GetElement(GetKeyboardFocus().TargetID), move.DeltaX, move.DeltaY));
+            FocusAndReveal(target);
             UI::RequestNextFrame(UI::FrameReason::Input);
         }
 

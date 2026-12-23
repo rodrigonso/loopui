@@ -1523,9 +1523,10 @@ namespace UI::Markdown
                 {
                     const i32 direction = Internal::LinkStep(op);
                     if (!direction || !Links::Any(state)) return false;
-                    const Opt<u32> next = Links::Next(state, state->FocusedLink, direction);
-                    state->FocusedLink = next || !state->FocusedLink ? next : Links::Next(state, {}, direction);
-                    return true;
+                    const Opt<u32> previous = state->FocusedLink;
+                    const Opt<u32> next = Links::Next(state, previous, direction);
+                    state->FocusedLink = next || !previous ? next : Links::Next(state, {}, direction);
+                    return !previous || state->FocusedLink.Value != previous.Value;
                 }
                 case KeyboardOpKind::Submit:
                 case KeyboardOpKind::Space:

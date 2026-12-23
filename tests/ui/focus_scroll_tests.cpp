@@ -468,9 +468,11 @@ namespace UiTests
     {
         static inline UI::Markdown::State* Plain = nullptr;
         static inline UI::Markdown::State* Linked = nullptr;
+        static inline u32 RichLinks = 2;
 
         static void Initialize(SArena*, SArena*, const SChar*)
         {
+            RichLinks = 2;
             Plain = UI::Markdown::MakeState();
             Linked = UI::Markdown::MakeState();
             UI::Markdown::SetText(Plain, S("plain"), 5);
@@ -489,7 +491,7 @@ namespace UiTests
             Text(S("text"), SString_Literal(frame, S("text")), TextOptions{}.Selectable());
             RichText::Build(S("rich"), SString_Literal(frame, S("rich")), nullptr, 0, RichText::Options{}.Selectable());
             const RichText::Span links[] = { { .Start = 0, .Length = 3, .LinkId = 1u }, { .Start = 4, .Length = 3, .LinkId = 2u } };
-            RichText::Build(S("rich_links"), SString_Literal(frame, S("one two")), links, 2);
+            RichText::Build(S("rich_links"), SString_Literal(frame, S("one two")), links, RichLinks);
             Markdown::Build(S("markdown"), Plain, Markdown::Options{}.ReadOnly());
             Markdown::Build(S("markdown_links"), Linked, Markdown::Options{}.ReadOnly());
             MakeElement(S("rest"), ElementOptions{}.Height(SizePixels(2000)).FlexShrink(0));
@@ -553,6 +555,31 @@ namespace UiTests
         Close(app);
     }
 
+    void Scroll_ArrowKeysOnTheOnlyLink_ScrollThePage()
+    {
+        using App = ReadOnlyTextScrollApp;
+        Session* app = OpenFor<App>();
+        Automation::Engine* engine = app->Engine;
+        const auto secondArrowScrolls = [&](const SChar* click)
+        {
+            DO(engine, "step 2");
+            Do(engine, click, __LINE__);
+            DO(engine, "key arrow-down --wait");
+            DO(engine, "key --action edit.moveDocumentStart --wait");
+            DO(engine, "key arrow-down --wait");
+            const bool scrolled = !App::AtTop(engine);
+            DO(engine, "key --action edit.moveDocumentStart --wait");
+            return scrolled;
+        };
+        CHECK(!secondArrowScrolls(S("click rich_links --offset 60,8")));
+        CHECK(!secondArrowScrolls(S("click markdown_links --offset 60,8")));
+        App::RichLinks = 1;
+        UI::Markdown::SetText(App::Linked, S("[one](a)"), 8);
+        CHECK(secondArrowScrolls(S("click rich_links --offset 60,8")));
+        CHECK(secondArrowScrolls(S("click markdown_links --offset 60,8")));
+        Close(app);
+    }
+
     struct ConsumeKeysApp
     {
         static inline u32 Taken[2] = {};
@@ -596,6 +623,10 @@ namespace UiTests
         DO(engine, "key arrow-right --wait");
         CHECK(App::Taken[0] == 1);
         DO(engine, "assert next state.keyboardFocus == hot");
+        DO(engine, "key arrow-down --wait");
+        DO(engine, "assert next state.keyboardFocus == hot");
+        DO(engine, "assert page scroll.y > 0");
+        DO(engine, "key --action edit.moveDocumentStart --wait");
 
         DO(engine, "click editor");
         DO(engine, "key arrow-right --wait");

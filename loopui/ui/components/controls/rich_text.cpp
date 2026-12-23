@@ -215,10 +215,10 @@ namespace UI::RichText
                             if (data.Spans.Links[next].LinkId != curId)
                             {
                                 data.FocusedLinkIndex = next;
-                                break;
+                                return true;
                             }
                         }
-                        return true;
+                        return false;
                     }
                     if (op.Kind != KeyboardOpKind::Submit && op.Kind != KeyboardOpKind::Space) return false;
                     if (!result.ClickedLink) result.ClickedLink = data.Spans.Links[data.FocusedLinkIndex].LinkId;

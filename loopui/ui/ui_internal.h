@@ -437,7 +437,7 @@ namespace UI::Internal
     ElementID ClickedElement(::Input::PointerButton button);
     KeyboardFocusState FocusOnPress(Element* element);
     void ProcessKeyboardNavFocus();
-    Element* ArrowFocusRoot(const Event& event);
+    Element* ArrowFocusTarget(const Event& event);
     void MoveArrowFocus();
     void RetireElementFocus(ElementID id);
     Element* ResolveKeyboardFocusOverlayTarget();

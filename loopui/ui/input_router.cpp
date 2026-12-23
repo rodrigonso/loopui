@@ -1160,7 +1160,7 @@ namespace UI
                 if (!g_Context->Nav.SpaceScrolls) return false;
                 move = { true, Input::Unit::Page, 0, 1 };
             }
-            if (!move.Valid || move.DeltaUnit == Input::Unit::Word || ArrowFocusRoot(event)) return false;
+            if (!move.Valid || move.DeltaUnit == Input::Unit::Word || ArrowFocusTarget(event)) return false;
             if (move.DeltaUnit != Input::Unit::Page && FocusAcceptsText()) return false;
 
             *key = {};
