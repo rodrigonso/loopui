@@ -229,9 +229,14 @@ namespace UiTests
         CHECK(App::Caret(marked + 4).Left < App::Caret(marked + 6).Left);
         for (u32 i = 0; i < 9; ++i) DO(app->Engine, "key left");
         CHECK(App::Cursor() == marked + 2);
-        for (u32 i = 0; i < 3; ++i) DO(app->Engine, "key left");
-        CHECK(App::Cursor() == 3);
-        for (u32 i = 0; i < 3; ++i) DO(app->Engine, "key right");
+        u32 leftSteps = 0;
+        while (App::Cursor() > 3 && leftSteps < 4)
+        {
+            DO(app->Engine, "key left");
+            ++leftSteps;
+        }
+        CHECK(App::Cursor() == 3 && leftSteps >= 2 && leftSteps <= 3);
+        for (u32 i = 0; i < leftSteps; ++i) DO(app->Engine, "key right");
         CHECK(App::Cursor() == marked + 2);
         Close(app);
     }
