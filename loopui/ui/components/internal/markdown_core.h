@@ -311,6 +311,7 @@ namespace UI::MarkdownCore
         {
             Renderer::FontSpec BodyFont = {};
             Renderer::FontSpec CodeFont = {};
+            Renderer::FontSpec CodeHeaderFont = {};
             f32 LineHeight = 0.0f;
             f32 CodeLineHeight = 0.0f;
             f32 BlockGap = 0.0f;
@@ -318,16 +319,21 @@ namespace UI::MarkdownCore
             f32 IndentStep = 0.0f;
             f32 QuoteGap = 0.0f;
             f32 QuoteBarWidth = 0.0f;
+            f32 QuoteBarInset = 0.0f;
             f32 CodePadX = 0.0f;
             f32 CodePadY = 0.0f;
             f32 CodeHeaderHeight = 0.0f;
+            f32 CodeHeaderReserve = 0.0f;
             f32 TableCellPadX = 0.0f;
             f32 TableCellPadY = 0.0f;
             f32 ImageMaxHeight = 0.0f;
             f32 Radius = 0.0f;
+            u16 InlineCodePadX = 0;
+            u16 InlineCodeRadius = 0;
             Color TextColor = {};
             Color MutedColor = {};
             Color AccentColor = {};
+            Color LinkUnderlineColor = {};
             Color CodeBg = {};
             Color CodeBorder = {};
             Color CodeText = {};
@@ -335,6 +341,7 @@ namespace UI::MarkdownCore
             Color QuoteBarColor = {};
             Color RuleColor = {};
             Color TableBorder = {};
+            Color TableHeaderBorder = {};
             Color TableHeaderBg = {};
             Color TableActiveCellBg = {};
             Color SelectionColor = {};

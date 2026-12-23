@@ -2889,6 +2889,7 @@ namespace UI::MarkdownCore
             SArray_Clear(&doc->Layouts);
             History::Clear(doc);
             doc->LiveDataBytes = 0;
+            doc->TotalHeight = 0.0f;
             doc->NextBlockId = 1;
             SArray_Push(&doc->Blocks, DocOps::MakeEmptyBlock(doc));
             doc->Sel = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 } };
@@ -4681,13 +4682,14 @@ namespace UI::MarkdownCore
                             span.FontSize = theme.CodeFont.Size;
                             span.TextColor = theme.CodeText;
                             span.BackgroundColor = theme.InlineCodeBg;
-                            span.CornerRadius = max((u16)2, (u16)roundf(theme.Radius * 0.5f));
-                            span.HorizontalPadding = 3;
+                            span.CornerRadius = theme.InlineCodeRadius;
+                            span.HorizontalPadding = theme.InlineCodePadX;
                         }
                         if (s.Marks & Mark::Link)
                         {
                             span.TextColor = theme.AccentColor;
                             span.Decorations = (u8)(span.Decorations.Or(0) | (u8)Renderer::TextDecoration_Underline);
+                            span.DecorationColor = theme.LinkUnderlineColor;
                             span.LinkId = i + 1;
                         }
                         SArray_Push(out, span);
@@ -5448,7 +5450,7 @@ namespace UI::MarkdownCore
 
                 for (u8 q = 0; q < b.QuoteDepth; ++q)
                 {
-                    const i32 barX = contentOrigin.Left + (i32)roundf((f32)q * theme.QuoteGap + 2.0f);
+                    const i32 barX = contentOrigin.Left + (i32)roundf((f32)q * theme.QuoteGap + theme.QuoteBarInset);
                     const i32 barW = max(2, (i32)roundf(theme.QuoteBarWidth));
                     Renderer::FillRect({ barX, blockTop, barX + barW, blockBottom }, theme.QuoteBarColor);
                 }
@@ -5543,10 +5545,11 @@ namespace UI::MarkdownCore
                         Renderer::FillRect({ blockRect.Left + 1, headerBottom - 1, blockRect.Right - 1, headerBottom }, theme.CodeBorder);
                         if (b.Language.Length)
                         {
-                            const Rect32 langRect = { blockRect.Left + (i32)roundf(theme.CodePadX), blockRect.Top,
-                                blockRect.Right - (i32)roundf(theme.CodePadX) - 64, headerBottom };
+                            const i32 langLeft = blockRect.Left + (i32)roundf(theme.CodePadX);
+                            const i32 langRight = max(langLeft, blockRect.Right - (i32)roundf(theme.CodePadX + theme.CodeHeaderReserve));
+                            const Rect32 langRect = { langLeft, blockRect.Top, langRight, headerBottom };
                             Renderer::DrawString(SString_Make(GetArena(), b.Language.Length + 1, b.Language.Data, b.Language.Length),
-                                langRect, theme.MutedColor, theme.CodeFont, Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+                                langRect, theme.MutedColor, theme.CodeHeaderFont, Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
                         }
                     }
 
@@ -5621,7 +5624,7 @@ namespace UI::MarkdownCore
                     for (u32 r = 1; r < bl.RowCount; ++r)
                     {
                         const i32 ry = ty + (i32)roundf(bl.RowTops[r]);
-                        Renderer::FillRect({ tx, ry, tx + tw, ry + 1 }, theme.TableBorder);
+                        Renderer::FillRect({ tx, ry, tx + tw, ry + 1 }, r == 1 ? theme.TableHeaderBorder : theme.TableBorder);
                     }
                     for (u32 c = 1; c < bl.ColCount; ++c)
                     {

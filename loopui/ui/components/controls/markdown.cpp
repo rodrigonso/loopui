@@ -6,6 +6,7 @@
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/internal/markdown_core.h"
+#include "loopui/ui/components/internal/scroll_core.h"
 #include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/internal/text_core.h"
 #include "loopui/ui/components/primitives/container.h"
@@ -76,9 +77,10 @@ namespace UI::Markdown
         W::Doc Doc = {};
         bool Ready = false;
         ElementID Canvas = {};
-        f32 ScrollY = 0.0f;
+        ScrollCore::LinearState ScrollY = {};
         f32 ViewportWidth = 0.0f;
         f32 ViewportHeight = 0.0f;
+        bool ViewportMeasured = false;
         bool AutoFocusApplied = false;
         bool WasFocused = false;
         bool CaretMoved = false;
@@ -190,7 +192,7 @@ namespace UI::Markdown
 
     namespace
     {
-        constexpr u16 c_codeHeaderPadding = 4;
+        constexpr u16 c_codeHeaderPadding = Theme::Spacing::XS;
         constexpr u64 c_copiedUs = 1'600'000;
         constexpr u64 c_caretBlinkUs = 530'000;
         constexpr u16 c_minThumbDesign = 28;
@@ -344,8 +346,8 @@ namespace UI::Markdown
                     span.FontFamily = state.CodeFont;
                     span.FontSize = CodeSize(state, fontSize);
                     span.BackgroundColor = Theme::GetColor(Theme::ColorToken::SurfaceSubtle);
-                    span.CornerRadius = Sp(4);
-                    span.HorizontalPadding = Sp(2);
+                    span.CornerRadius = Sp(Theme::Spacing::XS);
+                    span.HorizontalPadding = Sp(Theme::Spacing::XXS);
                     break;
                 case InlineKind::Link:
                 {
@@ -389,6 +391,11 @@ namespace UI::Markdown
                     if (source) span = { .Start = line.Start, .Length = line.Length };
                     for (u32 j = 0; j < line.Depth; ++j)
                         if (line.Containers[j].Kind == ContainerKind::Quote) span.TextColor = Theme::GetColor(Theme::ColorToken::TextSecondary);
+                    if (!source && line.Task && line.Checked)
+                    {
+                        span.TextColor = Theme::GetColor(Theme::ColorToken::TextSecondary);
+                        span.Decorations = (u8)Renderer::TextDecoration_Strikethrough;
+                    }
                     if (line.Kind == CoreKind::Heading)
                     {
                         fontSize = state.Em(c_headingSizes[line.Level - 1]);
@@ -1758,13 +1765,39 @@ namespace UI::Markdown
                 const auto mix = [&](u32 v) { h ^= v; h *= 16777619u; };
                 const auto mixColor = [&](Color c) { mix(((u32)c.R << 24) | ((u32)c.G << 16) | ((u32)c.B << 8) | c.A); };
                 mix(t.BodyFont.Size);
+                mix(Font::Hash(t.BodyFont.Family));
+                mix((u32)t.BodyFont.Weight);
                 mix(t.CodeFont.Size);
+                mix(Font::Hash(t.CodeFont.Family));
+                mix(t.CodeHeaderFont.Size);
+                mix(Font::Hash(t.CodeHeaderFont.Family));
                 mix((u32)roundf(t.LineHeight * 10.0f));
+                mix((u32)roundf(t.CodeLineHeight * 10.0f));
                 mix((u32)roundf(t.CodeHeaderHeight * 10.0f));
+                mix((u32)roundf(t.Radius * 10.0f));
+                mix(t.InlineCodePadX);
+                mix(t.InlineCodeRadius);
                 mix((u32)t.ShowCodeHeaders);
                 mixColor(t.TextColor);
-                mixColor(t.CodeBg);
+                mixColor(t.MutedColor);
                 mixColor(t.AccentColor);
+                mixColor(t.LinkUnderlineColor);
+                mixColor(t.CodeBg);
+                mixColor(t.CodeBorder);
+                mixColor(t.CodeText);
+                mixColor(t.InlineCodeBg);
+                mixColor(t.QuoteBarColor);
+                mixColor(t.RuleColor);
+                mixColor(t.TableBorder);
+                mixColor(t.TableHeaderBorder);
+                mixColor(t.TableHeaderBg);
+                mixColor(t.TableActiveCellBg);
+                mixColor(t.SelectionColor);
+                mixColor(t.CaretColor);
+                mixColor(t.PlaceholderColor);
+                mixColor(t.CheckboxBorder);
+                mixColor(t.CheckboxFill);
+                mixColor(t.CheckboxMark);
                 mix(Renderer::GetFontMetricsGeneration());
                 mix(Renderer::GetDefaultFontGeneration());
                 return h;
@@ -1775,6 +1808,7 @@ namespace UI::Markdown
                 W::Theme t = {};
                 t.BodyFont = state.Font;
                 t.CodeFont = { .Family = state.CodeFont, .Size = Look::CodeSize(state, state.Font.Size), .Weight = Renderer::FontWeight::Regular };
+                t.CodeHeaderFont = { .Family = state.Font.Family, .Size = Em(Theme::Type::Caption), .Weight = Renderer::FontWeight::Regular };
                 t.LineHeight = ceilf((f32)state.Font.Size * 1.5f);
                 t.CodeLineHeight = ceilf((f32)t.CodeFont.Size * 1.45f);
                 t.BlockGap = (f32)state.Em(0.6f);
@@ -1782,16 +1816,21 @@ namespace UI::Markdown
                 t.IndentStep = (f32)state.Em(1.75f);
                 t.QuoteGap = (f32)state.Em(1.0f);
                 t.QuoteBarWidth = (f32)Sp(3);
+                t.QuoteBarInset = (f32)Sp(Theme::Spacing::XXS);
                 t.CodePadX = (f32)state.Em(0.75f);
                 t.CodePadY = (f32)state.Em(0.65f);
                 t.CodeHeaderHeight = codeHeaders ? (f32)CodeHeaderHeight() : 0.0f;
+                t.CodeHeaderReserve = (f32)(Button::IconExtent(Icons::Id::Copy, CopyButton()) + Sp(Theme::Spacing::M));
                 t.TableCellPadX = (f32)state.Em(0.55f);
                 t.TableCellPadY = (f32)state.Em(0.35f);
                 t.ImageMaxHeight = (f32)Sp(360);
                 t.Radius = (f32)ControlCornerRadius();
+                t.InlineCodePadX = Sp(Theme::Spacing::XXS);
+                t.InlineCodeRadius = Sp(Theme::Spacing::XS);
                 t.TextColor = state.TextColor;
                 t.MutedColor = Theme::GetColor(Theme::ColorToken::TextSecondary);
                 t.AccentColor = Theme::GetColor(Theme::ColorToken::Accent);
+                t.LinkUnderlineColor = Theme::GetColor(Theme::ColorToken::TextMuted);
                 t.CodeBg = Theme::GetColor(Theme::ColorToken::SurfaceSunken);
                 t.CodeBorder = Theme::GetColor(Theme::ColorToken::Border);
                 t.CodeText = state.TextColor;
@@ -1799,6 +1838,7 @@ namespace UI::Markdown
                 t.QuoteBarColor = Theme::GetColor(Theme::ColorToken::BorderStrong);
                 t.RuleColor = Theme::GetColor(Theme::ColorToken::BorderStrong);
                 t.TableBorder = Theme::GetColor(Theme::ColorToken::Border);
+                t.TableHeaderBorder = Theme::GetColor(Theme::ColorToken::BorderStrong);
                 t.TableHeaderBg = Theme::GetColor(Theme::ColorToken::SurfaceSubtle);
                 t.TableActiveCellBg = Theme::GetColor(Theme::ColorToken::AccentSubtle);
                 t.SelectionColor = Theme::GetColor(Theme::ColorToken::Selection);
@@ -1870,19 +1910,34 @@ namespace UI::Markdown
                 RequestNextFrame(FrameReason::Input);
             }
 
-            void ClampScroll(State* state)
+            f32 MaxScroll(const State& state) { return max(0.0f, state.W.Doc.TotalHeight - state.W.ViewportHeight); }
+
+            f32 ScrollPixels(const State& state) { return ScrollCore::Displayed(state.W.ScrollY); }
+
+            void ClampScroll(State* state) { ScrollCore::ClampState(&state->W.ScrollY, 0.0f, MaxScroll(*state)); }
+
+            void SnapScroll(State* state, f32 y) { ScrollCore::SnapTo(&state->W.ScrollY, clamp(y, 0.0f, MaxScroll(*state))); }
+
+            void SyncScrollCanvas(const State& state, Element* canvas)
             {
-                const f32 maxScroll = max(0.0f, state->W.Doc.TotalHeight - state->W.ViewportHeight);
-                state->W.ScrollY = clamp(state->W.ScrollY, 0.0f, maxScroll);
+                const f32 maxScroll = MaxScroll(state);
+                canvas->Layout.Overflow = maxScroll > 0.0f ? Overflow::Scroll : Overflow::Hidden;
+                ReportScrollEnds(canvas, state.W.ScrollY.Target <= 0.0f, state.W.ScrollY.Target >= maxScroll, true, true);
+            }
+
+            void RevealPos(State* state, W::Pos pos, const W::Theme& theme, ScrollAlignment alignment = ScrollAlignment::Nearest)
+            {
+                if (state->W.ViewportHeight <= 0.0f || !state->W.Doc.Layouts.Count) return;
+                const Rect32 origin = { 0, 0, (i32)max(1.0f, state->W.ViewportWidth), (i32)max(1.0f, state->W.ViewportHeight) };
+                const Rect32 rect = W::CaretRect(&state->W.Doc, pos, theme, origin, 0.0f);
+                const f32 next = Internal::RevealScrollOffset(ScrollPixels(*state), (f32)rect.Top, (f32)rect.Bottom,
+                    max(state->W.ViewportHeight, theme.LineHeight), alignment);
+                SnapScroll(state, next);
             }
 
             void RevealCaret(State* state, const W::Theme& theme, ScrollAlignment alignment = ScrollAlignment::Nearest)
             {
-                if (state->W.ViewportHeight <= 0.0f || !state->W.Doc.Layouts.Count) return;
-                const Rect32 origin = { 0, 0, (i32)max(1.0f, state->W.ViewportWidth), (i32)max(1.0f, state->W.ViewportHeight) };
-                const Rect32 rect = W::CaretRect(&state->W.Doc, state->W.Doc.Sel.Focus, theme, origin, 0.0f);
-                state->W.ScrollY = Internal::RevealScrollOffset(state->W.ScrollY, (f32)rect.Top, (f32)rect.Bottom, state->W.ViewportHeight, alignment);
-                ClampScroll(state);
+                RevealPos(state, state->W.Doc.Sel.Focus, theme, alignment);
             }
 
             Rect32 WindowCaretRect(State* state, const W::Theme& theme)
@@ -1890,7 +1945,7 @@ namespace UI::Markdown
                 const Element* canvas = GetElement(state->W.Canvas);
                 if (!canvas) return {};
                 const Rect32 content = canvas->Geometry.ContentRect;
-                const Rect32 local = W::CaretRect(&state->W.Doc, state->W.Doc.Sel.Focus, theme, content, state->W.ScrollY);
+                const Rect32 local = W::CaretRect(&state->W.Doc, state->W.Doc.Sel.Focus, theme, content, ScrollPixels(*state));
                 return Internal::WindowRect(canvas, local);
             }
 
@@ -1953,7 +2008,7 @@ namespace UI::Markdown
                     ? (f32)max(1u, constraints.MaxWidth)
                     : (state->W.ViewportWidth > 0.0f ? state->W.ViewportWidth : 400.0f);
                 const f32 vpH = state->W.ViewportHeight > 0.0f ? state->W.ViewportHeight : 400.0f;
-                W::LayoutDocument(&state->W.Doc, width, data.Theme, CallbacksOf(state), state->W.ScrollY, vpH);
+                W::LayoutDocument(&state->W.Doc, width, data.Theme, CallbacksOf(state), ScrollPixels(*state), vpH);
                 const u32 minH = (u32)max(1, (i32)ceilf(max(state->W.Doc.TotalHeight, data.Theme.LineHeight)));
                 const u32 h = constraints.MinHeight > 0 ? max(minH, constraints.MinHeight) : minH;
                 state->LayoutVersion = state->ContentVersion;
@@ -1970,9 +2025,10 @@ namespace UI::Markdown
                 const Rect32 clip = Internal::VisibleClipRect(element);
                 const f32 w = (f32)(content.Right - content.Left);
                 const f32 h = (f32)(content.Bottom - content.Top);
+                const f32 scrollY = ScrollPixels(*state);
                 const W::RenderCallbacks cbs = CallbacksOf(state);
-                W::LayoutDocument(&state->W.Doc, w, data.Theme, cbs, state->W.ScrollY, h);
-                W::Paint(&state->W.Doc, data.Theme, cbs, content, clip, state->W.ScrollY, data.Focused, data.ShowCaret, data.Placeholder);
+                W::LayoutDocument(&state->W.Doc, w, data.Theme, cbs, scrollY, h);
+                W::Paint(&state->W.Doc, data.Theme, cbs, content, clip, scrollY, data.Focused, data.ShowCaret, data.Placeholder);
             }
 
             void BuildCodeOverlays(State* state, const Element& canvas, const W::Theme& theme, bool disabled)
@@ -1986,6 +2042,7 @@ namespace UI::Markdown
                 const u32 count = min(doc.Blocks.Count, doc.Layouts.Count);
                 const u16 pad = Sp(c_codeHeaderPadding);
                 const i32 headerH = (i32)roundf(theme.CodeHeaderHeight);
+                const f32 scrollY = ScrollPixels(*state);
                 const u64 now = GetFrameTimeUs();
 
                 for (u32 i = 0; i < count; ++i)
@@ -1993,7 +2050,7 @@ namespace UI::Markdown
                     const W::Block& b = doc.Blocks.Data[i];
                     if (b.Kind != W::NodeKind::CodeBlock) continue;
                     const W::BlockLayout& bl = doc.Layouts.Data[i];
-                    const i32 top = content.Top + (i32)roundf(bl.Top - state->W.ScrollY) - padding.Top;
+                    const i32 top = content.Top + (i32)roundf(bl.Top - scrollY) - padding.Top;
                     const i32 bottom = top + headerH;
                     if (bottom < 0 || top > (padding.Bottom - padding.Top)) continue;
 
@@ -2056,12 +2113,13 @@ namespace UI::Markdown
             {
                 const Size32 window = GetWindowSize();
                 const i32 width = Sp(280);
-                const i32 margin = Sp(8);
+                const i32 margin = Sp(Theme::Spacing::M);
+                const i32 gap = Sp(Theme::Spacing::XS);
                 i32 x = anchor.Left;
                 if (window.Width > 0 && x + width > (i32)window.Width - margin) x = max(margin, (i32)window.Width - margin - width);
                 if (x < margin) x = margin;
-                i32 y = anchor.Bottom + Sp(4);
-                if (window.Height > 0 && y + Sp(130) > (i32)window.Height - margin) y = max(margin, anchor.Top - Sp(130) - Sp(4));
+                i32 y = anchor.Bottom + gap;
+                if (window.Height > 0 && y + Sp(130) > (i32)window.Height - margin) y = max(margin, anchor.Top - Sp(130) - gap);
 
                 Layer layer = GetCurrentFloatingLayer();
                 if (layer == Layer::Normal) layer = Layer::Popup;
@@ -2076,8 +2134,8 @@ namespace UI::Markdown
                     .Material()
                     .BoxShadow(Theme::Shadow(Theme::Elevation::Floating))
                     .Column()
-                    .Gap(Sp(8))
-                    .Padding(Sp(10))
+                    .Gap(Sp(Theme::Spacing::M))
+                    .Padding(Sp(Theme::Spacing::ML))
                     .Width(SizePixels((u16)width))
                     .Position(Position::Absolute)
                     .Inset(Inset(y, InsetAuto, InsetAuto, x));
@@ -2106,7 +2164,7 @@ namespace UI::Markdown
                         TextInput::Options{}.Placeholder(S("https://example.com")).Width(SizeFill()));
                     const TextInput::Result txtRes = TextInput::Build(S("__w_link_text"), state->W.LinkTextInput,
                         TextInput::Options{}.Placeholder(S("Link text")).Width(SizeFill()));
-                    BeginContainer(S("__w_link_btns"), ElementOptions{}.Row().Gap(Sp(6)).JustifyContent(JustifyContent::End).Width(SizeFill()));
+                    BeginContainer(S("__w_link_btns"), ElementOptions{}.Row().Gap(Sp(Theme::Spacing::S)).JustifyContent(JustifyContent::End).Width(SizeFill()));
                     bool apply = urlRes.Submitted || txtRes.Submitted;
                     bool cancel = urlRes.Cancelled || txtRes.Cancelled || backdropClicked;
                     bool remove = false;
@@ -2158,7 +2216,7 @@ namespace UI::Markdown
                         TextInput::Options{}.Placeholder(S("Image URL or path")).Width(SizeFill()));
                     const TextInput::Result altRes = TextInput::Build(S("__w_image_alt"), state->W.ImageAltInput,
                         TextInput::Options{}.Placeholder(S("Alt text")).Width(SizeFill()));
-                    BeginContainer(S("__w_image_btns"), ElementOptions{}.Row().Gap(Sp(6)).JustifyContent(JustifyContent::End).Width(SizeFill()));
+                    BeginContainer(S("__w_image_btns"), ElementOptions{}.Row().Gap(Sp(Theme::Spacing::S)).JustifyContent(JustifyContent::End).Width(SizeFill()));
                     bool apply = urlRes.Submitted || altRes.Submitted;
                     bool cancel = urlRes.Cancelled || altRes.Cancelled || backdropClicked;
                     if (Button::Build(S("__w_image_apply"), SString_Literal(GetArena(), S("Apply")), Button::Options{}.Primary().Small()).Activated())
@@ -2208,7 +2266,7 @@ namespace UI::Markdown
 
                 const Point32 mouse = GetMousePositionInScrollSpace(&canvas);
                 const W::RenderCallbacks cbs = CallbacksOf(state);
-                const W::HitResult hit = W::HitTest(&state->W.Doc, mouse, theme, cbs, content, state->W.ScrollY);
+                const W::HitResult hit = W::HitTest(&state->W.Doc, mouse, theme, cbs, content, ScrollPixels(*state));
 
                 state->W.HoveredLink = hit.LinkUrl;
                 state->W.HoveredImage = hit.ImageUrl;
@@ -2401,6 +2459,7 @@ namespace UI::Markdown
                     .Overflow(Overflow::Hidden)
                     .Clickable(!disabled).Hoverable(!disabled)
                     .SuppressHoverOverlay().SuppressPressedOverlay().SuppressKeyboardFocusRing();
+                canvasOpts.Behavior.ScrollChaining = options.Behavior.ScrollChaining;
                 canvasOpts.Behavior.KeyboardFocusable = canvasFocus.Behavior.KeyboardFocusable.Or(!disabled);
                 canvasOpts.Behavior.KeyboardActivatable = canvasFocus.Behavior.KeyboardActivatable.Or(!disabled);
                 canvasOpts.Behavior.AcceptsText = canvasFocus.Behavior.AcceptsText.Or(!disabled);
@@ -2417,6 +2476,11 @@ namespace UI::Markdown
                 const f32 vpH = (f32)max(0, content.Bottom - content.Top);
                 if (vpW > 0.0f) state->W.ViewportWidth = vpW;
                 if (vpH > 0.0f) state->W.ViewportHeight = vpH;
+                else if (!state->W.ViewportMeasured)
+                {
+                    state->W.ViewportMeasured = true;
+                    RequestNextFrame(FrameReason::Layout);
+                }
 
                 if (options._AutoFocus && !state->W.AutoFocusApplied && !disabled)
                 {
@@ -2430,10 +2494,10 @@ namespace UI::Markdown
 
                 ConsumeScrollEvents(canvas.ID, ScrollAxes::Vertical, [&](const Event& evt, WheelDelta delta)
                 {
-                    const f32 step = evt.IsPreciseScroll() ? 1.0f : theme.LineHeight * 3.0f;
-                    state->W.ScrollY -= delta.Y * step;
-                    ClampScroll(state);
+                    if (delta.Y != 0.0f)
+                        ScrollCore::ApplyDelta(&state->W.ScrollY, delta.Y, 0.0f, MaxScroll(*state), !evt.IsPreciseScroll());
                 });
+                ScrollCore::Advance(&state->W.ScrollY);
 
                 const ElementResult canvasRes = ResultFromElement(&canvas);
                 const bool focused = !disabled && canvasRes.IsKeyboardActive();
@@ -2448,24 +2512,20 @@ namespace UI::Markdown
                 }
 
                 if (state->W.ViewportWidth > 0.0f)
-                    W::LayoutDocument(&state->W.Doc, state->W.ViewportWidth, theme, cbs, state->W.ScrollY, max(state->W.ViewportHeight, theme.LineHeight));
+                    W::LayoutDocument(&state->W.Doc, state->W.ViewportWidth, theme, cbs, ScrollPixels(*state), max(state->W.ViewportHeight, theme.LineHeight));
 
                 if (state->W.CaretMoved)
                 {
                     RevealCaret(state, theme);
                     state->W.CaretMoved = false;
                 }
-                ClampScroll(state);
                 if (state->PendingScroll)
                 {
-                    const W::Pos target = W::OffsetToPos(state->W.Doc, state->PendingScroll->Offset);
-                    const Rect32 origin = { 0, 0, (i32)max(1.0f, state->W.ViewportWidth), (i32)max(1.0f, state->W.ViewportHeight) };
-                    const Rect32 rect = W::CaretRect(&state->W.Doc, target, theme, origin, 0.0f);
-                    state->W.ScrollY = Internal::RevealScrollOffset(state->W.ScrollY, (f32)rect.Top, (f32)rect.Bottom,
-                        max(state->W.ViewportHeight, theme.LineHeight), state->PendingScroll->Alignment);
-                    ClampScroll(state);
+                    RevealPos(state, W::OffsetToPos(state->W.Doc, state->PendingScroll->Offset), theme, state->PendingScroll->Alignment);
                     state->PendingScroll = {};
                 }
+                ClampScroll(state);
+                SyncScrollCanvas(*state, &canvas);
 
                 if (!options._Bare) Internal::ApplyFocusedBorder(outer, focused);
 
@@ -2491,18 +2551,18 @@ namespace UI::Markdown
 
                 BuildCodeOverlays(state, canvas, theme, disabled);
 
-                if (state->W.Doc.TotalHeight > state->W.ViewportHeight + 1.0f && state->W.ViewportHeight > 0.0f)
+                if (MaxScroll(*state) > 1.0f && state->W.ViewportHeight > 0.0f)
                 {
                     const ScrollbarResult sb = Scrollbar(S("__md_scrollbar"), ScrollbarParams{
                         .ViewportExtent = state->W.ViewportHeight,
                         .ContentExtent = state->W.Doc.TotalHeight,
-                        .ScrollPixels = state->W.ScrollY,
+                        .ScrollPixels = ScrollPixels(*state),
                         .MinThumbDesign = c_minThumbDesign,
                     });
                     if (sb.Changed)
                     {
-                        state->W.ScrollY = sb.ScrollPixels;
-                        ClampScroll(state);
+                        SnapScroll(state, sb.ScrollPixels);
+                        SyncScrollCanvas(*state, &canvas);
                     }
                 }
 
@@ -2540,7 +2600,10 @@ namespace UI::Markdown
                 state->W.ImagePopoverOpen = false;
                 W::Release(&state->W.Doc);
                 state->W.Ready = false;
-                state->W.ScrollY = 0.0f;
+                state->W.ScrollY = {};
+                state->W.ViewportWidth = 0.0f;
+                state->W.ViewportHeight = 0.0f;
+                state->W.ViewportMeasured = false;
                 state->W.LangBlockId = 0;
             }
 
@@ -2627,11 +2690,7 @@ namespace UI::Markdown
             {
                 if (!state->W.Ready || state->W.ViewportHeight <= 0.0f) return false;
                 const W::Theme theme = WysiwygView::BuildTheme(*state, state->CodeHeader != 0);
-                const W::Pos pos = W::OffsetToPos(state->W.Doc, offset);
-                const Rect32 origin = { 0, 0, (i32)max(1.0f, state->W.ViewportWidth), (i32)max(1.0f, state->W.ViewportHeight) };
-                const Rect32 rect = W::CaretRect(&state->W.Doc, pos, theme, origin, 0.0f);
-                state->W.ScrollY = Internal::RevealScrollOffset(state->W.ScrollY, (f32)rect.Top, (f32)rect.Bottom, state->W.ViewportHeight, alignment);
-                WysiwygView::ClampScroll(state);
+                WysiwygView::RevealPos(state, W::OffsetToPos(state->W.Doc, offset), theme, alignment);
                 RequestNextFrame(FrameReason::Input);
                 return true;
             }
@@ -2738,7 +2797,7 @@ namespace UI::Markdown
             WysiwygView::EnsureDoc(state);
             W::Parse(&state->W.Doc, text, length);
             state->W.LangBlockId = 0;
-            state->W.ScrollY = 0.0f;
+            state->W.ScrollY = {};
             ++state->TextRevision;
             ++state->ContentVersion;
             return;
@@ -2815,7 +2874,7 @@ namespace UI::Markdown
             if (!canvas) return {};
             const W::Theme theme = WysiwygView::BuildTheme(*state, state->CodeHeader != 0);
             const W::Pos pos = W::OffsetToPos(state->W.Doc, offset);
-            const Rect32 local = W::CaretRect(const_cast<W::Doc*>(&state->W.Doc), pos, theme, canvas->Geometry.ContentRect, state->W.ScrollY);
+            const Rect32 local = W::CaretRect(const_cast<W::Doc*>(&state->W.Doc), pos, theme, canvas->Geometry.ContentRect, WysiwygView::ScrollPixels(*state));
             return Internal::WindowRect(canvas, local);
         }
         if (offset > state->Length() || state->LayoutVersion != state->ContentVersion) return {};

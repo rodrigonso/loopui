@@ -1052,6 +1052,68 @@ namespace UiTests
         Close(app);
     }
 
+    struct WysiwygScrollApp
+    {
+        static inline UI::Markdown::State* View = nullptr;
+
+        static void Initialize(SArena*, SArena*, const SChar*) { View = UI::Markdown::MakeState(); }
+        static void Shutdown() { UI::Markdown::ReleaseState(View); }
+
+        static void Build()
+        {
+            UI::BeginContainer(S("page"), UI::ElementOptions{}.Column().Width(UI::SizeFill()).Height(UI::SizeFill())
+                .Overflow(UI::Overflow::Scroll).Padding(8).Gap(12));
+            UI::Markdown::Build(S("doc"), View, UI::Markdown::Options{}.Mode(UI::Markdown::Mode::Wysiwyg)
+                .Width(UI::SizeFill()).Height(UI::SizePixels(180)).FlexShrink(0));
+            UI::MakeElement(S("tail"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(400)).FlexShrink(0));
+            UI::EndContainer();
+        }
+    };
+
+    void Markdown_WysiwygWheel_ScrollsContentAndChainsAtEnds()
+    {
+        Session* app = OpenFor<WysiwygScrollApp>({ 360, 260 });
+        Automation::Engine* engine = app->Engine;
+
+        SChar body[4096] = {};
+        for (u32 i = 0; i < 30; ++i)
+        {
+            SChar line[64];
+            SStr_Format(line, S("Paragraph %u with enough text to scroll.\n\n"), i);
+            SStr_Append(body, line);
+        }
+        UI::Markdown::SetText(WysiwygScrollApp::View, body, SStr_Length(body));
+        DO(engine, "step 3");
+
+        const Opt<Rect32> start0 = UI::Markdown::OffsetRect(WysiwygScrollApp::View, 0);
+        CHECK(start0.Set);
+        DO(engine, "assert __md_canvas layout.overflow == scroll");
+        DO(engine, "assert page scroll.y == 0");
+
+        DO(engine, "scroll doc --by 0,120 --wait");
+        const Opt<Rect32> afterDown = UI::Markdown::OffsetRect(WysiwygScrollApp::View, 0);
+        CHECK(afterDown && afterDown->Top < start0->Top - 40);
+        DO(engine, "assert page scroll.y == 0");
+
+        DO(engine, "scroll doc --by 0,-120 --wait");
+        const Opt<Rect32> afterUp = UI::Markdown::OffsetRect(WysiwygScrollApp::View, 0);
+        CHECK(afterUp && abs(afterUp->Top - start0->Top) <= 2);
+        DO(engine, "assert page scroll.y == 0");
+
+        DO(engine, "scroll doc --by 0,5000 --wait");
+        DO(engine, "assert page scroll.y == 0");
+        DO(engine, "scroll doc --by 0,120 --wait");
+        DO(engine, "assert page scroll.y == 120");
+
+        UI::Markdown::SetText(WysiwygScrollApp::View, S("Short line"), 10);
+        DO(engine, "scroll page --by 0,-5000 --wait");
+        DO(engine, "assert page scroll.y == 0");
+        DO(engine, "assert __md_canvas layout.overflow == hidden");
+        DO(engine, "scroll page --by 0,120 --wait");
+        DO(engine, "assert page scroll.y == 120");
+        Close(app);
+    }
+
     struct MarkdownPagesApp
     {
         static inline UI::Markdown::State* Pages[80] = {};
