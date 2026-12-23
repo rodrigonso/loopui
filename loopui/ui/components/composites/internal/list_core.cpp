@@ -552,7 +552,7 @@ namespace UI::ListCore
             return ScrollCore::Clamp(metrics, { row, offset });
         }
 
-        i64 BeginMeasuredRows(State* state, ScrollCore::Pt top)
+        i64 BeginMeasuredRows(State* state, const ScrollCore::Metrics& metrics, ScrollCore::Pt top)
         {
             const f32 viewport = EffectiveViewportHeight(state);
             const f32* heights = state->Extents.Extents;
@@ -575,11 +575,14 @@ namespace UI::ListCore
             }
             state->_FrameBuiltBottom = state->_FrameHeldTop;
 
+            const f32 halfViewport = viewport * 0.5f;
+            const f32 tailRoom = state->FollowEnd ? 0.0f : max(0.0f, ScrollCore::Distance(metrics, top, ScrollCore::MaxPt(metrics)));
+            const f32 reserve = max(assumed, max(0.0f, halfViewport - tailRoom));
             i64 first = max(0LL, top.Idx - 1);
             f32 above = top.Off;
-            for (i64 row = top.Idx - 1; row >= 0 && above < max(viewport * 0.5f, assumed); --row)
+            for (i64 row = top.Idx - 1; row >= 0 && above < max(halfViewport, reserve); --row)
             {
-                if (unmeasured(row) || above < assumed) first = row;
+                if (unmeasured(row) || above < reserve) first = row;
                 above += heights[row];
             }
             return first;
@@ -603,21 +606,22 @@ namespace UI::ListCore
             RefreshMetrics(state);
             state->FollowEnd = TargetsEnd(state, metrics);
 
+            if (state->ItemCount <= 0) return 0.0f;
             const ScrollCore::Pt top = ScrollCore::Displayed(metrics, state->Scroll);
-            if (top.Idx < state->_FrameFirstVisible)
-            {
-                UI::RequestNextFrame(UI::FrameReason::Layout);
-                return 0.0f;
-            }
-            f32 offset = top.Off;
-            for (i64 row = state->_FrameFirstVisible; row < top.Idx; ++row) offset += state->Extents.Extents[row];
-            return offset;
+            if (top.Idx < state->_FrameFirstVisible) UI::RequestNextFrame(UI::FrameReason::Layout);
+            return ScrollCore::Distance(metrics, { state->_FrameFirstVisible, 0.0f }, top);
         }
 
-        void PlaceSlice(Element* scroll, f32 offset)
+        void PlaceSlice(Element* scroll, Element* wrapper, f32 offset)
         {
-            scroll->Scroll.TargetY = scroll->Scroll.PositionY = offset;
-            scroll->Scroll.Transform.TranslateY = (i32)offset;
+            const f32 scrollOffset = max(0.0f, offset);
+            scroll->Scroll.TargetY = scroll->Scroll.PositionY = scrollOffset;
+            scroll->Scroll.Transform.TranslateY = (i32)roundf(scrollOffset);
+            if (!wrapper) return;
+            const f32 gap = roundf(max(0.0f, -offset));
+            const u16 marginTop = (u16)min(gap, (f32)UINT16_MAX);
+            wrapper->Layout.Margin.Top = marginTop;
+            wrapper->VisualTransform.TranslateY = gap - (f32)marginTop;
         }
 
         f32 MaxScrollX(const State* state) { return max(0.0f, state->ContentWidth - state->ViewportWidth); }
@@ -1089,7 +1093,7 @@ namespace UI::ListCore
 
         const ScrollCore::Pt top = ScrollCore::Displayed(metrics, state->Scroll);
         VisibleRange resolvedRange = {};
-        if (state->Measured) resolvedRange.First = resolvedRange.Last = BeginMeasuredRows(state, top);
+        if (state->Measured) resolvedRange.First = resolvedRange.Last = BeginMeasuredRows(state, metrics, top);
         else resolvedRange = ResolveVisibleRange(metrics, top);
         state->_FrameFirstVisible = resolvedRange.First;
         state->_FrameLastVisible = resolvedRange.Last;
@@ -1101,7 +1105,7 @@ namespace UI::ListCore
             scroll.DataAs<Result>() = { state->ItemCount, resolvedRange.First, resolvedRange.Last };
         }
 
-        PlaceSlice(&scroll, resolvedRange.OffsetPixels);
+        if (!state->Measured) PlaceSlice(&scroll, nullptr, resolvedRange.OffsetPixels);
 
         ApplyHorizontalScroll(&scroll, state->ScrollX);
         const f32 targetY = ScrollCore::ToPixels(metrics, state->Scroll.Target);
@@ -1165,7 +1169,7 @@ namespace UI::ListCore
         EndParent();
         if (state->Measured)
         {
-            PlaceSlice(scroll, SettleMeasuredRows(state));
+            PlaceSlice(scroll, state->_FrameWrapper, SettleMeasuredRows(state));
             if (scroll->Is<Result>()) scroll->DataAs<Result>().LastVisibleRow = state->_FrameLastVisible;
         }
         state->_RenderedScrollY = state->ScrollPixels;

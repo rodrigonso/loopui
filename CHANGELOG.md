@@ -80,6 +80,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - `loopui reload` keeps the app's local time moving instead of returning it to the launch time.
 - On Windows, long `loopui start` and `loopui test` runs no longer build up about 25 MB of extra graphics
   driver memory. Apps in real windows were not affected.
+- Collapsing or shrinking a row at or near the bottom of `UI::ChatView` no longer jumps the transcript upward to
+  `scrollY = 0` or flashes a blank gap at the bottom for a frame.
 
 ## [0.8.0] - 2026-12-21
 
