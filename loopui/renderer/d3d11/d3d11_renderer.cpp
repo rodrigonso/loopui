@@ -862,6 +862,10 @@ namespace Renderer
             RECT sourceRect = { 0, 0, (LONG)sz.Width, (LONG)sz.Height };
             target->PresentationSurface->SetSourceRect(&sourceRect);
         }
+        else
+        {
+            ctx->Flush();
+        }
 
         bool presented = true;
         const HRESULT hrSubmit = target->NativeWindow ? deviceResources->PresentationManager->Present()

@@ -55,6 +55,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 - Files an app or script writes under the project's `build` directory no longer cause `stale_build`.
 - `loopui reload` keeps the app's local time moving instead of returning it to the launch time.
+- On Windows, long `loopui start` and `loopui test` runs no longer build up about 25 MB of extra graphics
+  driver memory. Apps in real windows were not affected.
 
 ## [0.8.0] - 2026-12-21
 
