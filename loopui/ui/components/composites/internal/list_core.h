@@ -149,7 +149,7 @@ namespace UI::ListCore
     u64 MeasuredRowKey(const State* state, i64 rowIndex);
     void FindMeasuredRow(const State* state, u64 key, i64* row);
     void ScrollToEnd(State* state);
-    void ScrollToRow(State* state, u64 key, bool toEnd);
+    void ScrollToRow(State* state, u64 key, ScrollAlignment alignment = ScrollAlignment::Start);
     void HoldRow(State* state, u64 key);
     bool FollowsEnd(const State* state);
 

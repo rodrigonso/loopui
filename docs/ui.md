@@ -399,16 +399,22 @@ if (result.ClickedUrl) OpenLink(result.ClickedUrl);
 - `SetText` parses and lays out only what changed. For text that is still arriving, call `Append` for each
   chunk and `Finish` at the end.
 - Links are reported, not opened. Check `ClickedUrl` before you follow it: documents can come from anywhere.
+- `ScrollToOffset` scrolls an ancestor container (including `UI::ChatView` and virtualized lists, or the editor
+  while editing) to reveal a source offset with `UI::ScrollAlignment` (`Nearest`, `Start`, `Center` or `End`).
+  `OffsetRect` returns that offset's rectangle in window coordinates.
 - Copying gives the text as shown. `CopyMarkdown` copies its source instead.
 - `SelectAll`, `ClearSelection`, `SelectedText` and `SelectedMarkdown` are for your own menus and buttons. The
   text they return lasts until the end of the frame.
-- `CodeHeaders` adds a row above code blocks with the language and a copy button.
+- `CodeHeaders` adds a row above code blocks with the language and a copy button. `CodeFontSize` sets the font
+  size of inline code and code blocks instead of the default 92% of body text.
 - HTML and tables with more than 32 columns show as text.
 - Only the 32 documents read last keep their layout, so many documents cost little more than their text.
 
 ### Images in Markdown
 
-Images on a line of their own come from a callback. Images within a line show their description.
+Images on a line of their own come from a callback. Images within a line show their description. Clicking or
+hovering an image that is not inside a link reports its URL in `Result::ClickedImageUrl` and
+`Result::HoveredImageUrl`; linked images report the link in `ClickedUrl` and `HoveredUrl`.
 
 ```cpp
 UI::Markdown::ImageSource FindImage(void* userData, const SChar* url)
@@ -431,7 +437,7 @@ the source.
 - Markers are hidden, and typing one formats the text. `ShowMarkers` shows them, and tables as source.
 - Enter or a double click opens the source of a table or image. Escape closes it.
 - Enter continues a list or quote, Tab and Shift+Tab nest list items, and clicking a task's box checks it.
-- Ctrl+click (Cmd+click on macOS) reports a link.
+- Ctrl+click (Cmd+click on macOS) reports a link or image.
 - `ToggleFormat` and `SetHeading` format the selection, for toolbars.
 - `Editor` returns the `UI::TextEditor` state, for the find bar, selection and scrolling.
 - `SetText` clears the undo history. Switching `ReadOnly` keeps it.
@@ -472,7 +478,7 @@ if (!result.AtEnd && JumpButton()) UI::ChatView::ScrollToEnd(chat);
 
 - It follows the newest message until the user scrolls up, and again once they return to the end.
 - Keys must be unique, nonzero and stay with their message, so that older ones can be added above.
-- `ScrollToRow` goes to a message by its key.
+- `ScrollToRow` goes to a message by its key using `UI::ScrollAlignment` (`Start`, `Center`, `End` or `Nearest`).
 - `NearStart` is true while less than one screen is left above.
 - `MarkdownAt` returns a message's document, or null, and lets people select and copy across messages. It is also
   asked for messages out of view. Only read-only `UI::Markdown` takes part.
@@ -519,7 +525,7 @@ Gallery's **ChatView** page adds a message box, tool calls that expand, this men
 
 ## Text highlights
 
-`TextEditor` and `TextInput` take a callback that colours the visible text during `Build`:
+`TextEditor`, `TextInput` and `Markdown` take a callback that colours the visible text:
 
 ```cpp
 void Highlight(void* ctx, const UI::TextVisibleRange& range, UI::TextHighlightSink* sink)

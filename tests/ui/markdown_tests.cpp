@@ -51,11 +51,14 @@ namespace UiTests
             "The end, with a [reference][ref].\n");
 
         static inline UI::Markdown::State* View = nullptr;
+        static inline UI::TextHighlightCallback TextHighlights = nullptr;
         static inline UI::Markdown::CodeHighlighter Highlighter = nullptr;
+        static inline u16 CodeFontSize = 0;
         static inline bool CopyMarkdown = false;
         static inline bool CodeHeaders = false;
         static inline UI::Markdown::Actions Actions = {};
         static inline SChar Clicked[128] = {};
+        static inline SChar ClickedImage[128] = {};
         static inline bool Editing = false;
         static inline bool ShowMarkers = false;
         static inline u32 Changes = 0;
@@ -67,11 +70,14 @@ namespace UiTests
         static void Initialize(SArena*, SArena*, const SChar*)
         {
             View = UI::Markdown::MakeState();
+            TextHighlights = nullptr;
             Highlighter = nullptr;
+            CodeFontSize = 0;
             CopyMarkdown = false;
             CodeHeaders = false;
             Actions = UI::Markdown::RegisterActions();
             Clicked[0] = 0;
+            ClickedImage[0] = 0;
             Editing = false;
             ShowMarkers = false;
             Changes = 0;
@@ -105,9 +111,11 @@ namespace UiTests
             UI::BeginContainer(S("scroll"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(8)
                 .Overflow(Editing ? UI::Overflow::Visible : UI::Overflow::Scroll));
             const UI::Markdown::Result result = UI::Markdown::Build(S("doc"), View,
-                UI::Markdown::Options{}.ReadOnly(!Editing).CopyMarkdown(CopyMarkdown).CodeHeaders(CodeHeaders).ShowMarkers(ShowMarkers).CodeHighlights(Highlighter).Images(Loader).Shortcuts(Actions).Bare());
+                UI::Markdown::Options{}.ReadOnly(!Editing).CopyMarkdown(CopyMarkdown).CodeHeaders(CodeHeaders).CodeFontSize(CodeFontSize)
+                    .ShowMarkers(ShowMarkers).Highlights(TextHighlights).CodeHighlights(Highlighter).Images(Loader).Shortcuts(Actions).Bare());
             Changes += result.Changed;
             if (result.ClickedUrl) SStr_Format(Clicked, S("%ls"), result.ClickedUrl);
+            if (result.ClickedImageUrl) SStr_Format(ClickedImage, S("%ls"), result.ClickedImageUrl);
             UI::EndContainer();
         }
 
@@ -211,6 +219,13 @@ namespace UiTests
         {
             const bool same = SStr_Compare(Clicked, url) == 0;
             Clicked[0] = 0;
+            return same;
+        }
+
+        static bool WasImageClicked(const SChar* url)
+        {
+            const bool same = SStr_Compare(ClickedImage, url) == 0;
+            ClickedImage[0] = 0;
             return same;
         }
     };
@@ -939,6 +954,183 @@ namespace UiTests
         CHECK(MarkdownApp::Selects(5, 12) && end() == drawn);
         DO(engine, "key backspace");
         CHECK(MarkdownApp::Shows(S("top\n\n|\n\nend")));
+        Close(app);
+    }
+
+    void Markdown_Images_ReportClicksWithoutBreakingLinks()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
+        Automation::Engine* engine = app->Engine;
+        MarkdownApp::Loader = MarkdownApp::FindPicture;
+        MarkdownApp::Picture = { .Handle = MarkdownApp::MakePicture(), .Width = 100, .Height = 80 };
+        MarkdownApp::Load(app, S("![a cat](https://img.example/cat.png)\n\nend"));
+
+        DO(engine, "hover doc --offset 40,40");
+        DO(engine, "assert doc hoveredImage == https://img.example/cat.png");
+        DO(engine, "assert doc hoveredLink == null");
+        DO(engine, "click doc --offset 40,40");
+        CHECK(MarkdownApp::WasImageClicked(S("https://img.example/cat.png")));
+        CHECK(MarkdownApp::WasClicked(S("")));
+
+        DO(engine, "drag doc --offset 10,40 --by 70,0");
+        CHECK(MarkdownApp::WasImageClicked(S("")));
+
+        MarkdownApp::Load(app, S("[![a cat](https://img.example/cat.png)](https://link.example)\n\nend"));
+        DO(engine, "hover doc --offset 40,40");
+        DO(engine, "assert doc hoveredLink == https://link.example");
+        DO(engine, "assert doc hoveredImage == null");
+        DO(engine, "click doc --offset 40,40");
+        CHECK(MarkdownApp::WasClicked(S("https://link.example")));
+        CHECK(MarkdownApp::WasImageClicked(S("")));
+
+        MarkdownApp::Picture = {};
+        MarkdownApp::Load(app, S("![missing cat](https://img.example/missing.png) and [![linked](https://img.example/in.png)](https://out.example)"));
+        DO(engine, "click doc --offset 20,10");
+        CHECK(MarkdownApp::WasImageClicked(S("https://img.example/missing.png")));
+        CHECK(MarkdownApp::WasClicked(S("")));
+
+        MarkdownApp::Picture = { .Handle = MarkdownApp::MakePicture(), .Width = 100, .Height = 80 };
+        MarkdownApp::EditAt(app, S("top\n\n![a cat](https://img.example/edit.png)\n\nend"), 0);
+        DO(engine, "click doc --offset 40,80");
+        CHECK(MarkdownApp::WasImageClicked(S("")));
+        DO(engine, "click doc --offset 40,80 --modifiers primary");
+        CHECK(MarkdownApp::WasImageClicked(S("https://img.example/edit.png")));
+        Close(app);
+    }
+
+    void Markdown_CodeFontSize_ScalesBlocksAndInlineCode()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 360, 400 });
+        MarkdownApp::Load(app, S(
+            "# Heading `code`\n\n"
+            "Inline `snippet` here.\n\n"
+            "```\n"
+            "alpha beta gamma delta epsilon zeta eta theta iota kappa\n"
+            "one two three four five six seven eight nine ten eleven\n"
+            "```\n\n"
+            "| `a` | `b` |\n|---|---|\n| `1` | `2` |"));
+        const i32 defaultHeight = MarkdownApp::Height(app);
+
+        MarkdownApp::CodeFontSize = 28;
+        DO(app->Engine, "step 2");
+        const i32 largeHeight = MarkdownApp::Height(app);
+        CHECK(largeHeight > defaultHeight + 30);
+        CHECK(MarkdownApp::LooksFresh(app));
+
+        MarkdownApp::CodeFontSize = 8;
+        DO(app->Engine, "step 2");
+        const i32 smallHeight = MarkdownApp::Height(app);
+        CHECK(smallHeight < defaultHeight - 10);
+        CHECK(MarkdownApp::LooksFresh(app));
+        Close(app);
+    }
+
+    void Markdown_Highlights_PaintProseCodeAndTablesInEitherMode()
+    {
+        static u64 s_revision = 0;
+        static u32 s_textLength = 0;
+        s_revision = 0;
+        s_textLength = 0;
+        Session* app = OpenFor<MarkdownApp>({ 360, 300 });
+        MarkdownApp::Highlighter = [](void*, const UI::Markdown::CodeBlock& code, UI::TextHighlightSink* sink)
+        {
+            sink->Add({ .Start = code.Visible.Start, .Length = code.Visible.Length, .TextColor = Color(255, 0, 0) });
+        };
+        MarkdownApp::TextHighlights = [](void*, const UI::TextVisibleRange& range, UI::TextHighlightSink* sink)
+        {
+            s_revision = range.Revision;
+            s_textLength = range.TextLength;
+            for (u32 i = 0; i + 2 <= range.TextLength; ++i)
+                if (range.Text[i] == 0x2588 && range.Text[i + 1] == 0x2588)
+                    sink->Add({ .Start = i, .Length = 2, .TextColor = Color(0, 220, 0), .BackgroundColor = Color(0, 0, 220) });
+        };
+        const SChar* text = S("\u2588\u2588 prose\n\n```\n\u2588\u2588\n```\n\n| h |\n|---|\n| \u2588\u2588 |");
+        for (const bool editing : { false, true })
+        {
+            MarkdownApp::Editing = editing;
+            MarkdownApp::Load(app, text);
+            CHECK(s_textLength == SStr_Length(text));
+            const Rect32 doc = QueryBorderBox(app->Engine, S("doc"));
+            const SArenaTemp scratch = SArena_BeginScratch();
+            const Image::Pixels pixels = Host::ReadFrame(app->Host, { doc.Left, doc.Top, doc.Left + 80, doc.Bottom }, scratch.Arena);
+            u32 greenBands = 0;
+            bool inGreen = false;
+            for (u32 y = 0; y < pixels.Height; ++y)
+            {
+                bool rowGreen = false;
+                const u8* row = pixels.Data + y * pixels.Stride;
+                for (u32 x = 0; x < pixels.Width; ++x)
+                {
+                    const u8* p = row + x * 4;
+                    if (p[1] > 160 && p[0] < 80) rowGreen = true;
+                }
+                if (rowGreen && !inGreen) ++greenBands;
+                inGreen = rowGreen;
+            }
+            SArena_EndScratch(scratch);
+            CHECK(greenBands >= 3);
+        }
+        const u64 before = s_revision;
+        MarkdownApp::Editing = false;
+        MarkdownApp::Load(app, S("\u2588\u2588 changed"));
+        CHECK(s_revision != before);
+        Close(app);
+    }
+
+    void Markdown_ScrollToOffset_RevealsOffsetWithAlignment()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 360, 200 });
+        SChar body[4096] = {};
+        u32 target = 0;
+        u32 second = 0;
+        for (u32 i = 0; i < 40; ++i)
+        {
+            if (i == 20) target = SStr_Length(body);
+            if (i == 32) second = SStr_Length(body);
+            SChar line[48];
+            SStr_Format(line, S("## Section %u\nParagraph text for section %u.\n\n"), i, i);
+            SStr_Append(body, line);
+        }
+        const u32 bodyLen = SStr_Length(body);
+        const auto view = [&] { return QueryBorderBox(app->Engine, S("scroll")); };
+
+        UI::Markdown::SetText(MarkdownApp::View, body, bodyLen);
+        UI::Markdown::ScrollToOffset(MarkdownApp::View, target, UI::ScrollAlignment::Start);
+        DO(app->Engine, "step 3");
+        const Rect32 v = view();
+        const Opt<Rect32> atStart = UI::Markdown::OffsetRect(MarkdownApp::View, target);
+        CHECK(atStart && abs(atStart->Top - (v.Top + 8)) <= 4);
+
+        UI::Markdown::ScrollToOffset(MarkdownApp::View, target, UI::ScrollAlignment::Center);
+        DO(app->Engine, "step 2");
+        const Opt<Rect32> atCenter = UI::Markdown::OffsetRect(MarkdownApp::View, target);
+        const i32 mid = (v.Top + v.Bottom) / 2;
+        CHECK(atCenter && abs((atCenter->Top + atCenter->Bottom) / 2 - mid) <= 12);
+
+        UI::Markdown::ScrollToOffset(MarkdownApp::View, target, UI::ScrollAlignment::End);
+        DO(app->Engine, "step 2");
+        const Opt<Rect32> atEnd = UI::Markdown::OffsetRect(MarkdownApp::View, target);
+        CHECK(atEnd && abs(atEnd->Bottom - (v.Bottom - 8)) <= 6);
+
+        UI::Markdown::ScrollToOffset(MarkdownApp::View, second, UI::ScrollAlignment::Nearest);
+        DO(app->Engine, "step 2");
+        const Opt<Rect32> atNearest = UI::Markdown::OffsetRect(MarkdownApp::View, second);
+        CHECK(atNearest && atNearest->Top >= v.Top && atNearest->Bottom <= v.Bottom);
+
+        MarkdownApp::Editing = true;
+        UI::Markdown::SetText(MarkdownApp::View, S("Short"), 5);
+        DO(app->Engine, "step 2");
+        UI::Markdown::SetText(MarkdownApp::View, body, bodyLen);
+        UI::Markdown::ScrollToOffset(MarkdownApp::View, target, UI::ScrollAlignment::Start);
+        DO(app->Engine, "step 3");
+        const Opt<Rect32> editAtStart = UI::Markdown::OffsetRect(MarkdownApp::View, target);
+        CHECK(editAtStart && editAtStart->Top >= v.Top && editAtStart->Top <= v.Top + 24);
+
+        UI::Markdown::ScrollToOffset(MarkdownApp::View, second, UI::ScrollAlignment::Center);
+        DO(app->Engine, "step 2");
+        const Opt<Rect32> editAtCenter = UI::Markdown::OffsetRect(MarkdownApp::View, second);
+        CHECK(editAtCenter && abs((editAtCenter->Top + editAtCenter->Bottom) / 2 - mid) <= 16);
+
         Close(app);
     }
 

@@ -61,9 +61,7 @@ namespace UI::ChatView
     void ReleaseState(State* state);
 
     void ScrollToEnd(State* state);
-
-    enum class RowAlignment : u8 { Start, End };
-    void ScrollToRow(State* state, u64 key, RowAlignment alignment = RowAlignment::Start);
+    void ScrollToRow(State* state, u64 key, ScrollAlignment alignment = ScrollAlignment::Start);
     void HoldRow(State* state, u64 key);
 
     bool HasSelection(State* state);

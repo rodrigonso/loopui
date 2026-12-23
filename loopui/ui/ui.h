@@ -955,6 +955,8 @@ namespace UI
     bool IsMouseButtonDown(::Input::PointerButton button = ::Input::PointerButton::Left);
     bool IsKeyboardModality();
 
+    enum class ScrollAlignment : u8 { Nearest, Start, Center, End };
+
     void ScrollTo(ElementID ID, ScrollOffset target);
     bool ScrollIntoView(ElementID ID, ElementID outermost = {});
     void ReportScrollEnds(Element* element, bool atTop, bool atBottom, bool atLeft, bool atRight);

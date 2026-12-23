@@ -1203,6 +1203,7 @@ namespace UI
 
         void RetireElementInput(ElementID id)
         {
+            Internal::UnregisterScrollRectHandler(id);
             RetireElementFocus(id);
             auto& input = g_Context->Input;
             if (input.Drag.SourceID == id) CancelDrag(id);

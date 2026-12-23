@@ -139,7 +139,7 @@ namespace UiTests
             DO(app->Engine, "step 1");
             DO(app->Engine, "wait");
             CHECK(App::Top(key) == 30 && !App::g->Result.AtEnd);
-            UI::ChatView::ScrollToRow(App::g->Chat, key + 50, UI::ChatView::RowAlignment::End);
+            UI::ChatView::ScrollToRow(App::g->Chat, key + 50, UI::ScrollAlignment::End);
             DO(app->Engine, "step 1");
             DO(app->Engine, "wait");
             CHECK(App::Bottom(key + 50) == 420 && !App::g->Result.AtEnd);
@@ -149,6 +149,11 @@ namespace UiTests
         DO(app->Engine, "step 1");
         DO(app->Engine, "wait");
         CHECK(App::Bottom(691) == 420);
+
+        UI::ChatView::ScrollToRow(App::g->Chat, 900, UI::ScrollAlignment::Center);
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "wait");
+        CHECK(abs((App::Top(900) + App::Bottom(900)) / 2 - (30 + 420) / 2) <= 2 && !App::g->Result.AtEnd);
 
         UI::ChatView::ScrollToRow(App::g->Chat, App::c_streamKey);
         DO(app->Engine, "step 1");
@@ -655,6 +660,52 @@ namespace UiTests
         App::Drag(app, link, App::EndOf(29));
         App::Drag(app, App::StartOf(29), link);
         CHECK(App::g->Clicks == 1);
+        Close(app);
+    }
+
+    void ChatView_MarkdownScrollToOffset_RevealsMountedAndVirtualizedMessages()
+    {
+        using App = ChatSelectionApp;
+        Session* app = OpenFor<App>({ 480, 320 });
+        SChar tall[4096] = {};
+        u32 target = 0;
+        for (u32 i = 0; i < 30; ++i)
+        {
+            if (i == 15) target = SStr_Length(tall);
+            SChar line[48];
+            SStr_Format(line, S("## Section %u\nMessage body line %u.\n\n"), i, i);
+            SStr_Append(tall, line);
+        }
+        const u32 tallLen = SStr_Length(tall);
+        UI::Markdown::State* doc28 = App::MarkdownAt(27, nullptr);
+        UI::Markdown::State* doc5 = App::MarkdownAt(4, nullptr);
+        UI::Markdown::SetText(doc28, tall, tallLen);
+        UI::Markdown::SetText(doc5, tall, tallLen);
+        DO(app->Engine, "wait");
+
+        const Rect32 view = QueryBorderBox(app->Engine, S("chat"));
+        const i32 mid = (view.Top + view.Bottom) / 2;
+
+        UI::Markdown::ScrollToOffset(doc28, target, UI::ScrollAlignment::Center);
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "wait");
+        const Opt<Rect32> mountedCenter = UI::Markdown::OffsetRect(doc28, target);
+        CHECK(mountedCenter && abs((mountedCenter->Top + mountedCenter->Bottom) / 2 - mid) <= 12);
+        DO(app->Engine, "assert chat atEnd == false");
+
+        UI::Markdown::ScrollToOffset(doc28, target, UI::ScrollAlignment::Start);
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "wait");
+        const Opt<Rect32> mountedStart = UI::Markdown::OffsetRect(doc28, target);
+        CHECK(mountedStart && abs(mountedStart->Top - view.Top) <= 8);
+
+        CHECK(!UI::Markdown::OffsetRect(doc5, target));
+        UI::ChatView::ScrollToRow(App::g->Chat, 5);
+        UI::Markdown::ScrollToOffset(doc5, target, UI::ScrollAlignment::Center);
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "wait");
+        const Opt<Rect32> virtualizedCenter = UI::Markdown::OffsetRect(doc5, target);
+        CHECK(virtualizedCenter && abs((virtualizedCenter->Top + virtualizedCenter->Bottom) / 2 - mid) <= 12);
         Close(app);
     }
 }

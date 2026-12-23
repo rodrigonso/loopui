@@ -31,9 +31,16 @@ namespace UI::Markdown
         ImageSource Image = {};
     };
 
+    struct PendingScroll
+    {
+        u32 Offset = 0;
+        ScrollAlignment Alignment = ScrollAlignment::Nearest;
+        u8 Waits = 0;
+    };
+
     struct Interaction
     {
-        Opt<u32> HoveredLink = {};
+        Opt<u32> Hovered = {};
         Internal::LinkPress Press = {};
 
         ElementID Reader = {};
@@ -42,7 +49,7 @@ namespace UI::Markdown
         Opt<u32> CopiedCode = {};
         u64 CopiedUntilUs = 0;
 
-        Opt<u32> ClickedLink = {};
+        Opt<u32> Clicked = {};
         Opt<u32> PressedBox = {};
         Opt<TextRange> Opened = {};
         bool Opening = false;
@@ -68,7 +75,15 @@ namespace UI::Markdown
         Document Doc = {};
         u32 LinesWithoutLinks = 0;
         Edit Pending = {};
+        u64 TextRevision = 0;
         u64 EditorRevision = 0;
+        u64 ContentVersion = 1;
+        u64 LayoutVersion = 0;
+        u64 EditorBuiltVersion = 0;
+        bool ReaderLaidOut = false;
+        Opt<PendingScroll> PendingScroll = {};
+        f32 ReaderLineHeight = 0.0f;
+        Renderer::TextAlign ReaderAlign = {};
         bool Streaming = false;
 
         SArray<Embed> Embeds = {};
@@ -79,10 +94,13 @@ namespace UI::Markdown
         bool CopyMarkdown = false;
         bool FocusRequested = false;
         u16 CodeHeader = 0;
+        u16 CodeFontSize = 0;
         Renderer::FontSpec Font = {};
         Font::Family CodeFont = {};
         u64 FontGeneration = 0;
         Color TextColor = {};
+        TextHighlightCallback Highlights = nullptr;
+        void* HighlightsUserData = nullptr;
         CodeHighlighter CodeHighlights = nullptr;
         void* CodeHighlightsUserData = nullptr;
         ImageLoader Images = nullptr;
@@ -247,6 +265,13 @@ namespace UI::Markdown
                 return out;
             }
 
+            u16 CodeSize(const State& state, u16 fontSize)
+            {
+                if (!state.CodeFontSize) return max((u16)1, (u16)(fontSize * c_codeSize + 0.5f));
+                if (fontSize == state.Font.Size) return state.CodeFontSize;
+                return max((u16)1, (u16)((f32)fontSize * (f32)state.CodeFontSize / (f32)max(state.Font.Size, (u16)1) + 0.5f));
+            }
+
             TextSpan SpanOf(const State& state, const Inline& item, u16 fontSize)
             {
                 TextSpan span = { .Start = item.TextStart, .Length = item.TextEnd - item.TextStart };
@@ -257,7 +282,7 @@ namespace UI::Markdown
                 case InlineKind::Strike: span.Decorations = (u8)Renderer::TextDecoration_Strikethrough; break;
                 case InlineKind::Code:
                     span.FontFamily = state.CodeFont;
-                    span.FontSize = (u16)(fontSize * c_codeSize + 0.5f);
+                    span.FontSize = CodeSize(state, fontSize);
                     span.BackgroundColor = Theme::GetColor(Theme::ColorToken::SurfaceSubtle);
                     span.CornerRadius = Sp(4);
                     span.HorizontalPadding = Sp(2);
@@ -265,7 +290,7 @@ namespace UI::Markdown
                 case InlineKind::Link:
                 {
                     const bool focused = state.FocusedLink && state.FocusedLink.Value == item.Start;
-                    const bool active = focused || (state.HoveredLink && state.HoveredLink.Value == item.Start);
+                    const bool active = focused || (state.Hovered && state.Hovered.Value == item.Start);
                     const Color accent = Theme::GetColor(Theme::ColorToken::Accent);
                     span.TextColor = accent;
                     span.Decorations = (u8)Renderer::TextDecoration_Underline;
@@ -315,7 +340,7 @@ namespace UI::Markdown
                     if (IsCode(line) || tableSource)
                     {
                         span.FontFamily = state.CodeFont;
-                        span.FontSize = state.Em(c_codeSize);
+                        span.FontSize = CodeSize(state, state.Font.Size);
                     }
                     if (state.Editing && IsMarkup(line)) span.TextColor = Theme::GetColor(Theme::ColorToken::TextMuted);
                     SArray_Push(out, span);
@@ -335,23 +360,36 @@ namespace UI::Markdown
                 }
             }
 
-            LineRange LinesIn(const Document& document, u32 start, u32 end) { return { LineAt(document, start), LineAt(document, end) + 1 }; }
-
-            TextCore::FlattenedSpans Flatten(State& state, const SChar* text, LineRange lines, u32 start, u32 end, bool styles, SArena* arena)
+            void AddHighlights(const State& state, const TextCore::Layout& layout, LineRange lines, u32 start, u32 end,
+                TextCore::HighlightCollector* highlights)
             {
-                const SArenaTemp scratch = SArena_BeginScratch(arena);
-                SArray<TextSpan> spans = SArray_Make<TextSpan>(scratch.Arena);
-                AddSpans(state, text, lines, &spans);
-                TextCore::FlattenedSpans flat = {};
-                TextCore::FlattenSpans(arena, start, end, state.Font, {}, spans.Data, spans.Count, styles, &flat);
-                SArena_EndScratch(scratch);
-                return flat;
+                if (!state.Highlights || lines.First >= lines.End) return;
+                const u32 rangeStart = min(start, layout.TextLength);
+                const u32 rangeEnd = clamp(end, rangeStart, layout.TextLength);
+                highlights->Range = {
+                    .Text = layout.Text,
+                    .TextLength = layout.TextLength,
+                    .Start = rangeStart,
+                    .Length = rangeEnd - rangeStart,
+                    .FirstLine = lines.First,
+                    .LastLine = lines.End,
+                    .Revision = state.TextRevision,
+                };
+                TextHighlightSink sink = highlights->Sink();
+                state.Highlights(state.HighlightsUserData, highlights->Range, &sink);
             }
+
+            LineRange LinesIn(const Document& document, u32 start, u32 end) { return { LineAt(document, start), LineAt(document, end) + 1 }; }
 
             TextCore::ParagraphStyle StyleOf(State& state, const SChar* text, LineRange lines, u32 start, u32 end, SArena* arena)
             {
                 const SArray<TextCore::TextReplacement> replacements = ReplacementsIn(state, text, lines, start, end, arena).Items;
-                const TextCore::FlattenedSpans flat = Flatten(state, text, lines, start, end, true, arena);
+                const SArenaTemp scratch = SArena_BeginScratch(arena);
+                SArray<TextSpan> spans = SArray_Make<TextSpan>(scratch.Arena);
+                AddSpans(state, text, lines, &spans);
+                TextCore::FlattenedSpans flat = {};
+                TextCore::FlattenSpans(arena, start, end, state.Font, {}, spans.Data, spans.Count, true, &flat);
+                SArena_EndScratch(scratch);
                 for (u32 i = 0; i < flat.StyleCount; ++i) flat.Styles[i].Start -= start;
                 return { flat.Styles, flat.StyleCount, replacements.Data, replacements.Count };
             }
@@ -531,12 +569,16 @@ namespace UI::Markdown
                 return { .Cursor = TextCore::GetCursor(state.Shown()), .Mark = TextCore::GetMark(state.Shown()) };
             }
 
-            void DrawCell(State& state, const SChar* text, u32 line, const PlacedCell& cell)
+            void DrawCell(State& state, const SChar* text, u32 line, const PlacedCell& cell, const TextSpan* rowHighlights, u32 rowHighlightCount)
             {
                 const u32 start = cell.Source.Start;
                 const u32 end = cell.Source.End;
                 const SArenaTemp scratch = SArena_BeginScratch();
-                const TextCore::FlattenedSpans flat = Look::Flatten(state, text, { line, line + 1 }, start, end, false, scratch.Arena);
+                SArray<TextSpan> spans = SArray_Make<TextSpan>(scratch.Arena, 16 + rowHighlightCount);
+                Look::AddSpans(state, text, { line, line + 1 }, &spans);
+                for (u32 i = 0; i < rowHighlightCount; ++i) SArray_Push(&spans, rowHighlights[i]);
+                TextCore::FlattenedSpans flat = {};
+                TextCore::FlattenSpans(scratch.Arena, start, end, state.Font, {}, spans.Data, spans.Count, false, &flat);
                 for (u32 i = 0; i < flat.PaintCount; ++i) flat.Paints[i].Start -= start;
                 for (u32 i = 0; i < flat.BackgroundCount; ++i) flat.Backgrounds[i].Start -= start;
 
@@ -557,22 +599,41 @@ namespace UI::Markdown
 
             void DrawRow(State& state, const TextCore::Block& block, const Embed& table, u32 line, u32 row)
             {
-                const BlockKind kind = state.Doc.Lines.Data[line].Kind;
-                if (kind == BlockKind::TableDelimiter) return;
+                const Line& docLine = state.Doc.Lines.Data[line];
+                if (docLine.Kind == BlockKind::TableDelimiter) return;
                 const SChar* text = block.Layout->Text;
                 TextRange cells[MaxColumns];
                 const u32 columns = CellsOf(state, text, table, line, cells);
                 const Rect32 rect = TextCore::LineRect(block, row);
+                const i32 width = (i32)WidthOf(state, table, table.Widths);
+                SArenaTemp scratch = {};
+                const TextSpan* rowHighlights = nullptr;
+                u32 rowHighlightCount = 0;
+                if (state.Highlights)
+                {
+                    scratch = SArena_BeginScratch();
+                    TextCore::HighlightCollector highlights = {
+                        .Spans = SArray_Make<TextSpan>(scratch.Arena),
+                        .Lines = SArray_Make<TextCore::LineBand>(scratch.Arena),
+                    };
+                    Look::AddHighlights(state, *block.Layout, { line, line + 1 }, docLine.Start, docLine.End(), &highlights);
+                    for (u32 i = 0; i < highlights.Lines.Count; ++i)
+                        if (highlights.Lines.Data[i].LineIndex == line)
+                            Renderer::FillRect({ rect.Left, rect.Top, rect.Left + width, rect.Bottom }, highlights.Lines.Data[i].Fill);
+                    rowHighlights = highlights.Spans.Data;
+                    rowHighlightCount = highlights.Spans.Count;
+                }
                 i32 left = rect.Left;
                 for (u32 i = 0; i < columns; ++i)
                 {
                     const PlacedCell cell = PlaceCell(state, block, table, line, cells[i], i, rect, left);
-                    if (cell.Block.Layout) DrawCell(state, text, line, cell);
+                    if (cell.Block.Layout) DrawCell(state, text, line, cell, rowHighlights, rowHighlightCount);
                     left += table.Widths[i] + ColumnGap(state);
                 }
-                const bool header = kind == BlockKind::TableHeader;
+                if (scratch.Arena) SArena_EndScratch(scratch);
+                const bool header = docLine.Kind == BlockKind::TableHeader;
                 if (!header && line + 1 == table.Lines.End) return;
-                Renderer::FillRect({ rect.Left, rect.Bottom - 1, rect.Left + (i32)WidthOf(state, table, table.Widths), rect.Bottom },
+                Renderer::FillRect({ rect.Left, rect.Bottom - 1, rect.Left + width, rect.Bottom },
                     Theme::GetColor(header ? Theme::ColorToken::BorderStrong : Theme::ColorToken::Border));
             }
 
@@ -698,6 +759,8 @@ namespace UI::Markdown
             void Replace(State* state, Edit edit, const SChar* text)
             {
                 if (!edit.OldLength && !edit.NewLength) return;
+                ++state->TextRevision;
+                ++state->ContentVersion;
                 if (state->Editing)
                 {
                     TextCore::State* editor = state->Shown();
@@ -711,7 +774,7 @@ namespace UI::Markdown
                 Extend(&state->Pending, edit);
 
                 if (edit.Start < state->Selection.High()) state->Selection = {};
-                Opt<u32>* offsets[] = { &state->HoveredLink, &state->FocusedLink, &state->Press.Link, &state->CopiedCode };
+                Opt<u32>* offsets[] = { &state->Hovered, &state->FocusedLink, &state->Press.Link, &state->CopiedCode };
                 for (Opt<u32>* offset : offsets)
                     if (*offset && offset->Value >= edit.Start) *offset = {};
             }
@@ -829,6 +892,7 @@ namespace UI::Markdown
                     if (!resized) continue;
                     embed.Natural[0] = Embeds::Clamp((f32)source.Width);
                     state->EmbedsChanged = true;
+                    ++state->ContentVersion;
                     Restyle(state, embed.Lines);
                 }
             }
@@ -838,6 +902,7 @@ namespace UI::Markdown
                 state->ImagesUserData = userData;
                 if (state->Images == loader) return;
                 state->Images = loader;
+                ++state->ContentVersion;
                 for (u32 i = 0; i < state->Embeds.Count; ++i) state->Embeds.Data[i].Image = {};
                 RestyleAll(state);
             }
@@ -865,6 +930,8 @@ namespace UI::Markdown
                 TextEditDelta deltas[64];
                 const Opt<u32> count = TextEditor::EditsSince(state->Editor, state->EditorRevision, deltas, LoopUI::ArrayCount(deltas));
                 state->EditorRevision = revision;
+                ++state->TextRevision;
+                ++state->ContentVersion;
                 if (!count) return MarkdownCore::Release(&state->Doc);
                 for (u32 i = 0; i < count.Value; ++i)
                     Extend(&state->Pending, { deltas[i].StartOffset, deltas[i].OldLength, deltas[i].NewLength });
@@ -917,6 +984,7 @@ namespace UI::Markdown
                     .OffsetInRow = Embeds::OffsetInRow,
                 });
                 state->Pending = { .NewLength = SString_Length(state->Source) };
+                ++state->ContentVersion;
 
                 for (State* other = g_oldest; other != state && g_awake > c_maxAwake;)
                 {
@@ -1014,6 +1082,7 @@ namespace UI::Markdown
                 state->Opened = {};
                 state->Typing = {};
                 state->EmbedsChanged = true;
+                ++state->ContentVersion;
                 RestyleAll(state);
             }
 
@@ -1021,6 +1090,7 @@ namespace UI::Markdown
             {
                 if (state->CodeHeader == height) return;
                 state->CodeHeader = height;
+                ++state->ContentVersion;
                 RestyleAll(state);
             }
 
@@ -1031,15 +1101,17 @@ namespace UI::Markdown
                 FindImages(state);
             }
 
-            void SetFonts(State* state, const Renderer::FontSpec& font)
+            void SetFonts(State* state, const Renderer::FontSpec& font, u16 codeFontSize)
             {
                 const Font::Family codeFont = Theme::MonoFontFamily();
                 const u64 generation = (u64)Renderer::GetFontMetricsGeneration() << 32 | Renderer::GetDefaultFontGeneration();
-                const bool newCodeFont = state->CodeFont != codeFont;
+                const bool newCodeFont = state->CodeFont != codeFont || state->CodeFontSize != codeFontSize;
                 if (state->Font == font && !newCodeFont && state->FontGeneration == generation) return;
                 state->Font = font;
                 state->CodeFont = codeFont;
+                state->CodeFontSize = codeFontSize;
                 state->FontGeneration = generation;
+                ++state->ContentVersion;
                 for (u32 i = 0; i < state->Embeds.Count; ++i) state->Embeds.Data[i].Measured = false;
                 state->EmbedsChanged = true;
                 if (!newCodeFont) return;
@@ -1225,6 +1297,7 @@ namespace UI::Markdown
                 for (u32 i = firstRow; bands.Count && i < endRow; ++i)
                 {
                     const u32 index = LineAt(state.Doc, block.Layout->LineAt(i).Start);
+                    if (Look::DrawnAt(state, index)) continue;
                     const Line& line = state.Doc.Lines.Data[index];
                     const Rect32 row = TextCore::LineRect(block, i);
                     const Rect32 rect = { block.Content.Left + Look::Inset(state, line, line.Depth) + 1, row.Top, block.Content.Right - 1, row.Bottom };
@@ -1246,6 +1319,7 @@ namespace UI::Markdown
                 };
                 Look::AddSpans(state, layout.Text, lines, &highlights.Spans);
                 AddCodeHighlights(state, layout, lines, &highlights);
+                Look::AddHighlights(state, layout, lines, start, end, &highlights);
                 DrawLineBands(state, block, firstRow, endRow, highlights.Lines);
                 TextCore::FlattenedSpans flat = {};
                 TextCore::FlattenSpans(GetArena(), start, end, layout.Font, {}, highlights.Spans.Data, highlights.Spans.Count, false, &flat);
@@ -1307,8 +1381,10 @@ namespace UI::Markdown
                     {
                         Rect32 rect = TextCore::LineRect(block, row);
                         rect.Right = rect.Left + embed->Widths[0];
+                        if (!PointInRect(point, rect)) return {};
                         const Embeds::Picture picture = Embeds::PictureOn(*state, state->Text(), line);
-                        return picture.Link && PointInRect(point, rect) ? Opt<u32>(picture.Link->Start) : Opt<u32>{};
+                        if (picture.Link) return picture.Link->Start;
+                        return picture.Image ? Opt<u32>(picture.Image->Start) : Opt<u32>{};
                     }
                     const Opt<Embeds::PlacedCell> cell = Embeds::CellAt(*state, block, *embed, line, row, point);
                     if (!cell || !cell->Block.Layout) return {};
@@ -1316,29 +1392,43 @@ namespace UI::Markdown
                     origin = cell->Source.Start;
                 }
                 const InlineBlock& inlines = InlinesOf(&state->Doc, state->Text(), line);
+                const u32 limit = origin + text.Layout->TextLength;
                 const SArenaTemp scratch = SArena_BeginScratch();
                 SArray<TextCore::LinkMark> marks = SArray_Make<TextCore::LinkMark>(scratch.Arena);
-                for (u32 i = 0; i < inlines.Count; ++i)
+                const auto pushKind = [&](InlineKind kind)
                 {
-                    const Inline& item = inlines.Items[i];
-                    if (item.Kind == InlineKind::Link && item.TextStart >= origin)
-                        SArray_Push(&marks, { .Start = item.TextStart - origin, .Length = item.TextEnd - item.TextStart, .LinkId = item.Start });
-                }
-                const Opt<u32> link = TextCore::LinkAtPoint(text, marks.Data, marks.Count, point);
+                    for (u32 i = 0; i < inlines.Count; ++i)
+                    {
+                        const Inline& item = inlines.Items[i];
+                        if (item.Kind == kind && item.TextStart >= origin && item.TextEnd <= limit)
+                            SArray_Push(&marks, { .Start = item.TextStart - origin, .Length = item.TextEnd - item.TextStart, .LinkId = item.Start });
+                    }
+                };
+                pushKind(InlineKind::Link);
+                pushKind(InlineKind::Image);
+                const Opt<u32> hit = TextCore::LinkAtPoint(text, marks.Data, marks.Count, point);
                 SArena_EndScratch(scratch);
-                return link;
+                return hit;
             }
 
-            const SChar* UrlOf(State* state, Opt<u32> link, SArena* arena)
+            struct HitUrl
             {
-                if (!link) return nullptr;
-                const InlineBlock& inlines = InlinesOf(&state->Doc, state->Text(), LineAt(state->Doc, link.Value));
+                const SChar* Link = nullptr;
+                const SChar* Image = nullptr;
+            };
+
+            HitUrl UrlsOf(State* state, Opt<u32> hit, SArena* arena)
+            {
+                if (!hit) return {};
+                const InlineBlock& inlines = InlinesOf(&state->Doc, state->Text(), LineAt(state->Doc, hit.Value));
                 for (u32 i = 0; i < inlines.Count; ++i)
                 {
                     const Inline& item = inlines.Items[i];
-                    if (item.Kind == InlineKind::Link && item.Start == link.Value) return MarkdownCore::UrlOf(state->Text(), item, arena);
+                    if (item.Start != hit.Value) continue;
+                    if (item.Kind == InlineKind::Link) return { .Link = MarkdownCore::UrlOf(state->Text(), item, arena) };
+                    if (item.Kind == InlineKind::Image) return { .Image = MarkdownCore::UrlOf(state->Text(), item, arena) };
                 }
-                return nullptr;
+                return {};
             }
         }
 
@@ -1460,7 +1550,12 @@ namespace UI::Markdown
 
         Size32 MeasureMarkdown(LayoutNode* node, Constraints constraints)
         {
-            return Internal::MeasureTextBlock(node, &AsElement(node)->DataAs<Result>().Text, {}, constraints);
+            Result::Data& data = AsElement(node)->DataAs<Result>();
+            const Size32 size = Internal::MeasureTextBlock(node, &data.Text, {}, constraints);
+            data.View->ReaderLineHeight = (f32)data.Text.Metrics.LineBox.Height;
+            data.View->ReaderAlign = data.Text.Align;
+            data.View->LayoutVersion = data.View->ContentVersion;
+            return size;
         }
 
         void RenderMarkdown(Element* element)
@@ -1492,15 +1587,15 @@ namespace UI::Markdown
         Opt<u32> ProcessPointer(Element& element, Result::Data* data, const Result& result)
         {
             State* state = data->View;
-            state->HoveredLink = {};
+            state->Hovered = {};
             const Rect32 content = element.Geometry.ContentRect;
             const bool pointer = (result.Flags & (LeftPressed | LeftDragging | LeftClicked | LeftDoubleClicked | LeftTripleClicked)) != 0;
             if (content.Right <= content.Left || content.Bottom <= content.Top || (!element.State.IsHot && !pointer)) return {};
             const TextCore::Block block = Internal::PlaceTextBlock(&data->Text, {}, content);
             if (!block.Layout) return {};
             const Point32 mouse = GetMousePositionInScrollSpace(&element);
-            state->HoveredLink = Links::At(state, block, mouse);
-            return Internal::ApplyLinkedTextPointer(element, &state->Press, &state->Selection, result, &data->Text, block, mouse, state->HoveredLink);
+            state->Hovered = Links::At(state, block, mouse);
+            return Internal::ApplyLinkedTextPointer(element, &state->Press, &state->Selection, result, &data->Text, block, mouse, state->Hovered);
         }
 
         Opt<u32> ProcessKeys(State* state, const Result& result)
@@ -1697,7 +1792,7 @@ namespace UI::Markdown
                 State* state = (State*)context;
                 state->EditorContent = view.TextElement;
                 const bool pressed = result.Box->State.IsActive;
-                state->HoveredLink = {};
+                state->Hovered = {};
                 const bool clicked = result.Flags & LeftClicked;
                 if (result.Flags & (LeftPressed | LeftDragging))
                 {
@@ -1711,7 +1806,7 @@ namespace UI::Markdown
                     const TextCore::Block block = TextCore::FrameBlock(view.Frame, view.TextRect);
                     const Point32 mouse = GetMousePositionInScrollSpace(view.TextElement);
                     box = BoxAt(*state, block, mouse);
-                    if (!box && ::Input::HasPrimaryModifier(result.Modifiers)) state->HoveredLink = Links::At(state, block, mouse);
+                    if (!box && ::Input::HasPrimaryModifier(result.Modifiers)) state->Hovered = Links::At(state, block, mouse);
                     if (result.Flags & LeftDoubleClicked)
                     {
                         const u32 hit = TextCore::IndexAt(block, mouse);
@@ -1720,12 +1815,12 @@ namespace UI::Markdown
                         state->Opening = embed != nullptr;
                     }
                 }
-                if (box || state->HoveredLink) Internal::SetElementCursor(*view.TextElement, Cursor::Hand);
+                if (box || state->Hovered) Internal::SetElementCursor(*view.TextElement, Cursor::Hand);
 
                 if (result.Flags & LeftPressed)
                 {
                     state->PressedBox = box;
-                    state->Press = { state->HoveredLink };
+                    state->Press = { state->Hovered };
                 }
                 const bool taken = state->PressedBox || state->Press.Link || state->Opening;
                 state->Opening &= pressed;
@@ -1735,7 +1830,7 @@ namespace UI::Markdown
                     const bool checked = state->Text()[box.Value] != u' ';
                     Sync::Replace(state, { box.Value, 1, 1 }, checked ? S(" ") : S("x"));
                 }
-                if (state->Press.Link && state->HoveredLink == state->Press.Link) state->ClickedLink = state->HoveredLink;
+                if (state->Press.Link && state->Hovered == state->Press.Link) state->Clicked = state->Hovered;
                 state->PressedBox = {};
                 state->Press = {};
                 return taken;
@@ -1784,6 +1879,9 @@ namespace UI::Markdown
                 else SStringInternal::ReplaceRange(state->Source, 0, SString_Length(state->Source), text.Data, text.Length);
                 state->Editing = editing;
                 static_cast<Interaction&>(*state) = {};
+                if (state->PendingScroll) state->PendingScroll->Waits = 0;
+                state->ReaderLineHeight = 0.0f;
+                ++state->ContentVersion;
                 Sync::Rest(state);
             }
 
@@ -1843,6 +1941,79 @@ namespace UI::Markdown
             }
         }
 
+        TextCore::Block ReaderBlock(const State* state, const Element* element)
+        {
+            if (!state || !element || !state->Display || state->ReaderLineHeight <= 0.0f) return {};
+            const u32 frame = GetCurrentFrame();
+            if (Internal::g_Context->FrameComplete)
+            {
+                if (!element->State.LastFrameUsed || element->State.LastFrameUsed != frame) return {};
+            }
+            else if (!state->ReaderLaidOut) return {};
+            const TextCore::Layout* layout = TextCore::GetLayout(state->Display);
+            const Rect32 content = element->Geometry.ContentRect;
+            if (!layout || !layout->LineCount || content.Right <= content.Left || content.Bottom <= content.Top) return {};
+            return TextCore::PlaceBlock(layout, content, state->ReaderLineHeight, state->ReaderAlign);
+        }
+
+        bool ApplyReaderScroll(State* state, u32 offset, ScrollAlignment alignment)
+        {
+            if (state->LayoutVersion != state->ContentVersion) return false;
+            const Element* element = GetElement(state->Reader);
+            const TextCore::Block block = ReaderBlock(state, element);
+            if (!block.Layout) return false;
+            const Rect32 rect = TextCore::CaretRect(block, min(offset, block.Layout->TextLength));
+            if (!Internal::ScrollRectIntoView(element->ID, rect, alignment)) return false;
+            RequestNextFrame(FrameReason::Input);
+            return true;
+        }
+
+        bool ApplyEditorScroll(State* state, u32 offset, ScrollAlignment alignment)
+        {
+            if (!state->Editor || !state->EditorContent || state->LayoutVersion != state->ContentVersion) return false;
+            const TextEditor::ViewportInfo vp = TextEditor::Viewport(state->Editor);
+            if (vp.ViewportHeight <= 0.0f) return false;
+            const Opt<Rect32> caret = TextEditor::CaretRect(state->Editor, min(offset, state->Length()));
+            if (!caret) return false;
+            if (vp.ContentHeight > vp.ViewportHeight)
+            {
+                const Rect32 view = Internal::WindowRect(state->EditorContent, state->EditorContent->Geometry.ContentRect);
+                const f32 top = vp.ScrollY + (f32)(caret->Top - view.Top);
+                const f32 bottom = vp.ScrollY + (f32)(caret->Bottom - view.Top);
+                TextEditor::SetScrollY(state->Editor,
+                    Internal::RevealScrollOffset(vp.ScrollY, top, bottom, vp.ViewportHeight, alignment));
+                return true;
+            }
+            const Rect32 rect = TransformRect(*caret, state->EditorContent->Geometry.CumulativeScrollTransform);
+            if (!Internal::ScrollRectIntoView(state->EditorContent->ID, rect, alignment)) return false;
+            RequestNextFrame(FrameReason::Input);
+            return true;
+        }
+
+        bool ApplyScroll(State* state, u32 offset, ScrollAlignment alignment)
+        {
+            return state->Editing ? ApplyEditorScroll(state, offset, alignment) : ApplyReaderScroll(state, offset, alignment);
+        }
+
+        void FlushPendingScroll(State* state)
+        {
+            if (!state->PendingScroll) return;
+            const bool applied = ApplyScroll(state, state->PendingScroll->Offset, state->PendingScroll->Alignment);
+            if (applied || ++state->PendingScroll->Waits > 2) state->PendingScroll = {};
+            else RequestNextFrame(FrameReason::Layout);
+        }
+
+        void FillUrls(State* state, Opt<u32> clicked, Result* result)
+        {
+            SArena* arena = GetArena();
+            const Links::HitUrl hovered = Links::UrlsOf(state, state->Hovered, arena);
+            const Links::HitUrl activated = Links::UrlsOf(state, clicked, arena);
+            result->HoveredUrl = hovered.Link;
+            result->HoveredImageUrl = hovered.Image;
+            result->ClickedUrl = activated.Link;
+            result->ClickedImageUrl = activated.Image;
+        }
+
         Result BuildEditor(const SChar* id, State* state, const Options& options)
         {
             const u64 before = TextEditor::Revision(state->Editor);
@@ -1853,17 +2024,21 @@ namespace UI::Markdown
             static_cast<ElementOptionsData&>(editor) = options.WithDefaults(ElementOptions{}.LineHeight(1.5f));
             editor.Placeholder(options._Placeholder).AutoFocus(options._AutoFocus).Bare(options._Bare).ScrollPastEnd(false);
             const ElementText text = IsComponentPart(id) ? editor.Text : editor.Text.WithDefaults(GetInheritedStyle().Text);
-            Sync::SetFonts(state, text.ToFontSpec((u16)Theme::FontSize()));
+            Sync::SetFonts(state, text.ToFontSpec((u16)Theme::FontSize()), options._CodeFontSize);
             state->TextColor = text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text));
             Sync::Update(state);
 
             Result result = {};
             static_cast<ElementResult&>(result) = TextEditor::Build(id, state->Editor, editor);
             if (!options.Behavior.CaptureTab) state->EditorContent->Behavior.CaptureTab = MarkdownEdits::IsInList(Typing::LineAtCaret(state));
+            if (state->EditorBuiltVersion == state->ContentVersion && TextEditor::Viewport(state->Editor).ViewportHeight > 0.0f)
+                state->LayoutVersion = state->ContentVersion;
+            else if (state->EditorBuiltVersion != state->ContentVersion) RequestNextFrame(FrameReason::Layout);
+            state->EditorBuiltVersion = state->ContentVersion;
+            FlushPendingScroll(state);
             const TextEditor::SelectionRange selection = TextEditor::Selection(state->Editor);
-            result.HoveredUrl = Links::UrlOf(state, state->HoveredLink, GetArena());
-            result.ClickedUrl = Links::UrlOf(state, state->ClickedLink, GetArena());
-            state->ClickedLink = {};
+            FillUrls(state, state->Clicked, &result);
+            state->Clicked = {};
             result.SelectionStart = selection.Start;
             result.SelectionEnd = selection.End;
             result.Changed = TextEditor::Revision(state->Editor) != before;
@@ -1897,7 +2072,12 @@ namespace UI::Markdown
         Edit edit = { 0, before.Length, length };
         const u32 dropped = Sync::Trim(&edit, before.Data, text);
         if (!state->Editing) Sync::Replace(state, edit, text + dropped);
-        else if (edit.OldLength || edit.NewLength) TextEditor::SetText(state->Editor, text, length);
+        else if (edit.OldLength || edit.NewLength)
+        {
+            ++state->TextRevision;
+            ++state->ContentVersion;
+            TextEditor::SetText(state->Editor, text, length);
+        }
     }
 
     void Append(State* state, const SChar* text, u32 length)
@@ -1917,6 +2097,27 @@ namespace UI::Markdown
     {
         S_FAIL_IF(!state);
         return state->Editing ? TextEditor::Text(state->Editor) : TextEditor::TextView{ state->Source.Data->Base, SString_Length(state->Source) };
+    }
+
+    void ScrollToOffset(State* state, u32 offset, ScrollAlignment alignment)
+    {
+        S_FAIL_IF(!state);
+        const u32 clamped = min(offset, state->Length());
+        state->PendingScroll = {};
+        if (ApplyScroll(state, clamped, alignment)) return;
+        state->PendingScroll = PendingScroll{ clamped, alignment, 0 };
+        RequestNextFrame(FrameReason::Layout);
+    }
+
+    Opt<Rect32> OffsetRect(const State* state, u32 offset)
+    {
+        S_FAIL_IF(!state);
+        if (offset > state->Length() || state->LayoutVersion != state->ContentVersion) return {};
+        if (state->Editing) return TextEditor::CaretRect(state->Editor, offset);
+        const Element* element = GetElement(state->Reader);
+        const TextCore::Block block = ReaderBlock(state, element);
+        if (!block.Layout) return {};
+        return Internal::WindowRect(element, TextCore::CaretRect(block, min(offset, block.Layout->TextLength)));
     }
 
     void SelectAll(State* state)
@@ -2039,6 +2240,8 @@ namespace UI::Markdown
     Result Build(const SChar* id, State* state, const Options& options)
     {
         S_FAIL_IF(!state);
+        state->Highlights = options._Highlights;
+        state->HighlightsUserData = options._HighlightsUserData;
         state->CodeHighlights = options._CodeHighlights;
         state->CodeHighlightsUserData = options._CodeHighlightsUserData;
         Typing::SetEditing(state, !options._ReadOnly);
@@ -2052,8 +2255,12 @@ namespace UI::Markdown
         const bool disabled = options.Behavior.Disabled.Or(false);
         ElementOptions resolved = options.WithDefaults(ElementOptions{}.Width(SizeFill()).LineHeight(1.5f));
         Internal::ApplyTextInteractionBehavior(&resolved.Behavior, !disabled);
+        const ElementID previousID = state->Reader;
+        const Element* previous = GetElement(previousID);
+        const bool wasLaidOut = previous && previous->State.LastFrameUsed + 1 == GetCurrentFrame();
         Element& element = MakeElement<Result>(id, resolved);
         state->Reader = element.ID;
+        state->ReaderLaidOut = wasLaidOut && previousID == element.ID;
         state->CopyMarkdown = options._CopyMarkdown;
         element.Style.RenderBackground = RenderMarkdown;
         element.Measure = MeasureMarkdown;
@@ -2063,8 +2270,10 @@ namespace UI::Markdown
         data.View = state;
 
         Internal::InitRetainedText(&data.Text, state->Display, resolved, IsComponentPart(id) ? nullptr : &GetInheritedStyle());
-        Sync::SetFonts(state, data.Text.Font);
+        Sync::SetFonts(state, data.Text.Font, options._CodeFontSize);
         state->TextColor = data.Text.TextColor;
+
+        FlushPendingScroll(state);
 
         if (state->CodeHeader)
         {
@@ -2078,16 +2287,15 @@ namespace UI::Markdown
         if (disabled)
         {
             state->Selection = {};
-            state->HoveredLink = {};
+            state->Hovered = {};
         }
         if (disabled || result.KeyboardFocus == KeyboardFocusState::None) state->FocusedLink = {};
         if (disabled) return result;
 
         const Opt<u32> pressed = ProcessPointer(element, &data, result);
         const Opt<u32> submitted = ProcessKeys(state, result);
-        if (!options.Style.Cursor) Internal::SetElementCursor(element, state->HoveredLink ? Cursor::Hand : Cursor::IBeam);
-        result.HoveredUrl = Links::UrlOf(state, state->HoveredLink, GetArena());
-        result.ClickedUrl = Links::UrlOf(state, pressed ? pressed : submitted, GetArena());
+        if (!options.Style.Cursor) Internal::SetElementCursor(element, state->Hovered ? Cursor::Hand : Cursor::IBeam);
+        FillUrls(state, pressed ? pressed : submitted, &result);
         result.SelectionStart = state->Selection.Low();
         result.SelectionEnd = state->Selection.High();
         return result;
@@ -2097,14 +2305,15 @@ namespace UI::Markdown
     {
         State* state = data.View;
         const bool selection = state && !state->Selection.IsEmpty();
-        const SChar* hovered = state ? Links::UrlOf(state, state->HoveredLink, arena) : nullptr;
-        const SChar* focused = state ? Links::UrlOf(state, state->FocusedLink, arena) : nullptr;
-        Json::Value value = Json::MakeObject(arena, 6);
+        const Links::HitUrl hovered = state ? Links::UrlsOf(state, state->Hovered, arena) : Links::HitUrl{};
+        const SChar* focused = state ? Links::UrlsOf(state, state->FocusedLink, arena).Link : nullptr;
+        Json::Value value = Json::MakeObject(arena, 7);
         Json::ObjectSet(arena, &value, S("text"), Json::MakeString(arena, state ? state->Source.Data->Base : S("")));
         Json::ObjectSet(arena, &value, S("lineCount"), Json::MakeNumber(data.LineCount));
         Json::ObjectSet(arena, &value, S("selectionStart"), selection ? Json::MakeNumber(state->Selection.Low()) : Json::MakeNull());
         Json::ObjectSet(arena, &value, S("selectionEnd"), selection ? Json::MakeNumber(state->Selection.High()) : Json::MakeNull());
-        Json::ObjectSet(arena, &value, S("hoveredLink"), hovered ? Json::MakeString(arena, hovered) : Json::MakeNull());
+        Json::ObjectSet(arena, &value, S("hoveredLink"), hovered.Link ? Json::MakeString(arena, hovered.Link) : Json::MakeNull());
+        Json::ObjectSet(arena, &value, S("hoveredImage"), hovered.Image ? Json::MakeString(arena, hovered.Image) : Json::MakeNull());
         Json::ObjectSet(arena, &value, S("focusedLink"), focused ? Json::MakeString(arena, focused) : Json::MakeNull());
         return value;
     }
