@@ -1,6 +1,6 @@
 #include "tests/unit/support.h"
 #include "loopui/core/perf_internal.h"
-#include "loopui/ui/components/internal/markdown_edits.h"
+#include "loopui/ui/components/internal/markdown_core.h"
 
 namespace UnitTests
 {
@@ -328,269 +328,35 @@ namespace UnitTests
 
     namespace
     {
-        using namespace UI::MarkdownEdits;
-
-        bool g_hideMarkers = false;
-
-        template <typename Command> void ExpectEdit(const SChar* source, const SChar* expected, Command&& command)
-        {
-            Writer text = {};
-            Selection selection = {};
-            bool marked = false;
-            for (const SChar* c = source; *c; ++c)
-            {
-                if (*c == u'|') selection.Cursor = text.Text.Count;
-                else if (*c == u'^') selection.Mark = text.Text.Count;
-                else text.Add(*c);
-                marked = marked || *c == u'^';
-            }
-            if (!marked) selection.Mark = selection.Cursor;
-            const u32 length = text.Text.Count;
-            const SChar* chars = text.Finish();
-
-            Document document = {};
-            Update(&document, chars, length, { 0, 0, length }, false);
-            const Opt<Change> change = command(Source{ &document, chars, length, g_hideMarkers }, selection);
-            Release(&document);
-            if (!expected || !change)
-            {
-                ExpectText(change ? S("(changed)") : S("(unchanged)"), expected ? expected : S("(unchanged)"));
-                return;
-            }
-
-            Writer result = {};
-            for (u32 i = 0; i < change->Start; ++i) result.Add(chars[i]);
-            for (u32 i = 0; i < change->Length; ++i) result.Add(change->Text[i]);
-            for (u32 i = change->End; i < length; ++i) result.Add(chars[i]);
-            Writer actual = {};
-            for (u32 i = 0; i <= result.Text.Count; ++i)
-            {
-                if (i == change->After.Cursor) actual.Add(u'|');
-                if (i == change->After.Mark && !change->After.IsEmpty()) actual.Add(u'^');
-                if (i < result.Text.Count) actual.Add(result.Text.Data[i]);
-            }
-            ExpectText(actual.Finish(), expected);
-        }
-
-        void ExpectBreak(const SChar* source, const SChar* expected)
-        {
-            ExpectEdit(source, expected, [](const Source& from, Selection selection) { return BreakLine(from, selection, g_arena); });
-        }
-
-        void ExpectDelete(const SChar* source, const SChar* expected, bool forward = false)
-        {
-            ExpectEdit(source, expected, [=](const Source& from, Selection selection) { return Delete(from, selection, forward, g_arena); });
-        }
-
-        void ExpectNest(const SChar* source, const SChar* expected, bool inward = true)
-        {
-            ExpectEdit(source, expected, [=](const Source& from, Selection selection) { return Nest(from, selection, inward, g_arena); });
-        }
-
-        void ExpectToggle(InlineKind kind, const SChar* source, const SChar* expected)
-        {
-            ExpectEdit(source, expected, [=](const Source& from, Selection selection) { return ToggleInline(from, selection, kind, g_arena); });
-        }
-
-        void ExpectType(const SChar* typed, const SChar* source, const SChar* expected, Opt<Formats> formats = {})
-        {
-            ExpectEdit(source, expected, [=](const Source& from, Selection selection) { return Replace(from, selection, typed, SStr_Length(typed), formats, g_arena); });
-        }
-
-        void ExpectCopy(const SChar* source, const SChar* expected)
-        {
-            ExpectEdit(source, nullptr, [=](const Source& from, Selection selection)
-            {
-                ExpectText(Copy(from, selection, g_arena), expected);
-                return Opt<Change>{};
-            });
-        }
-
         void ExpectExcerpt(const SChar* marked, const SChar* expected)
         {
             Writer text = {};
-            Selection selection = {};
+            u32 start = 0;
+            u32 end = 0;
             bool found = false;
             for (const SChar* c = marked; *c; ++c)
             {
                 if (*c != u'^') text.Add(*c);
-                else (found ? selection.Cursor : selection.Mark) = text.Text.Count;
+                else (found ? end : start) = text.Text.Count;
                 found = found || *c == u'^';
             }
             const u32 length = text.Text.Count;
             const SChar* chars = text.Finish();
             Document document = {};
             Update(&document, chars, length, { 0, 0, length }, false);
-            ExpectText(Excerpt({ &document, chars, length, true }, selection, g_arena), expected);
+            ExpectText(Excerpt(&document, chars, start, end, g_arena), expected);
             Release(&document);
         }
 
-        void ExpectStops(const SChar* source, const SChar* expected)
+        const SChar* SerializeToArena(const Wysiwyg::Doc* doc)
         {
-            ExpectEdit(source, nullptr, [=](const Source& from, Selection)
-            {
-                Writer actual = {};
-                for (u32 i = 0; i <= from.Length; ++i)
-                {
-                    if (CaretStop(from, i) == i) actual.Add(u'|');
-                    if (i < from.Length) actual.Add(from.Text[i]);
-                }
-                ExpectText(actual.Finish(), expected);
-                return Opt<Change>{};
-            });
+            const SString s = Wysiwyg::Serialize(*doc, g_arena);
+            const u32 len = SString_Length(s);
+            SChar* z = SArena_PushArray<SChar>(g_arena, len + 1);
+            if (len) memcpy(z, s.Data->Base, len * sizeof(SChar));
+            z[len] = 0;
+            return z;
         }
-
-        void ExpectHeading(u32 level, const SChar* source, const SChar* expected)
-        {
-            ExpectEdit(source, expected, [=](const Source& from, Selection selection) { return SetHeading(from, selection, level, g_arena); });
-        }
-    }
-
-    void Markdown_EnterKey_ContinuesOrEndsContainers()
-    {
-        ExpectBreak(S("text|"), nullptr);
-        ExpectBreak(S("- one|"), S("- one\n- |"));
-        ExpectBreak(S("- one| two"), S("- one\n- |two"));
-        ExpectBreak(S("- a^bc|d"), S("- a\n- |d"));
-        ExpectBreak(S("9) nine|"), S("9) nine\n10) |"));
-        ExpectBreak(S("- [x] done|"), S("- [x] done\n- [ ] |"));
-        ExpectBreak(S("> quote|"), S("> quote\n> |"));
-        ExpectBreak(S("> 1.  a\n>     - b|"), S("> 1.  a\n>     - b\n>     - |"));
-        ExpectBreak(S("- > a|"), S("- > a\n  > |"));
-        ExpectBreak(S("- a\n\n  b|"), S("- a\n\n  b\n- |"));
-        ExpectBreak(S("- ```\n  code|"), S("- ```\n  code\n  |"));
-        ExpectBreak(S("- a\n- |"), S("- a\n\n|"));
-        ExpectBreak(S("- a\n  - |"), S("- a\n- |"));
-        ExpectBreak(S("- a\n  - [ ] |"), S("- a\n- [ ] |"));
-        ExpectBreak(S("- [ ] |"), S("|"));
-        ExpectBreak(S("> a\n> |"), S("> a\n\n|"));
-        ExpectBreak(S("> - a\n> - |"), S("> - a\n>\n> |"));
-        ExpectBreak(S("- a\n|"), nullptr);
-    }
-
-    void Markdown_DeleteKeys_TakeHiddenMarkersWhole()
-    {
-        ExpectDelete(S("a\n|b"), nullptr);
-        ExpectDelete(S("- a|b"), nullptr);
-        ExpectDelete(S("- |a"), S("|a"));
-        ExpectDelete(S("- [x] |a"), S("|a"));
-        ExpectDelete(S("a\n- |b"), S("a\n\n|b"));
-        ExpectDelete(S("- a\n  - |b"), S("- a\n\n  |b"));
-        ExpectDelete(S("> > |a"), S("> |a"));
-        ExpectDelete(S("- a\n  |b"), S("- a|b"));
-        ExpectDelete(S("> a\n> |b"), S("> a|b"));
-
-        ExpectDelete(S("    |code"), S("|code"));
-        ExpectDelete(S("- a|\n- b"), S("- a|b"), true);
-        ExpectDelete(S("a|\nb"), nullptr, true);
-        ExpectDelete(S("- a|"), nullptr, true);
-    }
-
-    void Markdown_NestedItem_MovesWithItsContents()
-    {
-        ExpectNest(S("text|"), nullptr);
-        ExpectNest(S("- a|"), nullptr);
-        ExpectNest(S("- a\n- b|\n  - c\n\n  d\n- e"), S("- a\n  - b|\n    - c\n\n    d\n- e"));
-        ExpectNest(S("1. a\n2. ^b\n3. |c"), S("1. a\n   1. ^b\n   2. |c"));
-        ExpectNest(S("> - a\n> - b|"), S("> - a\n>   - b|"));
-        ExpectNest(S("- a\n- |"), S("- a\n  - |"));
-        ExpectNest(S("- a\n- [ ] |"), S("- a\n  - [ ] |"));
-        ExpectNest(S("- a|"), nullptr, false);
-        ExpectNest(S("- a\n  - b|\n    - c"), S("- a\n- b|\n  - c"), false);
-        ExpectNest(S("> - a\n>   - b|"), S("> - a\n> - b|"), false);
-        ExpectNest(S("> - |a"), nullptr, false);
-    }
-
-    void Markdown_InlineFormat_TogglesAroundSelection()
-    {
-        ExpectToggle(InlineKind::Strong, S("a ^word| b"), S("a **^word|** b"));
-        ExpectToggle(InlineKind::Strong, S("a **^word|** b"), S("a ^word| b"));
-        ExpectToggle(InlineKind::Strong, S("a wo|rd b"), S("a **wo|rd** b"));
-        ExpectToggle(InlineKind::Strong, S("a **wo|rd** b"), S("a wo|rd b"));
-        ExpectToggle(InlineKind::Strong, S("**a ^word| b**"), S("**a** ^word| **b**"));
-        ExpectToggle(InlineKind::Strong, S("**^word| b**"), S("^word| **b**"));
-        ExpectToggle(InlineKind::Strong, S("***a ^b|***"), S("***a** ^b|*"));
-        ExpectToggle(InlineKind::Strong, S("**a *b^c|d* e**"), S("a *b^c|d* e"));
-        ExpectToggle(InlineKind::Strong, S("a^ word |b"), S("a^ **word** |b"));
-        ExpectToggle(InlineKind::Strong, S("^a **b** c|"), S("**^a b c|**"));
-        ExpectToggle(InlineKind::Strong, S("^one\n\n- two|"), S("**^one**\n\n- **two|**"));
-        ExpectToggle(InlineKind::Strong, S("^**one**\n\ntwo|"), S("**^one**\n\n**two|**"));
-        ExpectToggle(InlineKind::Strong, S("a `b^c|d` e"), S("a **`b^c|d`** e"));
-        ExpectToggle(InlineKind::Strong, S("|"), S("**|**"));
-        ExpectToggle(InlineKind::Strong, S("**|**"), S("|"));
-        ExpectToggle(InlineKind::Emphasis, S("**|**"), S("***|***"));
-        ExpectToggle(InlineKind::Emphasis, S("***|***"), S("**|**"));
-        ExpectToggle(InlineKind::Code, S("^x|"), S("`^x|`"));
-        ExpectToggle(InlineKind::Link, S("^site|"), S("[site](|)"));
-        ExpectToggle(InlineKind::Link, S("|"), S("[|]()"));
-        ExpectToggle(InlineKind::Link, S("[si|te](url)"), S("si|te"));
-        ExpectToggle(InlineKind::Strong, S("```\n^x|\n```"), nullptr);
-    }
-
-    void Markdown_HeadingCommand_ReplacesEitherSyntax()
-    {
-        ExpectHeading(2, S("te|xt"), S("## te|xt"));
-        ExpectHeading(2, S("# te|xt #"), S("## te|xt"));
-        ExpectHeading(2, S("## te|xt"), S("te|xt"));
-        ExpectHeading(0, S("## te|xt"), S("te|xt"));
-        ExpectHeading(0, S("te|xt"), nullptr);
-        ExpectHeading(3, S("|"), S("### |"));
-        ExpectHeading(3, S("- a|"), S("- ### a|"));
-        ExpectHeading(3, S("two\nli|nes\n===\nb"), S("### two li|nes\nb"));
-        ExpectHeading(1, S("^a\n\nb|"), S("# ^a\n\n# b|"));
-    }
-
-    void Markdown_HiddenMarkers_LeaveOneCaretStop()
-    {
-        g_hideMarkers = true;
-        ExpectStops(S("a **b** c"), S("|a| |**b|** |c|"));
-        ExpectStops(S("***b*** c"), S("|***b|*** |c|"));
-        ExpectStops(S("`b` [t](u)"), S("|`b`| |[t](u)|"));
-        ExpectStops(S("# Hi"), S("# |H|i|"));
-        ExpectStops(S("#"), S("|#|"));
-        ExpectStops(S("***"), S("***|"));
-        ExpectStops(S("a&amp;\\*"), S("|a|&amp;|\\*|"));
-        ExpectStops(S("**b*"), S("|*|*|b|*|"));
-        g_hideMarkers = false;
-        ExpectStops(S("- **b**"), S("- |*|*|b|*|*|"));
-    }
-
-    void Markdown_TextInHiddenMarkers_KeepsThemInPairs()
-    {
-        constexpr Formats strong = FormatOf(InlineKind::Strong);
-        g_hideMarkers = true;
-        ExpectType(S("x"), S("**bo|ld**"), nullptr);
-        ExpectType(S(" "), S("`code|`"), nullptr);
-        ExpectType(S(" "), S("**bold|**"), S("**bold** |"));
-        ExpectType(S("w"), S("**bold** |"), S("**bold w|**"), strong);
-        ExpectType(S("w"), S("**bold** |"), nullptr, (Formats)0);
-        ExpectType(S("x"), S("a|"), S("a**x|**"), strong);
-        ExpectType(S("x"), S("|**b**"), S("**x|b**"), strong);
-        ExpectType(S("x"), S("**bold|**"), S("**bold**x|"), (Formats)0);
-        ExpectType(S("x"), S("**bo|ld**"), S("**bo**x|**ld**"), (Formats)0);
-        ExpectType(S("\n"), S("**bo|ld**"), S("**bo**\n|**ld**"));
-
-        ExpectType(S("x"), S("**^bold|**"), S("**x|**"));
-        ExpectType(S("x"), S("a^b **c|d**"), S("ax|**d**"));
-        ExpectType(S(""), S("**^bold|** c"), S("| c"));
-        ExpectType(S(""), S("**one ^two|**"), S("**one** |"));
-        ExpectType(S(""), S("**^one| two**"), S("| **two**"));
-        ExpectType(S(""), S("**a^b** c **d|e**"), nullptr);
-        ExpectType(S(""), S("[te^xt](u) a|b"), S("[te|](u)b"));
-        ExpectType(S(""), S("**a^b**\n\n*c|d*"), S("**a|***d*"));
-        g_hideMarkers = false;
-        ExpectType(S(" "), S("**bold|**"), nullptr);
-    }
-
-    void Markdown_CopiedPart_BringsItsMarkers()
-    {
-        g_hideMarkers = true;
-        ExpectCopy(S("a ^plain| b"), S("plain"));
-        ExpectCopy(S("**b^ol|d**"), S("**ol**"));
-        ExpectCopy(S("**b^old** and *i|t*"), S("**old** and *i*"));
-        ExpectCopy(S("^**a**| b"), S("**a**"));
-        g_hideMarkers = false;
-        ExpectCopy(S("**b^ol|d**"), S("ol"));
     }
 
     void Markdown_Excerpt_KeepsFormatsAndBlocks()
@@ -633,16 +399,189 @@ namespace UnitTests
         ExpectExcerpt(S("^[a]\n\n[a]: y^"), S("[a]\n\n[a]: y"));
     }
 
-    void Markdown_KeysAtHiddenBlockMarkers_ActOnTheBlock()
+    void Markdown_WysiwygCodec_RoundTripsBlocksMarksAndEscapes()
     {
-        g_hideMarkers = true;
-        ExpectDelete(S("# |Hi"), S("|Hi"));
-        ExpectDelete(S("a\n***|\nb"), S("a\n|\nb"));
-        ExpectDelete(S("***\n|b"), S("|b"));
-        ExpectDelete(S("a|\n***"), S("a|"), true);
-        ExpectBreak(S("# |Hi"), S("\n|# Hi"));
-        ExpectBreak(S("- # |Hi"), S("- \n- |# Hi"));
-        ExpectBreak(S("- **a|b**"), S("- **a**\n- |**b**"));
-        g_hideMarkers = false;
+        const SChar* source = S(
+            "# Heading 1\n\n"
+            "## Heading 2\n\n"
+            "A **bold**, *italic*, ~~struck~~, `code`, [link](https://example.com) and \\*escaped\\* line.\n\n"
+            "- bullet one\n"
+            "  - nested bullet\n"
+            "- [ ] todo\n"
+            "- [x] done\n\n"
+            "1. first\n"
+            "2. second\n\n"
+            "> quoted text\n\n"
+            "```cpp\n"
+            "int x = 1;\n"
+            "```\n\n"
+            "---\n\n"
+            "| Name | Count |\n"
+            "| --- | ---: |\n"
+            "| **Pens** | 12 |\n\n"
+            "![alt text](https://example.com/pic.png)");
+
+        Wysiwyg::Doc doc = {};
+        Wysiwyg::Init(&doc);
+        Wysiwyg::Parse(&doc, source, SStr_Length(source));
+        const SChar* first = SerializeToArena(&doc);
+
+        Wysiwyg::Doc reparsed = {};
+        Wysiwyg::Init(&reparsed);
+        Wysiwyg::Parse(&reparsed, first, SStr_Length(first));
+        const SChar* second = SerializeToArena(&reparsed);
+
+        ExpectText(second, first);
+        Expect(doc.Blocks.Count == reparsed.Blocks.Count, "round-trip preserves block count");
+        Expect(doc.Blocks.Data[0].Kind == Wysiwyg::NodeKind::Heading && doc.Blocks.Data[0].Level == 1, "parses h1");
+        Expect(doc.Blocks.Data[1].Kind == Wysiwyg::NodeKind::Heading && doc.Blocks.Data[1].Level == 2, "parses h2");
+
+        Wysiwyg::Release(&reparsed);
+        Wysiwyg::Release(&doc);
+    }
+
+    void Markdown_WysiwygEditing_InputRulesAndListNesting()
+    {
+        Wysiwyg::Doc doc = {};
+        Wysiwyg::Init(&doc);
+        Wysiwyg::Parse(&doc, S(""), 0);
+
+        Wysiwyg::InsertText(&doc, S("## "), 3);
+        Expect(doc.Blocks.Data[0].Kind == Wysiwyg::NodeKind::Heading && doc.Blocks.Data[0].Level == 2, "## space triggers H2");
+        Wysiwyg::InsertText(&doc, S("Title"), 5);
+        ExpectText(SerializeToArena(&doc), S("## Title"));
+
+        Wysiwyg::InsertNewline(&doc, false);
+        Expect(doc.Blocks.Count == 2 && doc.Blocks.Data[1].Kind == Wysiwyg::NodeKind::Paragraph, "enter after heading starts paragraph");
+
+        Wysiwyg::InsertText(&doc, S("- "), 2);
+        Expect(doc.Blocks.Data[1].Kind == Wysiwyg::NodeKind::BulletItem, "- space triggers bullet");
+        Wysiwyg::InsertText(&doc, S("one"), 3);
+        Wysiwyg::InsertNewline(&doc, false);
+        Expect(doc.Blocks.Count == 3 && doc.Blocks.Data[2].Kind == Wysiwyg::NodeKind::BulletItem, "enter continues bullet list");
+        Wysiwyg::Indent(&doc, true);
+        Expect(doc.Blocks.Data[2].ListDepth == 1, "tab indents bullet item");
+        Wysiwyg::InsertText(&doc, S("sub"), 3);
+        Wysiwyg::Indent(&doc, false);
+        Expect(doc.Blocks.Data[2].ListDepth == 0, "shift+tab outdents bullet item");
+
+        Wysiwyg::InsertNewline(&doc, false);
+        Wysiwyg::InsertNewline(&doc, false);
+        Expect(doc.Blocks.Count == 4 && doc.Blocks.Data[3].Kind == Wysiwyg::NodeKind::Paragraph, "enter on empty list item exits to paragraph");
+
+        Wysiwyg::InsertText(&doc, S("- [ ] "), 6);
+        Expect(doc.Blocks.Data[3].Kind == Wysiwyg::NodeKind::TaskItem && !doc.Blocks.Data[3].Checked, "- [ ] triggers task item");
+        Wysiwyg::ToggleTask(&doc, 3);
+        Expect(doc.Blocks.Data[3].Checked, "toggle task checks box");
+
+        Wysiwyg::Release(&doc);
+    }
+
+    void Markdown_WysiwygInlineMarks_ToggleMergeAndPersist()
+    {
+        Wysiwyg::Doc doc = {};
+        Wysiwyg::Init(&doc);
+        Wysiwyg::Parse(&doc, S("hello"), 5);
+        doc.Sel.Anchor = { 0, 0, 0, 5 };
+        doc.Sel.Focus = { 0, 0, 0, 5 };
+        Wysiwyg::InsertText(&doc, S(" "), 1);
+
+        Wysiwyg::ToggleMark(&doc, Wysiwyg::Mark::Bold);
+        Expect(doc.HasTypingMarks && (doc.TypingMarks & Wysiwyg::Mark::Bold), "collapsed toggle stores mark");
+        Wysiwyg::InsertText(&doc, S("bold"), 4);
+        ExpectText(SerializeToArena(&doc), S("hello **bold**"));
+
+        Wysiwyg::ToggleMark(&doc, Wysiwyg::Mark::Bold);
+        Wysiwyg::InsertText(&doc, S(" end"), 4);
+        ExpectText(SerializeToArena(&doc), S("hello **bold** end"));
+
+        doc.Sel.Anchor = { 0, 0, 0, 6 };
+        doc.Sel.Focus = { 0, 0, 0, 10 };
+        Wysiwyg::ToggleMark(&doc, Wysiwyg::Mark::Bold);
+        ExpectText(SerializeToArena(&doc), S("hello bold end"));
+
+        doc.Sel.Anchor = { 0, 0, 0, 6 };
+        doc.Sel.Focus = { 0, 0, 0, 10 };
+        Wysiwyg::SetLink(&doc, S("https://example.com"), 19);
+        ExpectText(SerializeToArena(&doc), S("hello [bold](https://example.com) end"));
+
+        Wysiwyg::RemoveLink(&doc);
+        ExpectText(SerializeToArena(&doc), S("hello bold end"));
+
+        Wysiwyg::Release(&doc);
+    }
+
+    void Markdown_WysiwygTables_NavigateAndMutateCells()
+    {
+        Wysiwyg::Doc doc = {};
+        Wysiwyg::Init(&doc);
+        Wysiwyg::Parse(&doc, S("intro"), 5);
+        doc.Sel.Anchor = { 0, 0, 0, 5 };
+        doc.Sel.Focus = { 0, 0, 0, 5 };
+
+        Wysiwyg::InsertTable(&doc, 2, 2);
+        Expect(doc.Blocks.Count == 2 && doc.Blocks.Data[1].Kind == Wysiwyg::NodeKind::Table, "inserts table block");
+        Expect(doc.Sel.Focus.Block == 1 && doc.Sel.Focus.Row == 0 && doc.Sel.Focus.Col == 0, "focuses first table cell");
+
+        Wysiwyg::InsertText(&doc, S("Item"), 4);
+        Wysiwyg::HandleTab(&doc, false);
+        Wysiwyg::InsertText(&doc, S("Qty"), 3);
+        Wysiwyg::HandleTab(&doc, false);
+        Wysiwyg::InsertText(&doc, S("Pen"), 3);
+        Wysiwyg::HandleTab(&doc, false);
+        Wysiwyg::InsertText(&doc, S("5"), 1);
+
+        Wysiwyg::HandleTab(&doc, false);
+        Expect(doc.Blocks.Data[1].Table.RowCount == 3, "tab on last cell appends row");
+        Wysiwyg::InsertText(&doc, S("Cup"), 3);
+
+        Wysiwyg::SetTableColumnAlign(&doc, Wysiwyg::Align::Right);
+        Expect(doc.Blocks.Data[1].Table.Aligns[0] == Wysiwyg::Align::Right, "sets column alignment");
+
+        Wysiwyg::InsertTableColumn(&doc, true);
+        Expect(doc.Blocks.Data[1].Table.ColumnCount == 3, "inserts column");
+        Wysiwyg::DeleteTableColumn(&doc);
+        Expect(doc.Blocks.Data[1].Table.ColumnCount == 2, "deletes column");
+        Wysiwyg::DeleteTableRow(&doc);
+        Expect(doc.Blocks.Data[1].Table.RowCount == 2, "deletes row");
+
+        const SChar* md = SerializeToArena(&doc);
+        const u32 mdLen = SStr_Length(md);
+        const auto has = [&](const SChar* needle) { return SStr_ContainsCountedIgnoreCaseAscii(md, mdLen, needle, SStr_Length(needle)); };
+        Expect(has(S("Item")) && has(S("Qty")) && has(S("Pen")) && has(S("5")),
+            "table serializes cells");
+
+        Wysiwyg::Release(&doc);
+    }
+
+    void Markdown_WysiwygHistory_UndoRedoAndCompaction()
+    {
+        Wysiwyg::Doc doc = {};
+        Wysiwyg::Init(&doc);
+        Wysiwyg::Parse(&doc, S("start"), 5);
+        doc.Sel.Anchor = { 0, 0, 0, 5 };
+        doc.Sel.Focus = { 0, 0, 0, 5 };
+
+        Wysiwyg::InsertText(&doc, S(" a"), 2);
+        ExpectText(SerializeToArena(&doc), S("start a"));
+        Wysiwyg::InsertNewline(&doc, false);
+        Wysiwyg::InsertText(&doc, S("second"), 6);
+        ExpectText(SerializeToArena(&doc), S("start a\n\nsecond"));
+
+        Expect(Wysiwyg::Undo(&doc), "undo reverts second block text");
+        Expect(Wysiwyg::Undo(&doc), "undo reverts newline split");
+        ExpectText(SerializeToArena(&doc), S("start a"));
+
+        Expect(Wysiwyg::Undo(&doc), "undo reverts first insertion");
+        ExpectText(SerializeToArena(&doc), S("start"));
+
+        Expect(Wysiwyg::Redo(&doc), "redo restores first insertion");
+        ExpectText(SerializeToArena(&doc), S("start a"));
+
+        Expect(Wysiwyg::Redo(&doc), "redo restores newline split");
+        Expect(Wysiwyg::Redo(&doc), "redo restores second block text");
+        ExpectText(SerializeToArena(&doc), S("start a\n\nsecond"));
+
+        Wysiwyg::Release(&doc);
     }
 }

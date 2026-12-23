@@ -394,7 +394,7 @@ namespace Controls
             {
                 const u64 key = MessageKey(row, nullptr);
                 UI::ChatView::BeginRow(g->Chat, row);
-                const auto text = UI::Markdown::Build(S("text"), MessageDocument(row, nullptr), UI::Markdown::Options{}.ReadOnly());
+                const auto text = UI::Markdown::Build(S("text"), MessageDocument(row, nullptr), UI::Markdown::Options{}.Mode(UI::Markdown::Mode::ReadOnly));
                 UI::DropdownMenu::HandleContextMenu(g->ChatMenu, text);
                 if (key % 5 == 4) MessageDetails(key);
                 UI::ChatView::EndRow(g->Chat);

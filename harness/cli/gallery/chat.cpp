@@ -150,7 +150,7 @@ namespace Harness::Cli::GalleryApp
 
         UI::Markdown::Options DocumentOptions()
         {
-            return UI::Markdown::Options{}.ReadOnly().CodeHeaders().CodeHighlights(CodeHighlighter::Highlight);
+            return UI::Markdown::Options{}.Mode(UI::Markdown::Mode::ReadOnly).CodeHeaders().CodeHighlights(CodeHighlighter::Highlight);
         }
 
         void Send()

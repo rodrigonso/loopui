@@ -193,7 +193,7 @@ namespace
                 (f64)kinds[i].Committed / 1024.0, (f64)kinds[i].Used / 1024.0);
     }
 
-    enum class View { Reader, Editor, PlainEditor };
+    enum class View { Reader, Editor, Wysiwyg, PlainEditor };
 
     struct DocumentApp
     {
@@ -220,7 +220,12 @@ namespace
                 .Overflow(reads ? UI::Overflow::Scroll : UI::Overflow::Hidden));
             if (Shown == View::PlainEditor)
                 UI::TextEditor::Build(S("doc"), Plain, UI::TextEditor::Options{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
-            else UI::Markdown::Build(S("doc"), Document, UI::Markdown::Options{}.ReadOnly(reads).CodeHeaders());
+            else
+            {
+                const UI::Markdown::Mode mode = reads ? UI::Markdown::Mode::ReadOnly
+                    : (Shown == View::Wysiwyg ? UI::Markdown::Mode::Wysiwyg : UI::Markdown::Mode::Source);
+                UI::Markdown::Build(S("doc"), Document, UI::Markdown::Options{}.Mode(mode).CodeHeaders());
+            }
             UI::EndContainer();
         }
         static UI::TextEditor::State* Editor() { return Shown == View::PlainEditor ? Plain : UI::Markdown::Editor(Document); }
@@ -240,7 +245,7 @@ namespace
     void Document(View view, u32 length)
     {
         using App = DocumentApp;
-        const char* names[] = { "Markdown, reading", "Markdown, editing", "TextEditor, same text (baseline)" };
+        const char* names[] = { "Markdown, reading", "Markdown, editing", "Markdown, wysiwyg", "TextEditor, same text (baseline)" };
         char title[96];
         snprintf(title, sizeof(title), "%s, %u K characters", names[(u32)view], length / 1000);
         Title(title);
@@ -274,6 +279,23 @@ namespace
             }
             Frames("append 25 characters per frame");
             UI::Markdown::Finish(App::Document);
+        }
+        else if (view == View::Wysiwyg)
+        {
+            Run(app, S("click doc --offset 300,300"));
+            Settle(app);
+            Perf::Reset();
+            for (u32 k = 0; k < 100; ++k)
+            {
+                Events(app).Text(k % 6 == 5 ? ' ' : 'a');
+                Frame(app);
+            }
+            Frames("type in view");
+            Repeat(app, "new lines in view", 50, S("key enter"));
+            Repeat(app, "undo", 50, S("key --action edit.undo"));
+            const Stopwatch ser;
+            const UI::TextEditor::TextView serialized = UI::Markdown::Text(App::Document);
+            printf("Text() serialize                   %.3f ms (%u chars)\n", ser.Ms(), serialized.Length);
         }
         else
         {
@@ -343,7 +365,7 @@ namespace
             {
                 UI::ChatView::BeginRow(Chat, row, UI::ElementOptions{}.Padding(UI::Padding(0, 24)));
                 if (UI::Markdown::State* document = MarkdownAt(row, nullptr))
-                    UI::Markdown::Build(S("text"), document, UI::Markdown::Options{}.ReadOnly().CopyMarkdown().CodeHeaders());
+                    UI::Markdown::Build(S("text"), document, UI::Markdown::Options{}.Mode(UI::Markdown::Mode::ReadOnly).CopyMarkdown().CodeHeaders());
                 else UI::Text(S("tool"), SString_Literal(UI::GetArena(), S("Read list_core.cpp")));
                 UI::ChatView::EndRow(Chat);
             }
@@ -486,6 +508,9 @@ namespace
         { "edit-100K", [] { Document(View::Editor, 100000); } },
         { "edit-1M", [] { Document(View::Editor, 1000000); } },
         { "edit-10M", [] { Document(View::Editor, 10000000); } },
+        { "wysiwyg-10K", [] { Document(View::Wysiwyg, 10000); } },
+        { "wysiwyg-100K", [] { Document(View::Wysiwyg, 100000); } },
+        { "wysiwyg-1M", [] { Document(View::Wysiwyg, 1000000); } },
         { "plain-100K", [] { Document(View::PlainEditor, 100000); } },
         { "plain-1M", [] { Document(View::PlainEditor, 1000000); } },
         { "plain-10M", [] { Document(View::PlainEditor, 10000000); } },

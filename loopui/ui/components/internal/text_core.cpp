@@ -83,6 +83,7 @@ namespace UI::TextCore
         u8 HasWrapMetrics : 1 = false;
         u8 HasBreakOpportunity : 1 = false;
         u8 HasTrailingSpace : 1 = false;
+        u8 InCache : 1 = false;
         u32 TrailingStart = UINT32_MAX;
     };
 
@@ -93,6 +94,7 @@ namespace UI::TextCore
         CachedLayout* NextHashMatch = nullptr;
         u32 LastUsed = 0;
         size_t Bytes = 0;
+        u8 InCache : 1 = false;
     };
 
     struct Paragraph
@@ -1405,10 +1407,20 @@ namespace UI::TextCore
                 ParagraphCache& cache = *layout->Cache;
                 if (cache.IsEditor())
                 {
-                    for (u32 i = 0; i < cache.Count; ++i) Shaping::ReleaseRun(cache[cache.Indices[i]].Retained);
+                    for (u32 i = 0; i < cache.Count; ++i)
+                    {
+                        Shaping::ReleaseRun(cache[cache.Indices[i]].Retained);
+                        cache[cache.Indices[i]].Retained = nullptr;
+                    }
                 }
                 else
-                    for (u32 i = 0; i < cache.Entries.Count; ++i) Shaping::ReleaseRun(cache[i].Retained);
+                {
+                    for (u32 i = 0; i < cache.Entries.Count; ++i)
+                    {
+                        Shaping::ReleaseRun(cache[i].Retained);
+                        cache[i].Retained = nullptr;
+                    }
+                }
                 if (cache.Storage)
                 {
                     SArray_ReleaseOwned(&cache.Entries);
@@ -2289,7 +2301,7 @@ namespace UI::TextCore
     bool TryReuseLayoutContent(CachedLayout* layout, u32 epoch, const LayoutRequest& request)
     {
         RunCache* labels = Shaping::Labels();
-        if (!layout || !Shaping::g_layoutCache.Cache.OwnedArena || epoch != Shaping::g_layoutCache.Cache.ClearEpoch) return false;
+        if (!layout || !Shaping::g_layoutCache.Cache.OwnedArena || epoch != Shaping::g_layoutCache.Cache.ClearEpoch || !layout->InCache) return false;
         if (!Flow::SameLayoutContent(*layout, request)) return false;
         Flow::TouchCachedLayout(labels, layout);
         return true;
@@ -2298,7 +2310,7 @@ namespace UI::TextCore
     bool TryReuseLayoutWidth(CachedLayout* layout, u32 epoch, f32 wrapWidth)
     {
         RunCache* labels = Shaping::Labels();
-        if (!layout || !Shaping::g_layoutCache.Cache.OwnedArena || epoch != Shaping::g_layoutCache.Cache.ClearEpoch) return false;
+        if (!layout || !Shaping::g_layoutCache.Cache.OwnedArena || epoch != Shaping::g_layoutCache.Cache.ClearEpoch || !layout->InCache) return false;
         if (layout->WrapWidth != Flow::NormalizeWrapWidth(wrapWidth)) return false;
         Flow::TouchCachedLayout(labels, layout);
         return true;
@@ -2517,12 +2529,6 @@ namespace UI::TextCore
     {
         namespace Geometry
         {
-            u32 Settle(const Layout* layout, u32 index)
-            {
-                const StyleProvider* styles = layout ? &layout->Cache->Styles : nullptr;
-                return styles && styles->SettleCaret ? styles->SettleCaret(styles->Context, index) : index;
-            }
-
             u32 IndexFromLineX(const Layout* layout, u32 lineIndex, f32 x, const PreparedLines* prepared = nullptr)
             {
                 if (!layout || layout->LineCount == 0) return 0;
@@ -2541,7 +2547,7 @@ namespace UI::TextCore
                 }
                 Flow::ReleaseShapedRange(&lease);
                 SArena_EndScratch(scratch);
-                return Settle(layout, result);
+                return result;
             }
         }
     }
@@ -2899,7 +2905,7 @@ namespace UI::TextCore
             const u32 offset = visible.Range.Length > 0
                 ? Shaping::HitTest(*visible.Range.Text, visible.Range.Start, visible.Range.Length, max((f32)point.X + block.ScrollX - visible.Left, 0.0f))
                 : visible.Range.Start;
-            index = Geometry::Settle(layout, layout->Paragraphs[lineInfo.ParagraphIndex].Start + offset);
+            index = layout->Paragraphs[lineInfo.ParagraphIndex].Start + offset;
         }
         ReleasePreparedLines(&prepared);
         SArena_EndScratch(scratch);
@@ -3525,16 +3531,10 @@ namespace UI::TextCore
             {
                 const u32 edge = forward ? text.Length : 0;
                 if (text.Masked && unit == Input::Unit::Word) return edge;
-                const u32 from = Geometry::Settle(text.Layout, index);
-                u32 stop = from;
-                while (stop == from && index != edge)
-                {
-                    if (unit != Input::Unit::Word) index = StepCharacter(text, index, forward);
-                    else if (forward) index = FindWordBoundaryRight(text.Text, text.Length, index, text.Multiline);
-                    else index = FindWordBoundaryLeft(text.Text, text.Length, index, text.Multiline);
-                    stop = Geometry::Settle(text.Layout, index);
-                }
-                return stop;
+                if (index == edge) return index;
+                if (unit != Input::Unit::Word) return StepCharacter(text, index, forward);
+                return forward ? FindWordBoundaryRight(text.Text, text.Length, index, text.Multiline)
+                    : FindWordBoundaryLeft(text.Text, text.Length, index, text.Multiline);
             }
 
             u32 VerticalTarget(const Layout& layout, u32 line, bool down, f32 page)
@@ -3644,7 +3644,6 @@ namespace UI::TextCore
                         break;
                     }
 
-                    selection->Cursor = Geometry::Settle(text.Layout, selection->Cursor);
                     selection->DesiredXValid = false;
                     if (!keepMark) selection->Mark = selection->Cursor;
                 }
@@ -4307,6 +4306,8 @@ namespace UI::TextCore
 
     u32 GetCursor(const State* state) { return state ? state->Sel.Cursor : 0; }
     u32 GetMark(const State* state) { return state ? state->Sel.Mark : 0; }
+    bool CanUndo(const State* state) { return state && state->Doc.History.RecordPosition > 0; }
+    bool CanRedo(const State* state) { return state && state->Doc.History.RecordPosition < state->Doc.History.RecordCount; }
 
     void SetSelection(State* state, u32 cursor, u32 mark)
     {
@@ -4446,6 +4447,20 @@ namespace UI::TextCore
                 return used;
             }
         }
+    }
+
+    bool Undo(State* state)
+    {
+        if (!state) return false;
+        Content::EnsureContent(state);
+        return Editing::ApplyHistory(state, false);
+    }
+
+    bool Redo(State* state)
+    {
+        if (!state) return false;
+        Content::EnsureContent(state);
+        return Editing::ApplyHistory(state, true);
     }
 
     bool ReplaceRange(State* state, u32 start, u32 end, const SChar* text, u32 length)

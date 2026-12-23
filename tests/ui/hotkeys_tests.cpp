@@ -138,7 +138,7 @@ namespace UiTests
             if (UI::Input::Use(Reply)) ++Replies;
             BeginContainer(S("root"), ElementOptions{}.Width(SizeFill()).Height(SizeFill()).Column().Gap(8));
             Text(S("text"), SString_Literal(GetArena(), S("text")), TextOptions{}.Selectable());
-            Markdown::Build(S("markdown"), Document, Markdown::Options{}.ReadOnly());
+            Markdown::Build(S("markdown"), Document, Markdown::Options{}.Mode(Markdown::Mode::ReadOnly));
             TextInput::Build(S("fixed"), Fixed, TextInput::Options{}.ReadOnly());
             TextEditor::Build(S("viewer"), Viewer, TextEditor::Options{}.ReadOnly().Height(SizePixels(60)));
             ChatView::Begin(S("chat"), Chat, {}, ChatView::Options{}.Height(SizePixels(60)));

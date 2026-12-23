@@ -17,6 +17,7 @@
 #include "loopui/host/host_internal.h"
 #include "loopui/ui/components/composites/tabs/tabs.h"
 #include "loopui/ui/components/controls/calendar.h"
+#include "loopui/ui/components/controls/markdown.h"
 #include "loopui/ui/components/controls/segmented_button.h"
 #include "loopui/ui/components/controls/slider.h"
 #include "loopui/ui/components/controls/split_view.h"
@@ -332,7 +333,9 @@ namespace Automation
         bool IsTextEditor(const Json::Value* element)
         {
             const auto* type = Field(element, S("type"));
-            return Named(type, UI::TextInput::Result::TypeName) || Named(type, UI::TextEditor::Result::TypeName);
+            return Named(type, UI::TextInput::Result::TypeName)
+                || Named(type, UI::TextEditor::Result::TypeName)
+                || (Named(type, UI::Markdown::Result::TypeName) && !Flag(Field(element, S("data")), S("readOnly")));
         }
 
         bool Shows(const Json::Value* element, const Json::Value* text)

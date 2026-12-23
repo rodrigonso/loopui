@@ -71,7 +71,7 @@ namespace UiTests
             {
                 const u64 key = g->First + (u64)row;
                 g->Rows[key] = UI::ChatView::BeginRow(g->Chat, row).ID;
-                if (key == c_streamKey) UI::Markdown::Build(S("reply"), g->Reply, UI::Markdown::Options{}.ReadOnly());
+                if (key == c_streamKey) UI::Markdown::Build(S("reply"), g->Reply, UI::Markdown::Options{}.Mode(UI::Markdown::Mode::ReadOnly));
                 else UI::Button::Build(UI::KeyedID(S("message"), key), SString_Literal(UI::GetArena(), S("Message")),
                     UI::Button::Options{}.Height(UI::SizePixels((u16)(24 + key * 37 % 171))));
                 if (key == g->DetailsKey) BuildDetails(key);
@@ -407,7 +407,7 @@ namespace UiTests
                 if (UI::Markdown::State* document = MarkdownAt(row, nullptr))
                 {
                     const auto result = UI::Markdown::Build(UI::KeyedID(S("doc"), key), document,
-                        UI::Markdown::Options{}.ReadOnly().CopyMarkdown(g->CopyMarkdown));
+                        UI::Markdown::Options{}.Mode(UI::Markdown::Mode::ReadOnly).CopyMarkdown(g->CopyMarkdown));
                     g->Shown[key] = result.Box->ID;
                     g->Clicks += !!result.ClickedUrl;
                     UI::DropdownMenu::HandleContextMenu(g->Menu, result);

@@ -47,8 +47,7 @@ namespace Controls
             UI::TextEditor::State* BareEditor = nullptr;
             UI::Markdown::State* Notes = nullptr;
             UI::Markdown::Actions Formatting = {};
-            bool ReadNotes = false;
-            bool ShowMarkers = false;
+            UI::Markdown::Mode NotesMode = UI::Markdown::Mode::Wysiwyg;
 
             UI::TagInput::State* Tags = nullptr;
             UI::TagInput::State* TagsBare = nullptr;
@@ -407,11 +406,15 @@ namespace Controls
         void Notes()
         {
             BeginSection(S("notes_section"), S("Markdown"));
-            if (UI::Toggle::Build(S("notes_read"), g->ReadNotes, Label(S("Read only"))).Toggled) g->ReadNotes = !g->ReadNotes;
-            if (UI::Toggle::Build(S("notes_markers"), g->ShowMarkers, Label(S("Show markers"))).Toggled) g->ShowMarkers = !g->ShowMarkers;
-            auto options = UI::Markdown::Options{}.ReadOnly(g->ReadNotes).ShowMarkers(g->ShowMarkers).CodeHeaders()
+            const bool isRead = g->NotesMode == UI::Markdown::Mode::ReadOnly;
+            const bool isSource = g->NotesMode == UI::Markdown::Mode::Source;
+            if (UI::Toggle::Build(S("notes_read"), isRead, Label(S("Read only"))).Toggled)
+                g->NotesMode = isRead ? UI::Markdown::Mode::Wysiwyg : UI::Markdown::Mode::ReadOnly;
+            if (UI::Toggle::Build(S("notes_source"), isSource, Label(S("Source"))).Toggled)
+                g->NotesMode = isSource ? UI::Markdown::Mode::Wysiwyg : UI::Markdown::Mode::Source;
+            auto options = UI::Markdown::Options{}.Mode(g->NotesMode).CodeHeaders()
                 .Placeholder(S("Write something")).Shortcuts(g->Formatting);
-            if (!g->ReadNotes) options.Height(UI::SizePixels(UI::Sp(160)));
+            if (g->NotesMode != UI::Markdown::Mode::ReadOnly) options.Height(UI::SizePixels(UI::Sp(160)));
             UI::Markdown::Build(S("notes"), g->Notes, options);
             EndSection();
         }
