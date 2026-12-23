@@ -1114,6 +1114,32 @@ namespace UiTests
         Close(app);
     }
 
+    void Markdown_WysiwygUndoAfterCacheEviction_RendersSafely()
+    {
+        Session* app = OpenFor<MarkdownApp>();
+        Automation::Engine* engine = app->Engine;
+        MarkdownApp::ViewMode = UI::Markdown::Mode::Wysiwyg;
+        const SChar* initial = S("First paragraph with enough text to wrap across multiple lines inside the editor viewport.\n\nSecond paragraph.");
+        UI::Markdown::SetText(MarkdownApp::View, initial, SStr_Length(initial));
+        DO(engine, "step 2");
+        DO(engine, "click doc --offset 40,20");
+        for (u32 i = 0; i < 6; ++i)
+        {
+            DO(engine, "key enter");
+            DO(engine, "step 1");
+        }
+        DO(engine, "step 130");
+        for (u32 i = 0; i < 6; ++i)
+        {
+            DO(engine, "key --action edit.undo");
+            DO(engine, "step 1");
+        }
+        DO(engine, "step 2");
+        const UI::TextEditor::TextView md = UI::Markdown::Text(MarkdownApp::View);
+        CHECK(SStr_Compare(md.Data, initial) == 0);
+        Close(app);
+    }
+
     struct MarkdownPagesApp
     {
         static inline UI::Markdown::State* Pages[80] = {};

@@ -83,6 +83,7 @@ namespace UI::TextCore
         u8 HasWrapMetrics : 1 = false;
         u8 HasBreakOpportunity : 1 = false;
         u8 HasTrailingSpace : 1 = false;
+        u8 InCache : 1 = false;
         u32 TrailingStart = UINT32_MAX;
     };
 
@@ -93,6 +94,7 @@ namespace UI::TextCore
         CachedLayout* NextHashMatch = nullptr;
         u32 LastUsed = 0;
         size_t Bytes = 0;
+        u8 InCache : 1 = false;
     };
 
     struct Paragraph
@@ -1405,10 +1407,20 @@ namespace UI::TextCore
                 ParagraphCache& cache = *layout->Cache;
                 if (cache.IsEditor())
                 {
-                    for (u32 i = 0; i < cache.Count; ++i) Shaping::ReleaseRun(cache[cache.Indices[i]].Retained);
+                    for (u32 i = 0; i < cache.Count; ++i)
+                    {
+                        Shaping::ReleaseRun(cache[cache.Indices[i]].Retained);
+                        cache[cache.Indices[i]].Retained = nullptr;
+                    }
                 }
                 else
-                    for (u32 i = 0; i < cache.Entries.Count; ++i) Shaping::ReleaseRun(cache[i].Retained);
+                {
+                    for (u32 i = 0; i < cache.Entries.Count; ++i)
+                    {
+                        Shaping::ReleaseRun(cache[i].Retained);
+                        cache[i].Retained = nullptr;
+                    }
+                }
                 if (cache.Storage)
                 {
                     SArray_ReleaseOwned(&cache.Entries);
@@ -2289,7 +2301,7 @@ namespace UI::TextCore
     bool TryReuseLayoutContent(CachedLayout* layout, u32 epoch, const LayoutRequest& request)
     {
         RunCache* labels = Shaping::Labels();
-        if (!layout || !Shaping::g_layoutCache.Cache.OwnedArena || epoch != Shaping::g_layoutCache.Cache.ClearEpoch) return false;
+        if (!layout || !Shaping::g_layoutCache.Cache.OwnedArena || epoch != Shaping::g_layoutCache.Cache.ClearEpoch || !layout->InCache) return false;
         if (!Flow::SameLayoutContent(*layout, request)) return false;
         Flow::TouchCachedLayout(labels, layout);
         return true;
@@ -2298,7 +2310,7 @@ namespace UI::TextCore
     bool TryReuseLayoutWidth(CachedLayout* layout, u32 epoch, f32 wrapWidth)
     {
         RunCache* labels = Shaping::Labels();
-        if (!layout || !Shaping::g_layoutCache.Cache.OwnedArena || epoch != Shaping::g_layoutCache.Cache.ClearEpoch) return false;
+        if (!layout || !Shaping::g_layoutCache.Cache.OwnedArena || epoch != Shaping::g_layoutCache.Cache.ClearEpoch || !layout->InCache) return false;
         if (layout->WrapWidth != Flow::NormalizeWrapWidth(wrapWidth)) return false;
         Flow::TouchCachedLayout(labels, layout);
         return true;

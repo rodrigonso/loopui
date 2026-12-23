@@ -45,7 +45,7 @@ namespace UI::Internal
 
     template <typename TEntry> bool ArenaCache_Touch(ArenaCache<TEntry>* cache, TEntry* entry)
     {
-        if (!cache || !entry || entry->LastUsed == cache->Clock) return false;
+        if (!cache || !entry || !entry->InCache || entry->LastUsed == cache->Clock) return false;
         entry->LastUsed = cache->Clock;
         cache->TouchedThisClock++;
         return true;
@@ -66,6 +66,7 @@ namespace UI::Internal
         TEntry** head = SSparseSet_GetOrCreate(&cache->Table, hash);
         if (!head) return false;
         if (cache->LiveCount == 0) cache->OldestClock = cache->Clock;
+        entry->InCache = true;
         entry->LastUsed = cache->Clock;
         entry->NextHashMatch = *head;
         *head = entry;
@@ -83,6 +84,7 @@ namespace UI::Internal
             {
                 TEntry* next = entry->NextHashMatch;
                 entry->NextHashMatch = nullptr;
+                entry->InCache = false;
                 onEvict(entry);
                 entry = next;
             }
@@ -148,6 +150,7 @@ namespace UI::Internal
                 }
                 *link = entry->NextHashMatch;
                 entry->NextHashMatch = nullptr;
+                entry->InCache = false;
                 onEvict(entry);
             }
             emptiedChain |= cache->Table.Values[i] == nullptr;

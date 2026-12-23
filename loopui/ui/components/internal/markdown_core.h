@@ -305,6 +305,11 @@ namespace UI::MarkdownCore
             u32 LayoutThemeKey = 0;
             u32 FontGen = 0;
             u32 MetricsGen = 0;
+            u64 LayoutRevision = UINT64_MAX;
+            u32 LayoutDirtyFrom = UINT32_MAX;
+            u32 LayoutDirtyTo = 0;
+            f32 LayoutVisTop = 0.0f;
+            f32 LayoutVisBottom = -1.0f;
         };
 
         struct Theme
@@ -446,6 +451,7 @@ namespace UI::MarkdownCore
         bool PasteText(Doc* doc, const SChar* text, u32 length);
 
         void LayoutDocument(Doc* doc, f32 width, const Theme& theme, const RenderCallbacks& callbacks, f32 scrollY, f32 viewportHeight);
+        void VisibleBlockRange(const Doc& doc, f32 scrollY, f32 viewportHeight, u32* outFirst, u32* outLast);
         Rect32 BlockRect(const Doc& doc, u32 blockIndex, Rect32 contentOrigin, f32 scrollY);
         Rect32 CaretRect(Doc* doc, Pos pos, const Theme& theme, Rect32 contentOrigin, f32 scrollY);
         HitResult HitTest(Doc* doc, Point32 point, const Theme& theme, const RenderCallbacks& callbacks, Rect32 contentOrigin, f32 scrollY);

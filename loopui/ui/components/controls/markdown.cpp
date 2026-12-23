@@ -92,6 +92,11 @@ namespace UI::Markdown
         const SChar* ClickedImage = nullptr;
         u32 CopiedBlockId = 0;
         u64 CopiedUntilUs = 0;
+        u64 CachedSelRevision = UINT64_MAX;
+        W::Pos CachedSelAnchor = {};
+        W::Pos CachedSelFocus = {};
+        u32 CachedSelAnchorOff = 0;
+        u32 CachedSelFocusOff = 0;
 
         TextInput::State* LangInput = nullptr;
         u32 LangBlockId = 0;
@@ -2031,6 +2036,31 @@ namespace UI::Markdown
                 W::Paint(&state->W.Doc, data.Theme, cbs, content, clip, scrollY, data.Focused, data.ShowCaret, data.Placeholder);
             }
 
+            void SelectionOffsets(State* state, u32* outAnchor, u32* outFocus)
+            {
+                if (!state || !state->W.Ready)
+                {
+                    if (outAnchor) *outAnchor = 0;
+                    if (outFocus) *outFocus = 0;
+                    return;
+                }
+                const W::Doc& doc = state->W.Doc;
+                if (state->W.CachedSelRevision != doc.Revision
+                    || state->W.CachedSelAnchor != doc.Sel.Anchor
+                    || state->W.CachedSelFocus != doc.Sel.Focus)
+                {
+                    state->W.CachedSelRevision = doc.Revision;
+                    state->W.CachedSelAnchor = doc.Sel.Anchor;
+                    state->W.CachedSelFocus = doc.Sel.Focus;
+                    const u32 f = W::PosToOffset(doc, doc.Sel.Focus);
+                    const u32 a = doc.Sel.Anchor == doc.Sel.Focus ? f : W::PosToOffset(doc, doc.Sel.Anchor);
+                    state->W.CachedSelAnchorOff = a;
+                    state->W.CachedSelFocusOff = f;
+                }
+                if (outAnchor) *outAnchor = state->W.CachedSelAnchorOff;
+                if (outFocus) *outFocus = state->W.CachedSelFocusOff;
+            }
+
             void BuildCodeOverlays(State* state, const Element& canvas, const W::Theme& theme, bool disabled)
             {
                 if (!theme.ShowCodeHeaders || theme.CodeHeaderHeight <= 0.0f) return;
@@ -2040,12 +2070,18 @@ namespace UI::Markdown
 
                 const W::Doc& doc = state->W.Doc;
                 const u32 count = min(doc.Blocks.Count, doc.Layouts.Count);
+                if (!count) return;
                 const u16 pad = Sp(c_codeHeaderPadding);
                 const i32 headerH = (i32)roundf(theme.CodeHeaderHeight);
                 const f32 scrollY = ScrollPixels(*state);
+                const f32 viewH = (f32)(padding.Bottom - padding.Top);
                 const u64 now = GetFrameTimeUs();
 
-                for (u32 i = 0; i < count; ++i)
+                u32 first = 0;
+                u32 last = 0;
+                W::VisibleBlockRange(doc, scrollY - (f32)headerH, viewH + (f32)headerH, &first, &last);
+
+                for (u32 i = first; i <= last; ++i)
                 {
                     const W::Block& b = doc.Blocks.Data[i];
                     if (b.Kind != W::NodeKind::CodeBlock) continue;
@@ -2576,8 +2612,9 @@ namespace UI::Markdown
                 result.ClickedUrl = state->W.ClickedLink;
                 result.HoveredImageUrl = state->W.HoveredImage;
                 result.ClickedImageUrl = state->W.ClickedImage;
-                const u32 a = W::PosToOffset(state->W.Doc, state->W.Doc.Sel.Anchor);
-                const u32 f = W::PosToOffset(state->W.Doc, state->W.Doc.Sel.Focus);
+                u32 a = 0;
+                u32 f = 0;
+                SelectionOffsets(state, &a, &f);
                 result.SelectionStart = min(a, f);
                 result.SelectionEnd = max(a, f);
                 result.Changed = state->W.Doc.Revision != revBefore;
@@ -2588,13 +2625,37 @@ namespace UI::Markdown
         void SwitchMode(State* state, Mode mode)
         {
             if (state->ActiveMode == mode) return;
-            const SArenaTemp scratch = SArena_BeginScratch();
+            const Mode previous = state->ActiveMode;
             const TextEditor::TextView current = Markdown::Text(state);
-            SChar* copy = SArena_PushCopy(scratch.Arena, current.Data, current.Length);
-            const u32 length = current.Length;
 
-            if (state->ActiveMode == Mode::ReadOnly) Sync::Rest(state);
-            else if (state->ActiveMode == Mode::Wysiwyg)
+            if (mode == Mode::ReadOnly)
+            {
+                SStringInternal::ReplaceRange(state->Source, 0, SString_Length(state->Source), current.Data, current.Length);
+            }
+            else if (mode == Mode::Source)
+            {
+                SourceMode::EnsureEditor(state);
+                const TextEditor::TextView edited = TextEditor::Text(state->Editor);
+                if (!SStr_EqualsCounted(edited.Data, edited.Length, current.Data, current.Length))
+                    TextEditor::SetText(state->Editor, current.Data, current.Length);
+                state->EditorRevision = TextEditor::Revision(state->Editor);
+                state->Pending = {};
+            }
+            else if (mode == Mode::Wysiwyg)
+            {
+                W::Init(&state->W.Doc);
+                W::Parse(&state->W.Doc, current.Data, current.Length);
+                state->W.Ready = true;
+            }
+
+            if (previous == Mode::ReadOnly)
+            {
+                Sync::Rest(state);
+                SString_Clear(state->Source);
+                if (state->Source.Data && state->Source.Data->Capacity > 256)
+                    SStringInternal::ResizeCapacity(state->Source.Data, 64);
+            }
+            else if (previous == Mode::Wysiwyg)
             {
                 state->W.LinkPopoverOpen = false;
                 state->W.ImagePopoverOpen = false;
@@ -2605,6 +2666,7 @@ namespace UI::Markdown
                 state->W.ViewportHeight = 0.0f;
                 state->W.ViewportMeasured = false;
                 state->W.LangBlockId = 0;
+                state->W.CachedSelRevision = UINT64_MAX;
             }
 
             state->ActiveMode = mode;
@@ -2612,27 +2674,6 @@ namespace UI::Markdown
             if (state->PendingScroll) state->PendingScroll->Waits = 0;
             state->ReaderLineHeight = 0.0f;
             ++state->ContentVersion;
-
-            if (mode == Mode::ReadOnly)
-            {
-                SStringInternal::ReplaceRange(state->Source, 0, SString_Length(state->Source), copy, length);
-            }
-            else if (mode == Mode::Source)
-            {
-                SourceMode::EnsureEditor(state);
-                const TextEditor::TextView edited = TextEditor::Text(state->Editor);
-                if (!SStr_EqualsCounted(edited.Data, edited.Length, copy, length))
-                    TextEditor::SetText(state->Editor, copy, length);
-                state->EditorRevision = TextEditor::Revision(state->Editor);
-                state->Pending = {};
-            }
-            else if (mode == Mode::Wysiwyg)
-            {
-                W::Init(&state->W.Doc);
-                W::Parse(&state->W.Doc, copy, length);
-                state->W.Ready = true;
-            }
-            SArena_EndScratch(scratch);
         }
 
         TextCore::Block ReaderBlock(const State* state, const Element* element)
@@ -3366,8 +3407,9 @@ namespace UI::Markdown
         if (wysiwyg)
         {
             blockCount = state->W.Ready ? state->W.Doc.Blocks.Count : 0;
-            const u32 a = state->W.Ready ? W::PosToOffset(state->W.Doc, state->W.Doc.Sel.Anchor) : 0;
-            const u32 f = state->W.Ready ? W::PosToOffset(state->W.Doc, state->W.Doc.Sel.Focus) : 0;
+            u32 a = 0;
+            u32 f = 0;
+            WysiwygView::SelectionOffsets(state, &a, &f);
             caret = f;
             hasSel = a != f;
             selStart = min(a, f);

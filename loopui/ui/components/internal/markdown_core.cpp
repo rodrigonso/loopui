@@ -658,8 +658,11 @@ namespace UI::MarkdownCore
         u32 first = editLine;
         while (first && Blocks::IsParagraphText(lines.Data[first - 1])) --first;
 
-        const SArenaTemp scratch = SArena_BeginScratch();
-        SArray<Line> fresh = SArray_Make<Line>(scratch.Arena, 64);
+        const bool largeEdit = edit.NewLength > 8192;
+        const SArenaTemp scratch = largeEdit ? SArenaTemp{} : SArena_BeginScratch();
+        SArray<Line> fresh = largeEdit
+            ? SArray_MakeOwned<Line>(max(64u, edit.NewLength / 32), "markdown parse")
+            : SArray_Make<Line>(scratch.Arena, 64);
         u32 resume = editEnd;
         u32 start = oldCount ? lines.Data[first].Start : 0;
         for (;;)
@@ -717,7 +720,8 @@ namespace UI::MarkdownCore
         if (shift)
             for (u32 i = newEnd; i < lines.Count; ++i) lines.Data[i].Start += shift;
         if (lines.Capacity > 1024 && lines.Count < lines.Capacity / 4) SArray_ShrinkOwned(&lines, lines.Count * 2);
-        SArena_EndScratch(scratch);
+        if (largeEdit) SArray_ReleaseOwned(&fresh);
+        else SArena_EndScratch(scratch);
 
         changed.First = ParagraphOf(*document, changed.First).First;
         changed.End = ParagraphOf(*document, changed.End - 1).End;
@@ -1912,12 +1916,18 @@ namespace UI::MarkdownCore
                     return { blockIndex, 0, 0, block.Content.Length };
                 }
 
-                void RenumberLists(Doc* doc)
+                void RenumberListsRange(Doc* doc, u32 firstBlock, u32 editedCount)
                 {
+                    if (!doc->Blocks.Count) return;
+                    u32 start = min(firstBlock, doc->Blocks.Count - 1);
+                    while (start > 0 && IsListKind(doc->Blocks.Data[start - 1].Kind)) --start;
+                    u32 end = min(doc->Blocks.Count, firstBlock + max(1u, editedCount));
+                    while (end < doc->Blocks.Count && IsListKind(doc->Blocks.Data[end].Kind)) ++end;
+
                     u32 nextNumber[MaxDepth] = {};
                     bool active[MaxDepth] = {};
                     u8 prevQuote = 0;
-                    for (u32 i = 0; i < doc->Blocks.Count; ++i)
+                    for (u32 i = start; i < end; ++i)
                     {
                         Block& b = doc->Blocks.Data[i];
                         if (b.QuoteDepth != prevQuote || !IsListKind(b.Kind))
@@ -1948,6 +1958,11 @@ namespace UI::MarkdownCore
                         }
                     }
                 }
+
+                void RenumberLists(Doc* doc)
+                {
+                    RenumberListsRange(doc, 0, doc->Blocks.Count);
+                }
             }
 
             namespace History
@@ -1960,17 +1975,54 @@ namespace UI::MarkdownCore
 
                 void ApplyBlocks(Doc* doc, u32 firstBlock, u32 oldCount, const Block* newBlocks, u32 newCount)
                 {
-                    const u32 tailCount = doc->Blocks.Count - (firstBlock + oldCount);
-                    const u32 targetCount = doc->Blocks.Count - oldCount + newCount;
+                    const u32 prevCount = doc->Blocks.Count;
+                    const u32 tailCount = prevCount - (firstBlock + oldCount);
+                    const u32 targetCount = prevCount - oldCount + newCount;
+
+                    bool listDirty = oldCount != newCount;
+                    if (!listDirty)
+                    {
+                        for (u32 i = 0; i < newCount; ++i)
+                        {
+                            const Block& prev = doc->Blocks.Data[firstBlock + i];
+                            const Block& next = newBlocks[i];
+                            if (prev.Kind != next.Kind || prev.QuoteDepth != next.QuoteDepth
+                                || prev.ListDepth != next.ListDepth || prev.Number != next.Number)
+                            {
+                                listDirty = true;
+                                break;
+                            }
+                        }
+                    }
+
                     SArray_Reserve(&doc->Blocks, max(1u, targetCount));
                     if (tailCount && newCount != oldCount)
                         memmove(doc->Blocks.Data + firstBlock + newCount, doc->Blocks.Data + firstBlock + oldCount, sizeof(Block) * tailCount);
                     for (u32 i = 0; i < newCount; ++i) doc->Blocks.Data[firstBlock + i] = newBlocks[i];
                     doc->Blocks.Count = targetCount;
                     if (!doc->Blocks.Count) SArray_Push(&doc->Blocks, DocOps::MakeEmptyBlock(doc));
-                    DocOps::RenumberLists(doc);
+
+                    if (doc->Layouts.Count == prevCount)
+                    {
+                        if (newCount != oldCount || !targetCount)
+                        {
+                            SArray_Reserve(&doc->Layouts, doc->Blocks.Count);
+                            if (tailCount && newCount != oldCount)
+                                memmove(doc->Layouts.Data + firstBlock + newCount, doc->Layouts.Data + firstBlock + oldCount, sizeof(BlockLayout) * tailCount);
+                            for (u32 i = 0; i < newCount; ++i) doc->Layouts.Data[firstBlock + i] = {};
+                            doc->Layouts.Count = doc->Blocks.Count;
+                            if (!targetCount) doc->Layouts.Data[0] = {};
+                        }
+                    }
+
+                    if (listDirty) DocOps::RenumberListsRange(doc, firstBlock, newCount);
                     doc->Revision++;
                     doc->HasTypingMarks = false;
+                    doc->LayoutDirtyFrom = min(doc->LayoutDirtyFrom, firstBlock);
+                    const u32 dirtyEnd = (newCount != oldCount || !targetCount)
+                        ? (doc->Blocks.Count - 1)
+                        : min(doc->Blocks.Count - 1, firstBlock + max(1u, newCount) - 1);
+                    doc->LayoutDirtyTo = max(doc->LayoutDirtyTo, dirtyEnd);
                 }
 
                 void Commit(Doc* doc, u32 firstBlock, u32 oldCount, const Block* newBlocks, u32 newCount, Selection afterSel, bool coalescable)
@@ -2028,7 +2080,10 @@ namespace UI::MarkdownCore
             {
                 void PushChars(SArray<SChar>* out, const SChar* s, u32 len)
                 {
-                    for (u32 i = 0; i < len; ++i) SArray_Push(out, s[i]);
+                    if (!len) return;
+                    SArray_Reserve(out, out->Count + len);
+                    memcpy(out->Data + out->Count, s, (size_t)len * sizeof(SChar));
+                    out->Count += len;
                 }
 
                 void PushLiteral(SArray<SChar>* out, const SChar* s)
@@ -2041,6 +2096,32 @@ namespace UI::MarkdownCore
                     SChar buf[16] = {};
                     SStr_Format(buf, S("%u"), value);
                     PushLiteral(out, buf);
+                }
+
+                u32 EstimateChars(const Doc& doc)
+                {
+                    u64 total = 64;
+                    for (u32 i = 0; i < doc.Blocks.Count; ++i)
+                    {
+                        const Block& b = doc.Blocks.Data[i];
+                        total += (u64)b.QuoteDepth * 2 + (u64)b.ListDepth * 2 + 12;
+                        if (b.Kind == NodeKind::Table)
+                        {
+                            const u32 cells = b.Table.RowCount * b.Table.ColumnCount;
+                            total += (u64)b.Table.ColumnCount * 8 + (u64)cells * 4;
+                            for (u32 k = 0; k < cells; ++k)
+                                total += b.Table.Cells[k].Length + (u64)b.Table.Cells[k].SpanCount * 8;
+                        }
+                        else if (b.Kind == NodeKind::Image)
+                        {
+                            total += b.ImageAlt.Length + b.ImageUrl.Length + 6;
+                        }
+                        else
+                        {
+                            total += b.Content.Length + (u64)b.Content.SpanCount * 10 + b.Language.Length;
+                        }
+                    }
+                    return total > 0x3FFFFFFFu ? 0x3FFFFFFFu : (u32)total;
                 }
 
                 bool TryDecodeEntity(const SChar* text, u32 len, SChar* outChar)
@@ -2891,6 +2972,11 @@ namespace UI::MarkdownCore
             doc->LiveDataBytes = 0;
             doc->TotalHeight = 0.0f;
             doc->NextBlockId = 1;
+            doc->LayoutRevision = UINT64_MAX;
+            doc->LayoutDirtyFrom = UINT32_MAX;
+            doc->LayoutDirtyTo = 0;
+            doc->LayoutVisTop = 0.0f;
+            doc->LayoutVisBottom = -1.0f;
             SArray_Push(&doc->Blocks, DocOps::MakeEmptyBlock(doc));
             doc->Sel = { { 0, 0, 0, 0 }, { 0, 0, 0, 0 } };
             doc->HasTypingMarks = false;
@@ -3087,10 +3173,8 @@ namespace UI::MarkdownCore
             doc->CachedMarkdownRevision = UINT64_MAX;
         }
 
-        SString Serialize(const Doc& doc, SArena* arena)
+        static void SerializeInto(const Doc& doc, SArray<SChar>* out)
         {
-            const SArenaTemp scratch = SArena_BeginScratch(arena);
-            SArray<SChar> out = SArray_Make<SChar>(scratch.Arena, 256);
             for (u32 i = 0; i < doc.Blocks.Count; ++i)
             {
                 if (i)
@@ -3098,10 +3182,17 @@ namespace UI::MarkdownCore
                     const Block& prev = doc.Blocks.Data[i - 1];
                     const Block& cur = doc.Blocks.Data[i];
                     const bool tightList = DocOps::IsListKind(prev.Kind) && DocOps::IsListKind(cur.Kind) && prev.QuoteDepth == cur.QuoteDepth;
-                    Codec::PushLiteral(&out, tightList ? S("\n") : S("\n\n"));
+                    Codec::PushLiteral(out, tightList ? S("\n") : S("\n\n"));
                 }
-                Codec::SerializeBlock(doc, doc.Blocks.Data[i], &out);
+                Codec::SerializeBlock(doc, doc.Blocks.Data[i], out);
             }
+        }
+
+        SString Serialize(const Doc& doc, SArena* arena)
+        {
+            const SArenaTemp scratch = SArena_BeginScratch(arena);
+            SArray<SChar> out = SArray_Make<SChar>(scratch.Arena, Codec::EstimateChars(doc));
+            SerializeInto(doc, &out);
             const SString result = SString_Make(arena, out.Count + 1, out.Data, out.Count);
             SArena_EndScratch(scratch);
             return result;
@@ -3116,13 +3207,29 @@ namespace UI::MarkdownCore
             }
             if (doc->CachedMarkdownRevision != doc->Revision)
             {
-                const SArenaTemp scratch = SArena_BeginScratch();
-                const SString serialized = Serialize(*doc, scratch.Arena);
-                if (!doc->CachedMarkdown.Data) doc->CachedMarkdown = SString_MakeGrowable(max(64u, serialized.Data->Length + 1));
-                SString_Clear(doc->CachedMarkdown);
-                if (serialized.Data->Length) SString_InsertRange(doc->CachedMarkdown, 0, serialized.Data->Base, serialized.Data->Length);
-                doc->CachedMarkdownRevision = doc->Revision;
-                SArena_EndScratch(scratch);
+                const u32 estimate = Codec::EstimateChars(*doc);
+                const auto store = [doc](const SChar* data, u32 count)
+                {
+                    if (!doc->CachedMarkdown.Data) doc->CachedMarkdown = SString_MakeGrowable(max(64u, count + max(64u, count / 16)));
+                    SString_Clear(doc->CachedMarkdown);
+                    if (count) SString_InsertRange(doc->CachedMarkdown, 0, data, count);
+                    doc->CachedMarkdownRevision = doc->Revision;
+                };
+                if (estimate <= 4096)
+                {
+                    const SArenaTemp scratch = SArena_BeginScratch();
+                    SArray<SChar> out = SArray_Make<SChar>(scratch.Arena, estimate);
+                    SerializeInto(*doc, &out);
+                    store(out.Data, out.Count);
+                    SArena_EndScratch(scratch);
+                }
+                else
+                {
+                    SArray<SChar> out = SArray_MakeOwned<SChar>(estimate, "wysiwyg serialize");
+                    SerializeInto(*doc, &out);
+                    store(out.Data, out.Count);
+                    SArray_ReleaseOwned(&out);
+                }
             }
             if (outLength) *outLength = doc->CachedMarkdown.Data ? doc->CachedMarkdown.Data->Length : 0;
             return doc->CachedMarkdown.Data ? doc->CachedMarkdown.Data->Base : S("");
@@ -3131,7 +3238,7 @@ namespace UI::MarkdownCore
         SString PlainText(const Doc& doc, SArena* arena)
         {
             const SArenaTemp scratch = SArena_BeginScratch(arena);
-            SArray<SChar> out = SArray_Make<SChar>(scratch.Arena, 256);
+            SArray<SChar> out = SArray_Make<SChar>(scratch.Arena, VisibleLength(doc) + doc.Blocks.Count + 16);
             for (u32 i = 0; i < doc.Blocks.Count; ++i)
             {
                 if (i) SArray_Push(&out, u'\n');
@@ -4843,27 +4950,42 @@ namespace UI::MarkdownCore
                     if (blockIndex >= doc->Layouts.Count) return nullptr;
                     BlockLayout& bl = doc->Layouts.Data[blockIndex];
                     const Block& b = doc->Blocks.Data[blockIndex];
+                    const f32 prevH = bl.Height;
+                    bool remeasured = false;
                     if (!bl.Measured || bl.BlockId != b.Id || bl.ContentRevision != b.ContentRevision || bl.WidthKey != widthKey || bl.ThemeKey != theme.Key)
                     {
                         MeasureBlock(doc, blockIndex, max(64.0f, doc->LayoutWidth), widthKey, theme, callbacks);
+                        remeasured = true;
                     }
+                    const auto noteHeightShift = [&]()
+                    {
+                        if (remeasured && fabsf(bl.Height - prevH) >= 0.001f)
+                        {
+                            doc->LayoutDirtyFrom = min(doc->LayoutDirtyFrom, blockIndex);
+                            doc->LayoutDirtyTo = max(doc->LayoutDirtyTo, blockIndex);
+                        }
+                    };
                     if (b.Kind == NodeKind::Table)
                     {
-                        if (row >= bl.RowCount || col >= bl.ColCount || !bl.CellLayouts) return nullptr;
+                        if (row >= bl.RowCount || col >= bl.ColCount || !bl.CellLayouts) { noteHeightShift(); return nullptr; }
                         const u32 idx = row * bl.ColCount + col;
                         if (!bl.CellLayouts[idx] || !TextCore::TryReuseLayoutWidth(bl.CellLayouts[idx], bl.CellEpochs[idx],
                                 max(16.0f, (bl.ColLefts[col + 1] - bl.ColLefts[col]) - theme.TableCellPadX * 2.0f)))
                         {
                             MeasureBlock(doc, blockIndex, max(64.0f, doc->LayoutWidth), widthKey, theme, callbacks);
+                            remeasured = true;
                         }
+                        noteHeightShift();
                         return TextCore::LayoutOf(bl.CellLayouts[idx]);
                     }
-                    if (DocOps::IsAtomicKind(b.Kind)) return nullptr;
+                    if (DocOps::IsAtomicKind(b.Kind)) { noteHeightShift(); return nullptr; }
                     const f32 expectedW = b.Kind == NodeKind::CodeBlock ? max(32.0f, bl.ContentWidth - theme.CodePadX * 2.0f) : bl.ContentWidth;
                     if (!bl.Cached || !TextCore::TryReuseLayoutWidth(bl.Cached, bl.CachedEpoch, max(16.0f, expectedW)))
                     {
                         MeasureBlock(doc, blockIndex, max(64.0f, doc->LayoutWidth), widthKey, theme, callbacks);
+                        remeasured = true;
                     }
+                    noteHeightShift();
                     return TextCore::LayoutOf(bl.Cached);
                 }
 
@@ -4935,7 +5057,60 @@ namespace UI::MarkdownCore
                     }
                     return lo;
                 }
+                f32 EstimateBlockHeight(const Block& b, f32 width, const Theme& theme)
+                {
+                    if (b.Kind == NodeKind::Rule) return c_ruleHeight;
+                    if (b.Kind == NodeKind::Image) return c_defaultImageHeight;
+                    if (b.Kind == NodeKind::Table)
+                        return (f32)max(2u, b.Table.RowCount) * (theme.LineHeight + theme.TableCellPadY * 2.0f);
+                    const u32 charsPerLine = max(1u, (u32)(width / max(6.0f, (f32)theme.BodyFont.Size * 0.55f)));
+                    return max(theme.LineHeight, ceilf((f32)(b.Content.Length / charsPerLine + 1)) * theme.LineHeight);
+                }
+
+                void SetEstimatedLayout(BlockLayout* bl, const Block& b, f32 width, const Theme& theme)
+                {
+                    bl->BlockId = b.Id;
+                    bl->ContentRevision = 0;
+                    bl->WidthKey = 0;
+                    bl->ThemeKey = 0;
+                    bl->ContentLeft = ContentLeftOf(b, theme);
+                    bl->ContentWidth = max(32.0f, width - bl->ContentLeft);
+                    bl->ContentTop = 0.0f;
+                    bl->Height = EstimateBlockHeight(b, width, theme);
+                    bl->Cached = nullptr;
+                    bl->CachedEpoch = 0;
+                    bl->RowTops = nullptr;
+                    bl->RowCount = 0;
+                    bl->ColLefts = nullptr;
+                    bl->ColCount = 0;
+                    bl->CellLayouts = nullptr;
+                    bl->CellEpochs = nullptr;
+                    bl->Measured = false;
+                }
+
+                bool IsLayoutFresh(const BlockLayout& bl, const Block& b, u32 widthKey, u32 themeKey)
+                {
+                    return bl.Measured && bl.BlockId == b.Id && bl.ContentRevision == b.ContentRevision
+                        && bl.WidthKey == widthKey && bl.ThemeKey == themeKey;
+                }
             }
+        }
+
+        void VisibleBlockRange(const Doc& doc, f32 scrollY, f32 viewportHeight, u32* outFirst, u32* outLast)
+        {
+            const u32 count = min(doc.Blocks.Count, doc.Layouts.Count);
+            if (!count)
+            {
+                if (outFirst) *outFirst = 0;
+                if (outLast) *outLast = 0;
+                return;
+            }
+            const f32 top = max(0.0f, scrollY);
+            const f32 bottom = scrollY + max(0.0f, viewportHeight);
+            const u32 first = LayoutImpl::BlockAtY(doc, top);
+            const u32 last = min(count - 1, LayoutImpl::BlockAtY(doc, bottom) + 1);
+            if (outFirst) *outFirst = first;
+            if (outLast) *outLast = last;
         }
 
         void LayoutDocument(Doc* doc, f32 width, const Theme& theme, const RenderCallbacks& callbacks, f32 scrollY, f32 viewportHeight)
@@ -4944,12 +5119,22 @@ namespace UI::MarkdownCore
             DocOps::EnsureArenas(doc);
             if (!doc->Blocks.Count) Init(doc);
 
+            const u32 count = doc->Blocks.Count;
             width = max(64.0f, width);
             const u32 widthKey = (u32)roundf(width);
             const u32 fontGen = Renderer::GetDefaultFontGeneration();
             const u32 metricsGen = Renderer::GetFontMetricsGeneration();
+            const f32 visTop = max(0.0f, scrollY - theme.LineHeight * 6.0f);
+            const f32 visBottom = scrollY + max(viewportHeight, theme.LineHeight * 24.0f) + theme.LineHeight * 6.0f;
+            const u32 focusBlock = min(doc->Sel.Focus.Block, count - 1);
+
             const bool globalReset = doc->LayoutWidth != width || doc->LayoutThemeKey != theme.Key
-                || doc->FontGen != fontGen || doc->MetricsGen != metricsGen;
+                || doc->FontGen != fontGen || doc->MetricsGen != metricsGen || doc->Layouts.Count != count;
+
+            if (!globalReset && doc->LayoutDirtyFrom == UINT32_MAX && doc->LayoutRevision == doc->Revision
+                && visTop >= doc->LayoutVisTop && visBottom <= doc->LayoutVisBottom
+                && LayoutImpl::IsLayoutFresh(doc->Layouts.Data[focusBlock], doc->Blocks.Data[focusBlock], widthKey, theme.Key))
+                return;
 
             if (globalReset)
             {
@@ -4958,73 +5143,103 @@ namespace UI::MarkdownCore
                 doc->LayoutThemeKey = theme.Key;
                 doc->FontGen = fontGen;
                 doc->MetricsGen = metricsGen;
+                if (doc->Layouts.Count != count)
+                {
+                    SArray_Clear(&doc->Layouts);
+                    SArray_Reserve(&doc->Layouts, count);
+                    memset(doc->Layouts.Data, 0, sizeof(BlockLayout) * count);
+                    doc->Layouts.Count = count;
+                }
+                f32 y = 0.0f;
+                for (u32 i = 0; i < count; ++i)
+                {
+                    if (i) y += LayoutImpl::GapBetween(doc->Blocks.Data[i - 1], doc->Blocks.Data[i], theme);
+                    const Block& b = doc->Blocks.Data[i];
+                    BlockLayout& bl = doc->Layouts.Data[i];
+                    const f32 estH = LayoutImpl::EstimateBlockHeight(b, width, theme);
+                    if ((y + estH >= visTop && y <= visBottom) || i == focusBlock)
+                        LayoutImpl::MeasureBlock(doc, i, width, widthKey, theme, callbacks);
+                    else
+                        LayoutImpl::SetEstimatedLayout(&bl, b, width, theme);
+                    bl.Top = y;
+                    y += bl.Height;
+                }
+                doc->TotalHeight = max(theme.LineHeight, y);
+                doc->LayoutRevision = doc->Revision;
+                doc->LayoutDirtyFrom = UINT32_MAX;
+                doc->LayoutDirtyTo = 0;
+                doc->LayoutVisTop = visTop;
+                doc->LayoutVisBottom = visBottom;
+                return;
             }
 
-            if (doc->Layouts.Count != doc->Blocks.Count)
+            if (doc->LayoutDirtyFrom < count || doc->LayoutRevision != doc->Revision)
             {
-                const SArenaTemp scratch = SArena_BeginScratch();
-                SArray<BlockLayout> next = SArray_Make<BlockLayout>(scratch.Arena, doc->Blocks.Count);
-                for (u32 i = 0; i < doc->Blocks.Count; ++i)
+                const u32 start = doc->LayoutDirtyFrom < count ? doc->LayoutDirtyFrom : 0;
+                const u32 dirtyTo = doc->LayoutDirtyTo < count ? doc->LayoutDirtyTo : (count - 1);
+                f32 y = start ? (doc->Layouts.Data[start - 1].Top + doc->Layouts.Data[start - 1].Height) : 0.0f;
+                bool reachedEnd = true;
+                for (u32 i = start; i < count; ++i)
                 {
-                    BlockLayout bl = {};
-                    const u32 id = doc->Blocks.Data[i].Id;
-                    if (!globalReset)
+                    if (i) y += LayoutImpl::GapBetween(doc->Blocks.Data[i - 1], doc->Blocks.Data[i], theme);
+                    const Block& b = doc->Blocks.Data[i];
+                    BlockLayout& bl = doc->Layouts.Data[i];
+                    if (!LayoutImpl::IsLayoutFresh(bl, b, widthKey, theme.Key))
                     {
-                        for (u32 j = 0; j < doc->Layouts.Count; ++j)
+                        const f32 estH = LayoutImpl::EstimateBlockHeight(b, width, theme);
+                        if ((y + estH >= visTop && y <= visBottom) || i == focusBlock)
+                            LayoutImpl::MeasureBlock(doc, i, width, widthKey, theme, callbacks);
+                        else
+                            LayoutImpl::SetEstimatedLayout(&bl, b, width, theme);
+                    }
+                    bl.Top = y;
+                    y += bl.Height;
+                    if (i >= dirtyTo && i + 1 < count)
+                    {
+                        const f32 nextY = y + LayoutImpl::GapBetween(b, doc->Blocks.Data[i + 1], theme);
+                        if (fabsf(nextY - doc->Layouts.Data[i + 1].Top) < 0.001f)
                         {
-                            if (doc->Layouts.Data[j].BlockId == id) { bl = doc->Layouts.Data[j]; break; }
+                            reachedEnd = false;
+                            break;
                         }
                     }
-                    SArray_Push(&next, bl);
                 }
-                SArray_Clear(&doc->Layouts);
-                SArray_Reserve(&doc->Layouts, next.Count);
-                for (u32 i = 0; i < next.Count; ++i) SArray_Push(&doc->Layouts, next.Data[i]);
-                SArena_EndScratch(scratch);
-            }
-            else if (globalReset)
-            {
-                for (u32 i = 0; i < doc->Layouts.Count; ++i) doc->Layouts.Data[i].Measured = false;
+                if (reachedEnd) doc->TotalHeight = max(theme.LineHeight, y);
+                doc->LayoutRevision = doc->Revision;
+                doc->LayoutDirtyFrom = UINT32_MAX;
+                doc->LayoutDirtyTo = 0;
             }
 
-            const bool measureAll = doc->Blocks.Count <= 256;
-            const f32 visTop = max(0.0f, scrollY - theme.LineHeight * 6.0f);
-            const f32 visBottom = scrollY + max(viewportHeight, theme.LineHeight * 24.0f) + theme.LineHeight * 6.0f;
-
-            f32 y = 0.0f;
-            for (u32 i = 0; i < doc->Blocks.Count; ++i)
+            for (u32 pass = 0; pass < 2; ++pass)
             {
-                if (i) y += LayoutImpl::GapBetween(doc->Blocks.Data[i - 1], doc->Blocks.Data[i], theme);
-                const Block& b = doc->Blocks.Data[i];
-                BlockLayout& bl = doc->Layouts.Data[i];
-                const bool fresh = bl.Measured && bl.BlockId == b.Id && bl.ContentRevision == b.ContentRevision
-                    && bl.WidthKey == widthKey && bl.ThemeKey == theme.Key;
-
-                if (!fresh)
+                u32 firstVis = 0;
+                u32 lastVis = 0;
+                VisibleBlockRange(*doc, visTop, visBottom - visTop, &firstVis, &lastVis);
+                u32 earliestShift = UINT32_MAX;
+                const auto ensureMeasured = [&](u32 idx)
                 {
-                    const f32 estH = b.Kind == NodeKind::Rule ? LayoutImpl::c_ruleHeight
-                        : b.Kind == NodeKind::Image ? LayoutImpl::c_defaultImageHeight
-                        : b.Kind == NodeKind::Table ? (f32)max(2u, b.Table.RowCount) * (theme.LineHeight + theme.TableCellPadY * 2.0f)
-                        : max(theme.LineHeight, ceilf((f32)max(1u, b.Content.Length / max(1u, (u32)(width / max(6.0f, (f32)theme.BodyFont.Size * 0.55f))) + 1)) * theme.LineHeight);
-                    const bool nearViewport = y + estH >= visTop && y <= visBottom;
-                    const bool isFocus = i == doc->Sel.Focus.Block;
-                    if (measureAll || nearViewport || isFocus)
-                    {
-                        LayoutImpl::MeasureBlock(doc, i, width, widthKey, theme, callbacks);
-                    }
-                    else
-                    {
-                        bl.BlockId = b.Id;
-                        bl.ContentLeft = LayoutImpl::ContentLeftOf(b, theme);
-                        bl.ContentWidth = max(32.0f, width - bl.ContentLeft);
-                        bl.Height = estH;
-                        bl.Measured = false;
-                    }
+                    const Block& b = doc->Blocks.Data[idx];
+                    BlockLayout& bl = doc->Layouts.Data[idx];
+                    if (LayoutImpl::IsLayoutFresh(bl, b, widthKey, theme.Key)) return;
+                    const f32 oldH = bl.Height;
+                    LayoutImpl::MeasureBlock(doc, idx, width, widthKey, theme, callbacks);
+                    if (fabsf(bl.Height - oldH) >= 0.001f) earliestShift = min(earliestShift, idx);
+                };
+                for (u32 i = firstVis; i <= lastVis; ++i) ensureMeasured(i);
+                ensureMeasured(focusBlock);
+                if (earliestShift == UINT32_MAX) break;
+
+                f32 y = doc->Layouts.Data[earliestShift].Top + doc->Layouts.Data[earliestShift].Height;
+                for (u32 i = earliestShift + 1; i < count; ++i)
+                {
+                    y += LayoutImpl::GapBetween(doc->Blocks.Data[i - 1], doc->Blocks.Data[i], theme);
+                    doc->Layouts.Data[i].Top = y;
+                    y += doc->Layouts.Data[i].Height;
                 }
-                bl.Top = y;
-                y += bl.Height;
+                doc->TotalHeight = max(theme.LineHeight, y);
             }
-            doc->TotalHeight = max(theme.LineHeight, y);
+            doc->LayoutVisTop = visTop;
+            doc->LayoutVisBottom = visBottom;
         }
 
         Rect32 BlockRect(const Doc& doc, u32 blockIndex, Rect32 contentOrigin, f32 scrollY)
@@ -5393,8 +5608,9 @@ namespace UI::MarkdownCore
 
             const f32 visTop = max(0.0f, scrollY + (f32)(clipRect.Top - contentOrigin.Top) - theme.LineHeight);
             const f32 visBottom = scrollY + (f32)(clipRect.Bottom - contentOrigin.Top) + theme.LineHeight;
-            const u32 firstBlock = LayoutImpl::BlockAtY(*doc, visTop);
-            const u32 lastBlock = min(doc->Blocks.Count - 1, LayoutImpl::BlockAtY(*doc, visBottom) + 1);
+            u32 firstBlock = 0;
+            u32 lastBlock = 0;
+            VisibleBlockRange(*doc, visTop, max(0.0f, visBottom - visTop), &firstBlock, &lastBlock);
 
             const SArenaTemp frameTemp = SArena_BeginScratch(GetArena());
             SArray<TextCore::SpanInput> docHighlights = SArray_Make<TextCore::SpanInput>(frameTemp.Arena, 16);
