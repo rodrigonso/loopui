@@ -21,6 +21,7 @@ namespace UiTests
             UI::Accordion::State* Details = nullptr;
             UI::ChatView::Result Result = {};
             u64 DetailsKey = 0;
+            u16 DetailsHeight = 200;
             u64 First = 600;
             i64 Count = 600;
             u16 PaddingTop = 0;
@@ -28,6 +29,7 @@ namespace UiTests
             UI::ElementID Rows[c_keys] = {};
             u32 KeyCalls = 0;
             u32 Built = 0;
+            u64 FirstBuiltKey = 0;
         };
         static inline State* g = nullptr;
 
@@ -56,7 +58,7 @@ namespace UiTests
             UI::Accordion::Begin(S("details"), g->Details, UI::Accordion::Options{}.Bare());
             UI::Accordion::BeginItem(g->Details, key);
             UI::Accordion::BuildHeader(g->Details, SString_Literal(UI::GetArena(), S("Details")));
-            if (UI::Accordion::AcceptsContent(g->Details)) UI::MakeElement(S("body"), UI::ElementOptions{}.Height(UI::SizePixels(200)));
+            if (UI::Accordion::AcceptsContent(g->Details)) UI::MakeElement(S("body"), UI::ElementOptions{}.Height(UI::SizePixels(g->DetailsHeight)));
             if (UI::Accordion::EndItem(g->Details).Toggled) UI::ChatView::HoldRow(g->Chat, key);
             UI::Accordion::End(g->Details);
         }
@@ -64,12 +66,14 @@ namespace UiTests
         static void Build()
         {
             g->KeyCalls = g->Built = 0;
+            g->FirstBuiltKey = 0;
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
             UI::ChatView::Begin(S("chat"), g->Chat, { .Count = g->Count, .KeyAt = KeyAt },
                 UI::ChatView::Options{}.RowGap(10).ContentPadding(g->PaddingTop, g->PaddingBottom));
             for (i64 row; UI::ChatView::NextRow(g->Chat, &row); ++g->Built)
             {
                 const u64 key = g->First + (u64)row;
+                if (g->Built == 0) g->FirstBuiltKey = key;
                 g->Rows[key] = UI::ChatView::BeginRow(g->Chat, row).ID;
                 if (key == c_streamKey) UI::Markdown::Build(S("reply"), g->Reply, UI::Markdown::Options{}.Mode(UI::Markdown::Mode::ReadOnly));
                 else UI::Button::Build(UI::KeyedID(S("message"), key), SString_Literal(UI::GetArena(), S("Message")),
@@ -346,6 +350,40 @@ namespace UiTests
         DO(app->Engine, "wait");
         CHECK(App::g->Result.AtEnd && App::Bottom(App::c_streamKey) == 480);
         Close(app);
+    }
+
+    void ChatView_CollapsingRowAtBottom_KeepsRowsInPlaceOnCollapseFrame()
+    {
+        using App = ChatViewApp;
+        for (const u16 detailsHeight : { (u16)200, (u16)400 })
+        {
+            for (const bool nearBottom : { false, true })
+            {
+                Session* app = OpenFor<App>({ 640, 480 }, true);
+                App::g->DetailsKey = 1198;
+                App::g->DetailsHeight = detailsHeight;
+                UI::Accordion::SetExpanded(App::g->Details, 1198, true);
+                DO(app->Engine, "wait");
+                CHECK(App::g->Result.AtEnd && App::Bottom(App::c_streamKey) == 480);
+
+                if (nearBottom)
+                {
+                    DO(app->Engine, "scroll chat --by 0,-20 --wait");
+                    CHECK(!App::g->Result.AtEnd && App::Bottom(App::c_streamKey) > 480);
+                }
+
+                UI::Accordion::SetExpanded(App::g->Details, 1198, false);
+                DO(app->Engine, "step 1");
+                const i32 collapsedTop = App::Top(1198);
+                CHECK(App::Bottom(App::c_streamKey) == 480);
+                if (detailsHeight == 200) CHECK(App::Top(App::g->FirstBuiltKey) <= 0);
+
+                DO(app->Engine, "wait");
+                CHECK(App::g->Result.AtEnd && App::Bottom(App::c_streamKey) == 480);
+                CHECK(App::Top(1198) == collapsedTop && App::Top(App::g->FirstBuiltKey) <= 0);
+                Close(app);
+            }
+        }
     }
 
     struct ChatSelectionApp
