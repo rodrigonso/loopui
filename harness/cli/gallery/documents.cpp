@@ -24,7 +24,7 @@ namespace Harness::Cli::GalleryApp
             "```cpp\n"
             "// The state outlives the frame.\n"
             "UI::Markdown::SetText(view, text, length);\n"
-            "const auto result = UI::Markdown::Build(S(\"notes\"), view, UI::Markdown::Options{}.ReadOnly());\n"
+            "const auto result = UI::Markdown::Build(S(\"notes\"), view, UI::Markdown::Options{}.Mode(UI::Markdown::Mode::ReadOnly));\n"
             "if (result.ClickedUrl) OpenLink(result.ClickedUrl);\n"
             "```\n"
             "\n"
@@ -49,8 +49,7 @@ namespace Harness::Cli::GalleryApp
             ::Image::Handle Gradient = {};
             UI::Markdown::State* Document = nullptr;
             UI::Markdown::Actions Actions = {};
-            bool Editing = false;
-            bool ShowMarkers = false;
+            UI::Markdown::Mode ViewMode = UI::Markdown::Mode::ReadOnly;
             bool CopyMarkdown = false;
             u64 StreamStartUs = 0;
             u32 Streamed = 0;
@@ -105,28 +104,48 @@ namespace Harness::Cli::GalleryApp
 
         void FormatButtons()
         {
+            const UI::Markdown::ActiveState active = UI::Markdown::Active(g->Document);
             constexpr const SChar* c_names[] = { S("Bold"), S("Italic"), S("Strikethrough"), S("Code"), S("Link") };
+            const bool activeFormats[] = { (bool)active.Bold, (bool)active.Italic, (bool)active.Strikethrough, (bool)active.Code, (bool)active.Link };
             UI::BeginContainer(S("ctrl_md_formats"), WrapRowOptions());
             for (u32 i = 0; i < LoopUI::ArrayCount(c_names); ++i)
-                if (UI::Button::Build(UI::KeyedID(S("ctrl_md_format"), i), Label(c_names[i]), UI::Button::Options{}.Outline().Small()).Activated())
+                if (UI::Button::Build(UI::KeyedID(S("ctrl_md_format"), i), Label(c_names[i]),
+                        UI::Button::Options{}.Outline().Small().Toggled(activeFormats[i])).Activated())
                     UI::Markdown::ToggleFormat(g->Document, (UI::Markdown::Format)i);
-            if (UI::Button::Build(S("ctrl_md_heading"), Label(S("Heading")), UI::Button::Options{}.Outline().Small()).Activated())
-                UI::Markdown::SetHeading(g->Document, 2);
+            if (UI::Button::Build(S("ctrl_md_heading"), Label(S("H2")),
+                    UI::Button::Options{}.Outline().Small().Toggled(active.Block == UI::Markdown::BlockKind::Heading && active.HeadingLevel == 2)).Activated())
+                UI::Markdown::SetHeading(g->Document, active.HeadingLevel == 2 ? 0 : 2);
+            if (g->ViewMode == UI::Markdown::Mode::Wysiwyg)
+            {
+                if (UI::Button::Build(S("ctrl_md_bullet"), Label(S("List")),
+                        UI::Button::Options{}.Outline().Small().Toggled(active.Block == UI::Markdown::BlockKind::BulletList)).Activated())
+                    UI::Markdown::ToggleBlock(g->Document, UI::Markdown::BlockKind::BulletList);
+                if (UI::Button::Build(S("ctrl_md_task"), Label(S("Task")),
+                        UI::Button::Options{}.Outline().Small().Toggled(active.Block == UI::Markdown::BlockKind::TaskList)).Activated())
+                    UI::Markdown::ToggleBlock(g->Document, UI::Markdown::BlockKind::TaskList);
+                if (UI::Button::Build(S("ctrl_md_quote"), Label(S("Quote")),
+                        UI::Button::Options{}.Outline().Small().Toggled(active.QuoteDepth > 0)).Activated())
+                    UI::Markdown::ToggleBlock(g->Document, UI::Markdown::BlockKind::Quote);
+                if (UI::Button::Build(S("ctrl_md_table"), Label(S("Table")), UI::Button::Options{}.Outline().Small()).Activated())
+                    UI::Markdown::InsertTable(g->Document, 3, 2);
+            }
             UI::EndContainer();
         }
 
         void BuildPage(PageId)
         {
-            StoryHeader(S("Formatted documents from Markdown source, to read, stream or edit in place."));
+            StoryHeader(S("Formatted documents from Markdown source, to read, stream or edit in WYSIWYG or source mode."));
             Stream();
 
             BeginControls();
-            if (UI::Toggle::Build(S("ctrl_md_edit"), g->Editing, Label(S("Edit"))).Toggled) g->Editing = !g->Editing;
-            if (g->Editing)
-            {
-                if (UI::Toggle::Build(S("ctrl_md_markers"), g->ShowMarkers, Label(S("Show markers"))).Toggled) g->ShowMarkers = !g->ShowMarkers;
-                FormatButtons();
-            }
+            const UI::SegmentedButton::Item modeItems[] = {
+                { .Label = Label(S("Read")) },
+                { .Label = Label(S("Source")) },
+                { .Label = Label(S("WYSIWYG")) },
+            };
+            const auto modeSeg = UI::SegmentedButton::Build(S("ctrl_md_mode"), modeItems, LoopUI::ArrayCount(modeItems), (i32)g->ViewMode);
+            if (modeSeg.ClickedIndex >= 0) g->ViewMode = (UI::Markdown::Mode)modeSeg.ClickedIndex;
+            if (g->ViewMode != UI::Markdown::Mode::ReadOnly) FormatButtons();
             else if (UI::Toggle::Build(S("ctrl_md_copy"), g->CopyMarkdown, Label(S("Copy as Markdown"))).Toggled) g->CopyMarkdown = !g->CopyMarkdown;
             if (UI::Button::Build(S("ctrl_md_stream"), Label(S("Stream it")), UI::Button::Options{}.Outline().Small()).Activated())
             {
@@ -134,14 +153,14 @@ namespace Harness::Cli::GalleryApp
                 g->StreamStartUs = UI::GetFrameTimeUs();
                 g->Streamed = 0;
                 g->Streaming = true;
-                g->Editing = false;
+                g->ViewMode = UI::Markdown::Mode::ReadOnly;
             }
             EndControls();
 
             BeginStage(S("md_stage"), 260, false);
-            auto options = UI::Markdown::Options{}.ReadOnly(!g->Editing).CopyMarkdown(g->CopyMarkdown).ShowMarkers(g->ShowMarkers).Shortcuts(g->Actions)
+            auto options = UI::Markdown::Options{}.Mode(g->ViewMode).CopyMarkdown(g->CopyMarkdown).Shortcuts(g->Actions)
                 .Images(FindImage).CodeHeaders().CodeHighlights(CodeHighlighter::Highlight);
-            if (g->Editing) options.Height(UI::SizePixels(UI::Sp(440))).AutoFocus();
+            if (g->ViewMode != UI::Markdown::Mode::ReadOnly) options.Height(UI::SizePixels(UI::Sp(440))).AutoFocus();
             const auto document = UI::Markdown::Build(S("stage_markdown"), g->Document, options);
             if (document.ClickedUrl)
                 UI::Toast::Show(g->Host->Toasts, { .Title = Label(S("Link clicked")), .Message = Label(document.ClickedUrl), .Kind = UI::Toast::Kind::Info });

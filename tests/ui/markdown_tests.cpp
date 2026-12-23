@@ -59,8 +59,7 @@ namespace UiTests
         static inline UI::Markdown::Actions Actions = {};
         static inline SChar Clicked[128] = {};
         static inline SChar ClickedImage[128] = {};
-        static inline bool Editing = false;
-        static inline bool ShowMarkers = false;
+        static inline UI::Markdown::Mode ViewMode = UI::Markdown::Mode::ReadOnly;
         static inline u32 Changes = 0;
         static inline UI::Markdown::ImageLoader Loader = nullptr;
         static inline UI::Markdown::ImageSource Picture = {};
@@ -78,8 +77,7 @@ namespace UiTests
             Actions = UI::Markdown::RegisterActions();
             Clicked[0] = 0;
             ClickedImage[0] = 0;
-            Editing = false;
-            ShowMarkers = false;
+            ViewMode = UI::Markdown::Mode::ReadOnly;
             Changes = 0;
             Loader = nullptr;
             Picture = {};
@@ -108,11 +106,12 @@ namespace UiTests
 
         static void Build()
         {
+            const bool reads = ViewMode == UI::Markdown::Mode::ReadOnly;
             UI::BeginContainer(S("scroll"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(8)
-                .Overflow(Editing ? UI::Overflow::Visible : UI::Overflow::Scroll));
+                .Overflow(reads ? UI::Overflow::Scroll : UI::Overflow::Visible));
             const UI::Markdown::Result result = UI::Markdown::Build(S("doc"), View,
-                UI::Markdown::Options{}.ReadOnly(!Editing).CopyMarkdown(CopyMarkdown).CodeHeaders(CodeHeaders).CodeFontSize(CodeFontSize)
-                    .ShowMarkers(ShowMarkers).Highlights(TextHighlights).CodeHighlights(Highlighter).Images(Loader).Shortcuts(Actions).Bare());
+                UI::Markdown::Options{}.Mode(ViewMode).CopyMarkdown(CopyMarkdown).CodeHeaders(CodeHeaders).CodeFontSize(CodeFontSize)
+                    .Highlights(TextHighlights).CodeHighlights(Highlighter).Images(Loader).Shortcuts(Actions).Bare());
             Changes += result.Changed;
             if (result.ClickedUrl) SStr_Format(Clicked, S("%ls"), result.ClickedUrl);
             if (result.ClickedImageUrl) SStr_Format(ClickedImage, S("%ls"), result.ClickedImageUrl);
@@ -125,13 +124,28 @@ namespace UiTests
             DO(app->Engine, "step 2");
         }
 
-        static void EditAt(Session* app, const SChar* text, u32 caret)
+        static void EditSourceAt(Session* app, const SChar* text, u32 caret)
         {
-            Editing = true;
+            ViewMode = UI::Markdown::Mode::Source;
             UI::Markdown::SetText(View, text, SStr_Length(text));
             DO(app->Engine, "step 1");
             UI::TextEditor::SelectRange(UI::Markdown::Editor(View), caret, caret);
             DO(app->Engine, "step 2");
+        }
+
+        static void EditWysiwyg(Session* app, const SChar* text)
+        {
+            ViewMode = UI::Markdown::Mode::Wysiwyg;
+            UI::Markdown::SetText(View, text, SStr_Length(text));
+            DO(app->Engine, "step 2");
+            DO(app->Engine, "click doc");
+            DO(app->Engine, "step 1");
+        }
+
+        static bool TextIs(const SChar* expected)
+        {
+            const auto text = UI::Markdown::Text(View);
+            return SStr_EqualsCounted(text.Data, text.Length, expected, SStr_Length(expected));
         }
 
         static bool Copies(Session* app, const SChar* expected)
@@ -150,7 +164,7 @@ namespace UiTests
             return same;
         }
 
-        static void Edit(Session* app, const SChar* marked)
+        static void EditSource(Session* app, const SChar* marked)
         {
             const SArenaTemp scratch = SArena_BeginScratch();
             SChar* text = SArena_PushArray<SChar>(scratch.Arena, SStr_Length(marked) + 1);
@@ -159,11 +173,11 @@ namespace UiTests
             for (const SChar* at = marked; *at; ++at)
                 if (*at == u'|') caret = length;
                 else text[length++] = *at;
-            EditAt(app, text, caret);
+            EditSourceAt(app, text, caret);
             SArena_EndScratch(scratch);
         }
 
-        static bool Shows(const SChar* marked)
+        static bool ShowsSource(const SChar* marked)
         {
             const auto text = UI::Markdown::Text(View);
             const u32 caret = UI::TextEditor::Selection(UI::Markdown::Editor(View)).End;
@@ -173,19 +187,11 @@ namespace UiTests
                 && memcmp(marked + caret + 1, text.Data + caret, (text.Length - caret) * sizeof(SChar)) == 0;
         }
 
-        static bool Selects(u32 start, u32 end)
-        {
-            const auto selection = UI::TextEditor::Selection(UI::Markdown::Editor(View));
-            return selection.Start == start && selection.End == end;
-        }
-
         static i32 Height(Session* app)
         {
             const Rect32 doc = QueryBorderBox(app->Engine, S("doc"));
             return doc.Bottom - doc.Top;
         }
-
-        static Rect32 Caret(u32 offset) { return UI::TextEditor::CaretRect(UI::Markdown::Editor(View), offset).Or(Rect32{}); }
 
         static void Reopen()
         {
@@ -200,7 +206,7 @@ namespace UiTests
         {
             const SArenaTemp scratch = SArena_BeginScratch();
             const Rect32 window = { 0, 0, 360, 900 };
-            if (Editing)
+            if (ViewMode != UI::Markdown::Mode::ReadOnly)
             {
                 UI::ClearKeyboardFocus();
                 DO(app->Engine, "step 2");
@@ -353,11 +359,11 @@ namespace UiTests
         DO(engine, "assert --type iconButton exists");
         DO(engine, "click __copy_code:0");
         CHECK(MarkdownApp::Copied(S("still streaming")));
-        MarkdownApp::Editing = true;
+        MarkdownApp::ViewMode = UI::Markdown::Mode::Source;
         DO(engine, "step 2");
         DO(engine, "assert __copy_code:0 missing");
         CHECK(MarkdownApp::LooksFresh(app));
-        MarkdownApp::Editing = false;
+        MarkdownApp::ViewMode = UI::Markdown::Mode::ReadOnly;
         DO(engine, "step 2");
         DO(engine, "assert __copy_code:0");
         Close(app);
@@ -426,7 +432,6 @@ namespace UiTests
     {
         Session* app = OpenFor<MarkdownApp>({ 400, 400 });
         MarkdownApp::CopyMarkdown = true;
-        MarkdownApp::ShowMarkers = true;
         const SChar* text = S("**bold words** in a\nparagraph with a [link][to]\n\n```c\nint x;\n```\n\n[to]: https://a.example");
         MarkdownApp::Load(app, text);
         DO(app->Engine, "click doc --offset 10,10 --count 2");
@@ -467,9 +472,9 @@ namespace UiTests
             sink->Add({ .Start = 0, .Length = UINT32_MAX, .TextColor = Color(255, 0, 0) });
             for (u32 line = 0; line < 9; ++line) sink->AddLineBackground(line, Color(0, 0, 255));
         };
-        for (const bool editing : { false, true })
+        for (const UI::Markdown::Mode mode : { UI::Markdown::Mode::ReadOnly, UI::Markdown::Mode::Source })
         {
-            MarkdownApp::Editing = editing;
+            MarkdownApp::ViewMode = mode;
             MarkdownApp::Load(app, S("\u2588\u2588\n> ```\n> a\n> b\n> ```\n\n\u2588\u2588"));
             CHECK(s_indent == 2);
             const Rect32 doc = QueryBorderBox(app->Engine, S("doc"));
@@ -507,244 +512,217 @@ namespace UiTests
         Close(app);
     }
 
-    void Markdown_TypedText_LooksLikeTextSetAtOnce()
+    void Markdown_WysiwygTyping_FormatsBlocksAndInlineInputRules()
     {
-        Session* app = OpenFor<MarkdownApp>({ 360, 900 });
+        Session* app = OpenFor<MarkdownApp>({ 400, 500 });
         Automation::Engine* engine = app->Engine;
-        MarkdownApp::Edit(app, S("|"));
-        DO(engine, "type \"# A *title*\\nSome **text**\\n\\n1. one\\n\"");
-        DO(engine, "key tab");
-        DO(engine, "type \"a\\n\\n\\n```\\ncode\\n```\\nend\"");
-        CHECK(MarkdownApp::Shows(S("# A *title*\nSome **text**\n\n1. one\n   1. a\n\n```\ncode\n```\nend|")));
-        DO(engine, "key arrow-up");
-        DO(engine, "key --action edit.deleteWordPrevious");
-        CHECK(MarkdownApp::LooksFresh(app));
-        DO(engine, "key --action edit.undo");
-        DO(engine, "key --action edit.selectAll");
-        DO(engine, "key delete");
-        DO(engine, "key --action edit.undo");
-        CHECK(MarkdownApp::LooksFresh(app));
-        Close(app);
-    }
+        MarkdownApp::EditWysiwyg(app, S(""));
+        DO(engine, "type \"# Title\"");
+        CHECK(MarkdownApp::TextIs(S("# Title")));
+        CHECK(UI::Markdown::Active(MarkdownApp::View).Block == UI::Markdown::BlockKind::Heading);
+        CHECK(UI::Markdown::Active(MarkdownApp::View).HeadingLevel == 1);
 
-    void Markdown_EditingKeys_ContinueAndLeaveBlocks()
-    {
-        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
-        Automation::Engine* engine = app->Engine;
-        MarkdownApp::Edit(app, S("- [x] one|"));
         DO(engine, "key enter");
-        CHECK(MarkdownApp::Shows(S("- [x] one\n- [ ] |")));
+        DO(engine, "type \"some \"");
+        DO(engine, "key --action markdown.bold");
+        DO(engine, "type \"bold\"");
+        DO(engine, "key --action markdown.bold");
+        DO(engine, "type \" text\"");
+        CHECK(MarkdownApp::TextIs(S("# Title\n\nsome **bold** text")));
+
+        DO(engine, "key enter");
+        DO(engine, "type \"- first\"");
+        DO(engine, "key enter");
         DO(engine, "key tab");
-        CHECK(MarkdownApp::Shows(S("- [x] one\n  - [ ] |")));
+        DO(engine, "type \"nested\"");
+        CHECK(MarkdownApp::TextIs(S("# Title\n\nsome **bold** text\n\n- first\n  - nested")));
+        CHECK(UI::Markdown::Active(MarkdownApp::View).Block == UI::Markdown::BlockKind::BulletList);
+        CHECK(UI::Markdown::Active(MarkdownApp::View).ListDepth == 1);
+
         DO(engine, "key shift+tab");
-        CHECK(MarkdownApp::Shows(S("- [x] one\n- [ ] |")));
-        CHECK(MarkdownApp::Changes == 3);
-        DO(engine, "type two");
-        DO(engine, "key --action edit.moveLineStart");
-        DO(engine, "type a");
-        CHECK(MarkdownApp::Shows(S("- [x] one\n- [ ] a|two")));
+        CHECK(UI::Markdown::Active(MarkdownApp::View).ListDepth == 0);
 
-        MarkdownApp::Edit(app, S("plain|"));
-        DO(engine, "key tab");
-        CHECK(MarkdownApp::Shows(S("plain|")));
-        Close(app);
-    }
-
-    void Markdown_CaretAtHiddenMarkers_MovesNoText()
-    {
-        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
-        Automation::Engine* engine = app->Engine;
-        MarkdownApp::Edit(app, S("|x\na **bold** b"));
-        const i32 end = MarkdownApp::Caret(14).Left;
-        DO(engine, "key arrow-down");
-        const u32 stops[] = { 3, 4, 7, 8, 9, 10, 13, 14 };
-        for (const u32 stop : stops)
-        {
-            DO(engine, "key arrow-right");
-            CHECK(MarkdownApp::Selects(stop, stop) && MarkdownApp::Caret(14).Left == end);
-        }
-        for (u32 i = 0; i < 3; ++i) DO(engine, "key arrow-left");
-        CHECK(MarkdownApp::Selects(9, 9));
-
-        MarkdownApp::Edit(app, S("a **bold**| b"));
-        DO(engine, "key arrow-left");
-        DO(engine, "key arrow-right");
-        DO(engine, "type s");
-        CHECK(MarkdownApp::Shows(S("a **bolds|** b")));
-        DO(engine, "key --action edit.deleteWordPrevious");
-        CHECK(MarkdownApp::Shows(S("a | b")));
         DO(engine, "key --action edit.undo");
-        CHECK(MarkdownApp::Shows(S("a **bolds|** b")));
+        CHECK(UI::Markdown::Active(MarkdownApp::View).ListDepth == 1);
+        DO(engine, "key --action edit.redo");
+        CHECK(UI::Markdown::Active(MarkdownApp::View).ListDepth == 0);
+        CHECK(MarkdownApp::Changes > 0);
         Close(app);
     }
 
-    void Markdown_FormatWithNothingSelected_AppliesToTypedText()
+    void Markdown_WysiwygPointer_ChecksTasksFollowsLinksAndSelects()
     {
         Session* app = OpenFor<MarkdownApp>({ 400, 300 });
         Automation::Engine* engine = app->Engine;
-        MarkdownApp::Edit(app, S("a |"));
-        DO(engine, "key --action markdown.bold");
-        CHECK(MarkdownApp::Shows(S("a |")));
-        DO(engine, "type \"bc\"");
-        CHECK(MarkdownApp::Shows(S("a **bc|**")));
-        DO(engine, "type \" \"");
-        CHECK(MarkdownApp::Shows(S("a **bc** |")));
-        DO(engine, "type \"d\"");
-        CHECK(MarkdownApp::Shows(S("a **bc d|**")));
-        DO(engine, "key --action markdown.bold");
-        DO(engine, "type \" e\"");
-        CHECK(MarkdownApp::Shows(S("a **bc d** e|")));
+        MarkdownApp::EditWysiwyg(app, S("- [ ] task\n\n[link](https://a.example)"));
 
-        DO(engine, "key --action markdown.italic");
-        DO(engine, "key arrow-left");
-        DO(engine, "type \"f\"");
-        CHECK(MarkdownApp::Shows(S("a **bc d** f|e")));
+        DO(engine, "click doc --offset 12,14");
+        CHECK(MarkdownApp::TextIs(S("- [x] task\n\n[link](https://a.example)")));
+        DO(engine, "step 60");
+        DO(engine, "click doc --offset 12,14");
+        CHECK(MarkdownApp::TextIs(S("- [ ] task\n\n[link](https://a.example)")));
+
+        const Opt<Rect32> linkBox = UI::Markdown::OffsetRect(MarkdownApp::View, 6);
+        CHECK(linkBox.Set);
+        const Rect32 docBox = QueryBorderBox(engine, S("doc"));
+        const i32 lx = linkBox->Left - docBox.Left + 2;
+        const i32 ly = (linkBox->Top + linkBox->Bottom) / 2 - docBox.Top;
+        SChar cmd[96];
+        DO(engine, "step 60");
+        SStr_Format(cmd, S("hover doc --offset %d,%d"), lx, ly);
+        Do(engine, cmd, __LINE__);
+        DO(engine, "assert doc hoveredLink == https://a.example");
+        SStr_Format(cmd, S("click doc --offset %d,%d"), lx, ly);
+        Do(engine, cmd, __LINE__);
+        CHECK(MarkdownApp::WasClicked(S("")));
+        DO(engine, "step 60");
+        SStr_Format(cmd, S("click doc --offset %d,%d --modifiers primary"), lx, ly);
+        Do(engine, cmd, __LINE__);
+        CHECK(MarkdownApp::WasClicked(S("https://a.example")));
+
+        MarkdownApp::EditWysiwyg(app, S("some **bold** words"));
+        DO(engine, "key --action edit.selectAll");
+        CHECK(MarkdownApp::Copies(app, S("some **bold** words")));
         Close(app);
     }
 
-    void Markdown_LinkCommand_OpensTheUrl()
+    void Markdown_WysiwygCodeBlock_EditsLanguageAndCopiesCode()
     {
         Session* app = OpenFor<MarkdownApp>({ 400, 300 });
         Automation::Engine* engine = app->Engine;
-        MarkdownApp::Edit(app, S("go he|re now"));
-        const i32 plain = MarkdownApp::Caret(8).Left;
-        DO(engine, "key --action markdown.link");
-        CHECK(MarkdownApp::Shows(S("go [here](|) now")));
-        DO(engine, "type \"b.c\"");
-        CHECK(MarkdownApp::Caret(15).Left > plain + 20);
-        DO(engine, "key escape");
-        DO(engine, "step 1");
-        CHECK(MarkdownApp::Shows(S("go [here](b.c)| now")));
-        CHECK(MarkdownApp::Caret(15).Left == plain);
+        MarkdownApp::CodeHeaders = true;
+        MarkdownApp::EditWysiwyg(app, S("```cpp\nint x = 42;\n```"));
+        DO(engine, "assert __w_copy_code:1 exists");
+        DO(engine, "assert __w_lang:1 exists");
 
-        DO(engine, "key --action markdown.link");
-        CHECK(MarkdownApp::Selects(10, 13));
-        DO(engine, "type \"d\"");
-        DO(engine, "key --action markdown.link");
-        CHECK(UI::Markdown::Text(MarkdownApp::View).Length == 11);
+        DO(engine, "click __w_copy_code:1");
+        CHECK(MarkdownApp::Copied(S("int x = 42;")));
+
+        DO(engine, "click __w_lang:1");
+        DO(engine, "key --action edit.selectAll");
+        DO(engine, "type \"rust\"");
+        DO(engine, "step 2");
+        CHECK(MarkdownApp::TextIs(S("```rust\nint x = 42;\n```")));
         Close(app);
     }
 
-    void Markdown_SelectAll_SelectsAndTakesFocusInEitherMode()
+    void Markdown_WysiwygTable_EditsCellsAndAddsRows()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 420, 360 });
+        Automation::Engine* engine = app->Engine;
+        MarkdownApp::EditWysiwyg(app, S("intro"));
+        DO(engine, "key --action edit.moveDocumentEnd");
+        UI::Markdown::InsertTable(MarkdownApp::View, 2, 2);
+        DO(engine, "step 2");
+        CHECK(UI::Markdown::Active(MarkdownApp::View).Block == UI::Markdown::BlockKind::Table);
+
+        DO(engine, "type \"Item\"");
+        DO(engine, "key tab");
+        DO(engine, "type \"Qty\"");
+        DO(engine, "key tab");
+        DO(engine, "type \"Pen\"");
+        DO(engine, "key tab");
+        DO(engine, "type \"3\"");
+        DO(engine, "key tab");
+        DO(engine, "type \"Cup\"");
+        UI::Markdown::SetTableColumnAlign(MarkdownApp::View, UI::Markdown::TableAlign::Right);
+        DO(engine, "step 2");
+
+        const auto text = UI::Markdown::Text(MarkdownApp::View);
+        const auto has = [&](const SChar* needle) { return SStr_ContainsCountedIgnoreCaseAscii(text.Data, text.Length, needle, SStr_Length(needle)); };
+        CHECK(has(S("Item")) && has(S("Qty")) && has(S("Pen")) && has(S("Cup")) && has(S("---:")));
+        Close(app);
+    }
+
+    void Markdown_WysiwygLinkAndImagePopovers_UpdateUrls()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 420, 360 });
+        Automation::Engine* engine = app->Engine;
+        MarkdownApp::EditWysiwyg(app, S("click here"));
+        DO(engine, "key --action edit.selectAll");
+        DO(engine, "key --action markdown.link");
+        DO(engine, "step 2");
+        DO(engine, "assert __w_link_url exists");
+        DO(engine, "type __w_link_url \"https://loopui.dev\"");
+        DO(engine, "click __w_link_apply");
+        DO(engine, "step 2");
+        CHECK(MarkdownApp::TextIs(S("[click here](https://loopui.dev)")));
+
+        UI::Markdown::InsertImage(MarkdownApp::View, S("old.png"), S("pic"));
+        DO(engine, "step 2");
+        UI::Markdown::EditImage(MarkdownApp::View);
+        DO(engine, "step 2");
+        DO(engine, "assert __w_image_url exists");
+        DO(engine, "click __w_image_url");
+        DO(engine, "key --action edit.selectAll");
+        DO(engine, "type \"new.png\"");
+        DO(engine, "click __w_image_alt");
+        DO(engine, "key --action edit.selectAll");
+        DO(engine, "type \"updated\"");
+        DO(engine, "click __w_image_apply");
+        DO(engine, "step 2");
+        const auto imgText = UI::Markdown::Text(MarkdownApp::View);
+        CHECK(SStr_ContainsCountedIgnoreCaseAscii(imgText.Data, imgText.Length, S("![updated](new.png)"), 19));
+        Close(app);
+    }
+
+    void Markdown_Modes_SwitchSeamlesslyAndKeepSelection()
     {
         Session* app = OpenFor<MarkdownApp>({ 400, 300 });
         UI::Markdown::State* view = MarkdownApp::View;
-        for (const bool editing : { false, true })
+        for (const UI::Markdown::Mode mode : { UI::Markdown::Mode::ReadOnly, UI::Markdown::Mode::Source, UI::Markdown::Mode::Wysiwyg })
         {
-            MarkdownApp::Editing = editing;
+            MarkdownApp::ViewMode = mode;
             MarkdownApp::Load(app, S("Some **bold** text"));
+            CHECK((UI::Markdown::Editor(view) != nullptr) == (mode == UI::Markdown::Mode::Source));
             UI::Markdown::SelectAll(view);
             const auto shown = UI::Markdown::SelectedText(view);
-            CHECK(shown.Length == 14 && memcmp(shown.Data, S("Some bold text"), 14 * sizeof(SChar)) == 0);
+            const SChar* expectedShown = mode == UI::Markdown::Mode::Source ? S("Some **bold** text") : S("Some bold text");
+            const u32 expectedLen = SStr_Length(expectedShown);
+            CHECK(shown.Length == expectedLen && memcmp(shown.Data, expectedShown, expectedLen * sizeof(SChar)) == 0);
             CHECK(SStr_Compare(UI::Markdown::SelectedMarkdown(view).Data, S("Some **bold** text")) == 0);
             DO(app->Engine, "step 1");
-            CHECK(MarkdownApp::Copies(app, editing ? S("Some **bold** text") : S("Some bold text")));
+            CHECK(MarkdownApp::Copies(app, mode == UI::Markdown::Mode::ReadOnly ? S("Some bold text") : S("Some **bold** text")));
 
             UI::Markdown::ClearSelection(view);
             CHECK(UI::Markdown::SelectedText(view).Length == 0 && UI::Markdown::SelectedMarkdown(view).Length == 0);
         }
+
+        MarkdownApp::EditWysiwyg(app, S("# one"));
+        DO(app->Engine, "key --action edit.moveDocumentEnd");
+        DO(app->Engine, "type \"s\"");
+        CHECK(MarkdownApp::TextIs(S("# ones")));
+
+        MarkdownApp::ViewMode = UI::Markdown::Mode::ReadOnly;
+        DO(app->Engine, "step 2");
+        DO(app->Engine, "assert doc text == '# ones'");
+
+        MarkdownApp::ViewMode = UI::Markdown::Mode::Source;
+        DO(app->Engine, "step 2");
+        CHECK(MarkdownApp::TextIs(S("# ones")));
+
+        MarkdownApp::ViewMode = UI::Markdown::Mode::Wysiwyg;
+        DO(app->Engine, "step 2");
+        CHECK(MarkdownApp::TextIs(S("# ones")));
         Close(app);
     }
 
-    void Markdown_CopyWhileEditing_KeepsFormats()
+    void Markdown_SourceMode_FormatCommandsAndUndoWork()
     {
         Session* app = OpenFor<MarkdownApp>({ 400, 300 });
-        MarkdownApp::Edit(app, S("a **bold** |b"));
-        UI::TextEditor::SelectRange(UI::Markdown::Editor(MarkdownApp::View), 6, 8);
-        DO(app->Engine, "step 1");
-        CHECK(MarkdownApp::Copies(app, S("**ld**")));
-        DO(app->Engine, "key --action edit.cut");
-        DO(app->Engine, "key --action edit.moveDocumentStart");
-        DO(app->Engine, "key --action edit.paste");
-        CHECK(MarkdownApp::Shows(S("**ld**|a **bo** b")));
-        Close(app);
-    }
-
-    void Markdown_ShownMarkers_StayInPlace()
-    {
-        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
-        Automation::Engine* engine = app->Engine;
-        MarkdownApp::EditAt(app, S("x\na **bold** b\n\na | b\n-|-\n1 | 2"), 0);
-        const i32 hidden = MarkdownApp::Caret(14).Left;
-        const i32 drawn = MarkdownApp::Caret(31).Top;
-        MarkdownApp::ShowMarkers = true;
-        DO(engine, "step 2");
-        const i32 shown = MarkdownApp::Caret(14).Left;
-        CHECK(shown > hidden + 10);
-        CHECK(MarkdownApp::Caret(31).Top > MarkdownApp::Caret(17).Top);
-        CHECK(drawn != MarkdownApp::Caret(31).Top);
-        DO(engine, "key arrow-down");
-        for (const u32 stop : { 3u, 4u, 5u, 6u })
-        {
-            DO(engine, "key arrow-right");
-            CHECK(MarkdownApp::Selects(stop, stop) && MarkdownApp::Caret(14).Left == shown);
-        }
-        DO(engine, "key --action markdown.bold");
-        CHECK(UI::Markdown::Text(MarkdownApp::View).Length == 27);
-        MarkdownApp::ShowMarkers = false;
-        DO(engine, "step 2");
-        CHECK(MarkdownApp::LooksFresh(app));
-        Close(app);
-    }
-
-    void Markdown_EditorPointer_ChecksTasksAndFollowsLinks()
-    {
-        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
-        Automation::Engine* engine = app->Engine;
-        MarkdownApp::Edit(app, S("- [ ] task\n\n[link](https://a.example)|"));
-
-        DO(engine, "click doc --offset 21,14");
-        CHECK(MarkdownApp::Shows(S("- [x] task\n\n[link](https://a.example)|")));
-        DO(engine, "step 60");
-        DO(engine, "click doc --offset 21,14");
-        CHECK(MarkdownApp::Shows(S("- [ ] task\n\n[link](https://a.example)|")));
-        CHECK(MarkdownApp::Changes == 2);
-        DO(engine, "step 60");
-        DO(engine, "click doc --offset 24,55");
-        CHECK(MarkdownApp::WasClicked(S("")));
-        DO(engine, "step 60");
-        DO(engine, "click doc --offset 24,55 --modifiers primary");
-        CHECK(MarkdownApp::WasClicked(S("https://a.example")));
-        Close(app);
-    }
-
-    void Markdown_FormatCommands_WorkFromShortcutsAndCode()
-    {
-        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
-        MarkdownApp::Edit(app, S("some wo|rd"));
+        MarkdownApp::EditSource(app, S("some wo|rd"));
         DO(app->Engine, "key --action markdown.bold");
         DO(app->Engine, "step 1");
-        const auto text = UI::Markdown::Text(MarkdownApp::View);
-        CHECK(text.Length == 13 && memcmp(text.Data, S("some **word**"), 26) == 0);
-        DO(app->Engine, "key --action markdown.bold");
+        CHECK(MarkdownApp::TextIs(S("some **word**")));
         DO(app->Engine, "key --action markdown.heading2");
         DO(app->Engine, "step 1");
-        CHECK(UI::Markdown::Text(MarkdownApp::View).Length == 12);
+        CHECK(MarkdownApp::TextIs(S("## some **word**")));
         UI::Markdown::SetHeading(MarkdownApp::View, 0);
-        CHECK(UI::Markdown::Text(MarkdownApp::View).Length == 9);
-        CHECK(MarkdownApp::Changes == 3);
-        Close(app);
-    }
-
-    void Markdown_ReadingAndBack_KeepsUndoAndSelection()
-    {
-        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
-        MarkdownApp::Edit(app, S("# one|"));
-        DO(app->Engine, "type s");
-        MarkdownApp::Editing = false;
-        DO(app->Engine, "step 2");
-        CHECK(!UI::Markdown::Editor(MarkdownApp::View));
-        DO(app->Engine, "assert doc text == '# ones'");
-        MarkdownApp::Editing = true;
-        DO(app->Engine, "step 2");
-        CHECK(MarkdownApp::Shows(S("# ones|")));
-        UI::TextEditor::RequestFocus(UI::Markdown::Editor(MarkdownApp::View));
         DO(app->Engine, "step 1");
-        DO(app->Engine, "key --action edit.undo");
-        CHECK(MarkdownApp::Shows(S("# one|")));
-
-        UI::Markdown::Append(MarkdownApp::View, S("\nmore"), 5);
-        CHECK(MarkdownApp::Shows(S("# one|\nmore")));
+        CHECK(MarkdownApp::TextIs(S("some **word**")));
+        UI::Markdown::Undo(MarkdownApp::View);
+        DO(app->Engine, "step 1");
+        CHECK(MarkdownApp::TextIs(S("## some **word**")));
         Close(app);
     }
 
@@ -756,14 +734,30 @@ namespace UiTests
         SChar* text = SArena_PushArray<SChar>(scratch.Arena, sample * 100 + 1);
         for (u32 i = 0; i < 100; ++i) memcpy(text + i * sample, MarkdownApp::c_sample, sample * sizeof(SChar));
         text[sample * 100] = 0;
-        MarkdownApp::Edit(app, text);
-        UI::TextEditor::SelectRange(UI::Markdown::Editor(MarkdownApp::View), 8, 8);
-        DO(app->Engine, "step 2");
+        MarkdownApp::EditSourceAt(app, text, 8);
         DO(app->Engine, "perf --reset");
         for (u32 i = 0; i < 20; ++i) DO(app->Engine, "type a");
         DO(app->Engine, "perf text.markdownLines <= 120");
         DO(app->Engine, "perf text.paragraphs <= 200");
         DO(app->Engine, "perf text.shaped <= 200");
+        SArena_EndScratch(scratch);
+        Close(app);
+    }
+
+    void Markdown_WysiwygLongDocument_VirtualizesLayoutAndTyping()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
+        const SArenaTemp scratch = SArena_BeginScratch();
+        SArray<SChar> buf = SArray_Make<SChar>(scratch.Arena, 16384);
+        const SChar* para = S("Paragraph text with **bold** and *italic* words.\n\n");
+        const u32 paraLen = SStr_Length(para);
+        for (u32 i = 0; i < 400; ++i)
+            for (u32 j = 0; j < paraLen; ++j) SArray_Push(&buf, para[j]);
+        SArray_Push(&buf, (SChar)0);
+        MarkdownApp::EditWysiwyg(app, buf.Data);
+        DO(app->Engine, "perf --reset");
+        for (u32 i = 0; i < 10; ++i) DO(app->Engine, "type x");
+        DO(app->Engine, "perf text.shaped <= 300");
         SArena_EndScratch(scratch);
         Close(app);
     }
@@ -809,60 +803,6 @@ namespace UiTests
         DO(app->Engine, "resize 600x400");
         DO(app->Engine, "step 2");
         CHECK(MarkdownApp::Height(app) == wide);
-        Close(app);
-    }
-
-    void Markdown_TableWhileEditing_OpensItsSourceOnRequest()
-    {
-        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
-        Automation::Engine* engine = app->Engine;
-        MarkdownApp::EditAt(app, S("top\n\na | b\n-|-\n1 | 2\n3 | 4\n\nend"), 0);
-        const auto end = [&] { return MarkdownApp::Caret(30).Top; };
-        const i32 drawn = end();
-        DO(engine, "key arrow-down");
-        DO(engine, "key arrow-down");
-        CHECK(MarkdownApp::Selects(5, 26) && end() == drawn);
-        DO(engine, "key arrow-down");
-        CHECK(MarkdownApp::Selects(27, 27));
-        DO(engine, "key arrow-up");
-        CHECK(MarkdownApp::Selects(5, 26));
-
-        DO(engine, "key enter");
-        DO(engine, "step 1");
-        const i32 source = end();
-        CHECK(MarkdownApp::Selects(26, 26) && source < drawn);
-        DO(engine, "type \"5\"");
-        CHECK(end() == source);
-        DO(engine, "key escape");
-        DO(engine, "step 1");
-        CHECK(MarkdownApp::Selects(5, 27) && end() == drawn);
-        DO(engine, "click doc --count 2 --offset 12,55");
-        DO(engine, "step 1");
-        CHECK(end() == source);
-        DO(engine, "key --action edit.moveDocumentStart");
-        CHECK(end() == drawn);
-
-        DO(engine, "key arrow-down");
-        DO(engine, "key delete");
-        CHECK(!MarkdownApp::Selects(4, 4));
-        CHECK(MarkdownApp::LooksFresh(app));
-        Close(app);
-    }
-
-    void Markdown_TypedTable_IsDrawnOnceTheCaretLeaves()
-    {
-        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
-        Automation::Engine* engine = app->Engine;
-        MarkdownApp::EditAt(app, S("top\n\n"), 5);
-        DO(engine, "type \"a | b\\n-|-\\n1 | 2\"");
-        CHECK(MarkdownApp::Selects(20, 20));
-        const Rect32 row = MarkdownApp::Caret(20);
-        CHECK(row.Left > MarkdownApp::Caret(15).Left && row.Top > MarkdownApp::Caret(11).Top);
-        DO(engine, "key enter");
-        CHECK(MarkdownApp::Caret(20).Left == row.Left);
-        DO(engine, "key enter");
-        DO(engine, "step 1");
-        CHECK(MarkdownApp::Selects(22, 22) && MarkdownApp::LooksFresh(app));
         Close(app);
     }
 
@@ -934,29 +874,6 @@ namespace UiTests
         Close(app);
     }
 
-    void Markdown_ImageWhileEditing_OpensItsSourceAboveIt()
-    {
-        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
-        Automation::Engine* engine = app->Engine;
-        MarkdownApp::Loader = MarkdownApp::FindPicture;
-        MarkdownApp::Picture = { .Width = 100, .Height = 80 };
-        MarkdownApp::EditAt(app, S("top\n\n![a](b)\n\nend"), 0);
-        const auto end = [&] { return MarkdownApp::Caret(16).Top; };
-        const i32 drawn = end();
-        DO(engine, "click doc --offset 30,80");
-        CHECK(MarkdownApp::Selects(5, 12) && end() == drawn);
-        DO(engine, "key enter");
-        DO(engine, "step 1");
-        CHECK(end() > drawn + 15 && end() < drawn + 40);
-        CHECK(MarkdownApp::Caret(8).Bottom < end() - 80);
-        DO(engine, "key escape");
-        DO(engine, "step 1");
-        CHECK(MarkdownApp::Selects(5, 12) && end() == drawn);
-        DO(engine, "key backspace");
-        CHECK(MarkdownApp::Shows(S("top\n\n|\n\nend")));
-        Close(app);
-    }
-
     void Markdown_Images_ReportClicksWithoutBreakingLinks()
     {
         Session* app = OpenFor<MarkdownApp>({ 400, 300 });
@@ -990,10 +907,11 @@ namespace UiTests
         CHECK(MarkdownApp::WasClicked(S("")));
 
         MarkdownApp::Picture = { .Handle = MarkdownApp::MakePicture(), .Width = 100, .Height = 80 };
-        MarkdownApp::EditAt(app, S("top\n\n![a cat](https://img.example/edit.png)\n\nend"), 0);
-        DO(engine, "click doc --offset 40,80");
+        MarkdownApp::EditWysiwyg(app, S("top\n\n![a cat](https://img.example/edit.png)\n\nend"));
+        DO(engine, "click doc --offset 40,60");
         CHECK(MarkdownApp::WasImageClicked(S("")));
-        DO(engine, "click doc --offset 40,80 --modifiers primary");
+        DO(engine, "step 60");
+        DO(engine, "click doc --offset 40,60 --modifiers primary");
         CHECK(MarkdownApp::WasImageClicked(S("https://img.example/edit.png")));
         Close(app);
     }
@@ -1045,9 +963,9 @@ namespace UiTests
                     sink->Add({ .Start = i, .Length = 2, .TextColor = Color(0, 220, 0), .BackgroundColor = Color(0, 0, 220) });
         };
         const SChar* text = S("\u2588\u2588 prose\n\n```\n\u2588\u2588\n```\n\n| h |\n|---|\n| \u2588\u2588 |");
-        for (const bool editing : { false, true })
+        for (const UI::Markdown::Mode mode : { UI::Markdown::Mode::ReadOnly, UI::Markdown::Mode::Source })
         {
-            MarkdownApp::Editing = editing;
+            MarkdownApp::ViewMode = mode;
             MarkdownApp::Load(app, text);
             CHECK(s_textLength == SStr_Length(text));
             const Rect32 doc = QueryBorderBox(app->Engine, S("doc"));
@@ -1071,7 +989,7 @@ namespace UiTests
             CHECK(greenBands >= 3);
         }
         const u64 before = s_revision;
-        MarkdownApp::Editing = false;
+        MarkdownApp::ViewMode = UI::Markdown::Mode::ReadOnly;
         MarkdownApp::Load(app, S("\u2588\u2588 changed"));
         CHECK(s_revision != before);
         Close(app);
@@ -1117,7 +1035,7 @@ namespace UiTests
         const Opt<Rect32> atNearest = UI::Markdown::OffsetRect(MarkdownApp::View, second);
         CHECK(atNearest && atNearest->Top >= v.Top && atNearest->Bottom <= v.Bottom);
 
-        MarkdownApp::Editing = true;
+        MarkdownApp::ViewMode = UI::Markdown::Mode::Source;
         UI::Markdown::SetText(MarkdownApp::View, S("Short"), 5);
         DO(app->Engine, "step 2");
         UI::Markdown::SetText(MarkdownApp::View, body, bodyLen);
@@ -1153,7 +1071,7 @@ namespace UiTests
         {
             for (UI::Markdown::State* page : Pages) UI::Markdown::ReleaseState(page);
         }
-        static void Build() { UI::Markdown::Build(S("doc"), Pages[Page], UI::Markdown::Options{}.ReadOnly()); }
+        static void Build() { UI::Markdown::Build(S("doc"), Pages[Page], UI::Markdown::Options{}.Mode(UI::Markdown::Mode::ReadOnly)); }
 
         static void Read(Session* app, u32 first, u32 end)
         {

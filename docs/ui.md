@@ -384,18 +384,19 @@ See the [examples](../harness/cli/gallery/shaders).
 
 ## Markdown
 
-`UI::Markdown` shows Markdown as formatted text, to read or to edit in place.
+`UI::Markdown` shows Markdown as formatted text, to read, edit as source or edit in WYSIWYG mode.
 
 ```cpp
 UI::Markdown::State* notes = UI::Markdown::MakeState();
 UI::Markdown::SetText(notes, text, length);
 
-const auto result = UI::Markdown::Build(S("notes"), notes, UI::Markdown::Options{}.ReadOnly(!editing));
+const auto result = UI::Markdown::Build(S("notes"), notes, UI::Markdown::Options{}.Mode(UI::Markdown::Mode::Wysiwyg));
 if (result.ClickedUrl) OpenLink(result.ClickedUrl);
 ```
 
-- With `ReadOnly` it is as tall as its content, so put it in a scrolling container. While editing it fills
-  its parent and scrolls by itself.
+- `Options::Mode` selects `Mode::ReadOnly` (default), `Mode::Source` or `Mode::Wysiwyg`.
+- In `Mode::ReadOnly` it is as tall as its content, so put it in a scrolling container. In `Mode::Source` and
+  `Mode::Wysiwyg` it fills its parent and scrolls by itself.
 - `SetText` parses and lays out only what changed. For text that is still arriving, call `Append` for each
   chunk and `Finish` at the end.
 - Links are reported, not opened. Check `ClickedUrl` before you follow it: documents can come from anywhere.
@@ -431,16 +432,18 @@ size as soon as you know it, so that nothing moves when the image arrives.
 
 ### Editing Markdown
 
-Without `ReadOnly`, text stays formatted while it is edited. `Result::Changed` reports edits, and `Text` returns
-the source.
+In `Mode::Wysiwyg` and `Mode::Source`, `Result::Changed` reports edits and `Text` returns Markdown source.
 
-- Markers are hidden, and typing one formats the text. `ShowMarkers` shows them, and tables as source.
-- Enter or a double click opens the source of a table or image. Escape closes it.
-- Enter continues a list or quote, Tab and Shift+Tab nest list items, and clicking a task's box checks it.
-- Ctrl+click (Cmd+click on macOS) reports a link or image.
-- `ToggleFormat` and `SetHeading` format the selection, for toolbars.
-- `Editor` returns the `UI::TextEditor` state, for the find bar, selection and scrolling.
-- `SetText` clears the undo history. Switching `ReadOnly` keeps it.
+- `Mode::Wysiwyg` edits a block document directly without syntax markers. Typing `# `, `- `, `1. `, `- [ ] `, `> `,
+  ```` ``` ```` or `---` converts the block; Enter continues lists and quotes; Tab and Shift+Tab nest list items or
+  step through table cells; clicking a task's box checks it.
+- `Mode::Source` edits raw Markdown in a syntax-highlighted `UI::TextEditor`, returned by `Editor`.
+- Ctrl+click (Cmd+click on macOS) reports a link or image. Link and image popovers open from `ToggleFormat(..., Link)`,
+  `EditLink`, `EditImage`, or double-clicking an image.
+- `Active` reports active marks, block kind, heading level, indent and table state for toolbars.
+- `ToggleFormat`, `SetHeading`, `ToggleBlock`, `Indent`, `InsertRule`, `InsertTable`, `InsertImage`, table row/column
+  commands, `Undo` and `Redo` edit the document programmatically.
+- `SetText` clears undo history. Switching `Mode` keeps the document text in sync across modes.
 
 Keyboard shortcuts are optional:
 
@@ -468,7 +471,7 @@ UI::ChatView::Begin(S("chat"), chat,
 for (i64 row; UI::ChatView::NextRow(chat, &row);)
 {
     UI::ChatView::BeginRow(chat, row);
-    UI::Markdown::Build(S("text"), messages[row].Document, UI::Markdown::Options{}.ReadOnly());
+    UI::Markdown::Build(S("text"), messages[row].Document, UI::Markdown::Options{}.Mode(UI::Markdown::Mode::ReadOnly));
     UI::ChatView::EndRow(chat);
 }
 const auto result = UI::ChatView::End(chat);
@@ -546,7 +549,7 @@ LoopUI has no syntax highlighter. Gallery's
 headers and works with both components:
 
 ```cpp
-UI::Markdown::Build(S("reply"), document, UI::Markdown::Options{}.ReadOnly().CodeHighlights(CodeHighlighter::Highlight));
+UI::Markdown::Build(S("reply"), document, UI::Markdown::Options{}.Mode(UI::Markdown::Mode::ReadOnly).CodeHighlights(CodeHighlighter::Highlight));
 
 void HighlightEditor(void*, const UI::TextVisibleRange& visible, UI::TextHighlightSink* sink)
 {

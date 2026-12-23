@@ -220,7 +220,8 @@ namespace
                 .Overflow(reads ? UI::Overflow::Scroll : UI::Overflow::Hidden));
             if (Shown == View::PlainEditor)
                 UI::TextEditor::Build(S("doc"), Plain, UI::TextEditor::Options{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
-            else UI::Markdown::Build(S("doc"), Document, UI::Markdown::Options{}.ReadOnly(reads).CodeHeaders());
+            else UI::Markdown::Build(S("doc"), Document,
+                UI::Markdown::Options{}.Mode(reads ? UI::Markdown::Mode::ReadOnly : UI::Markdown::Mode::Source).CodeHeaders());
             UI::EndContainer();
         }
         static UI::TextEditor::State* Editor() { return Shown == View::PlainEditor ? Plain : UI::Markdown::Editor(Document); }
@@ -343,7 +344,7 @@ namespace
             {
                 UI::ChatView::BeginRow(Chat, row, UI::ElementOptions{}.Padding(UI::Padding(0, 24)));
                 if (UI::Markdown::State* document = MarkdownAt(row, nullptr))
-                    UI::Markdown::Build(S("text"), document, UI::Markdown::Options{}.ReadOnly().CopyMarkdown().CodeHeaders());
+                    UI::Markdown::Build(S("text"), document, UI::Markdown::Options{}.Mode(UI::Markdown::Mode::ReadOnly).CopyMarkdown().CodeHeaders());
                 else UI::Text(S("tool"), SString_Literal(UI::GetArena(), S("Read list_core.cpp")));
                 UI::ChatView::EndRow(Chat);
             }

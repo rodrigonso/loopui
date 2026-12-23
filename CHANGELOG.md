@@ -23,8 +23,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - [`UI::Markdown`](docs/ui.md#markdown) shows Markdown as formatted, selectable text, with tables,
   [images](docs/ui.md#images-in-markdown), your own [code colours](docs/ui.md#highlighting-code) and copy buttons
   on code blocks. `Append` and `Finish` show text as it arrives, such as a reply from a model.
-- `UI::Markdown` also [edits in place](docs/ui.md#editing-markdown): text stays formatted while you type, with
-  formatting functions for toolbars and optional keyboard shortcuts.
+- `UI::Markdown` supports three explicit modes via `Options::Mode`: `Mode::ReadOnly` (default), `Mode::Source`
+  (syntax-highlighted source editor), and `Mode::Wysiwyg` (block-based WYSIWYG editor with input rules, interactive
+  tables, code block language headers, link/image popovers, `Active` toolbar state, and formatting/block/table
+  commands).
 - `UI::Markdown` supports [text highlights](docs/ui.md#text-highlights) (`Options::Highlights`),
   `ScrollToOffset` / `OffsetRect` for find bars and heading jumps (including inside `UI::ChatView`),
   `Options::CodeFontSize`, and unlinked image clicks via `Result::ClickedImageUrl` and `Result::HoveredImageUrl`.

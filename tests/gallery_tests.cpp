@@ -754,7 +754,7 @@ namespace
         } },
         { "Markdown_Editing_FormatsFromTheKeyboardAndButtons", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::Markdown);
-            DO(engine, "click ctrl_md_edit --wait");
+            DO(engine, "click --in ctrl_md_mode --text WYSIWYG --wait");
             DO(engine, "click stage_markdown --offset 80,60");
             DO(engine, "key --action edit.moveDocumentStart");
             MaybeCapture(engine, S("04_markdown_edit.png"));
@@ -762,9 +762,10 @@ namespace
             DO(engine, "assert stage_markdown value contains '### Release notes'");
             DO(engine, "click ctrl_md_heading");
             DO(engine, "assert stage_markdown value contains '## Release notes'");
-            DO(engine, "click ctrl_md_markers --wait");
-            MaybeCapture(engine, S("04_markdown_markers.png"));
-            DO(engine, "click ctrl_md_edit --wait");
+            DO(engine, "click --in ctrl_md_mode --text Source --wait");
+            MaybeCapture(engine, S("04_markdown_source.png"));
+            DO(engine, "assert stage_markdown value contains '## Release notes'");
+            DO(engine, "click --in ctrl_md_mode --text Read --wait");
             DO(engine, "assert stage_markdown text contains '## Release notes'");
         } },
         { "ChatView_Reply_StreamsAtTheEndAndHistoryLoadsAbove", [](Automation::Engine* engine) {

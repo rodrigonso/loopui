@@ -492,8 +492,8 @@ namespace UiTests
             RichText::Build(S("rich"), SString_Literal(frame, S("rich")), nullptr, 0, RichText::Options{}.Selectable());
             const RichText::Span links[] = { { .Start = 0, .Length = 3, .LinkId = 1u }, { .Start = 4, .Length = 3, .LinkId = 2u } };
             RichText::Build(S("rich_links"), SString_Literal(frame, S("one two")), links, RichLinks);
-            Markdown::Build(S("markdown"), Plain, Markdown::Options{}.ReadOnly());
-            Markdown::Build(S("markdown_links"), Linked, Markdown::Options{}.ReadOnly());
+            Markdown::Build(S("markdown"), Plain, Markdown::Options{}.Mode(Markdown::Mode::ReadOnly));
+            Markdown::Build(S("markdown_links"), Linked, Markdown::Options{}.Mode(Markdown::Mode::ReadOnly));
             MakeElement(S("rest"), ElementOptions{}.Height(SizePixels(2000)).FlexShrink(0));
             EndContainer();
         }

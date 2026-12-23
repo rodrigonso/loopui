@@ -178,20 +178,11 @@ namespace UiTests
                 if (paragraph.Text[i] == u'*' && paragraph.Text[i + 1] == u'*') hidden[style->ReplacementCount++] = { i++, 2 };
         }
 
-        static u32 SettleCaret(void*, u32 offset)
-        {
-            UI::TextCore::State* state = UI::TextEditor::EditState(Editor);
-            const SChar* text = UI::TextCore::PeekText(state).Data->Base;
-            u32 start = offset;
-            while (start && text[start - 1] != u'\n') --start;
-            return text[start] == u'-' ? max(offset, start + 2) : offset;
-        }
-
         static void Initialize(SArena*, SArena*, const SChar*)
         {
             Editor = UI::TextEditor::MakeState();
             Active = 0;
-            UI::TextCore::SetStyleProvider(UI::TextEditor::EditState(Editor), { .Update = Update, .Resolve = Resolve, .SettleCaret = SettleCaret });
+            UI::TextCore::SetStyleProvider(UI::TextEditor::EditState(Editor), { .Update = Update, .Resolve = Resolve });
         }
 
         static void Shutdown() { UI::TextEditor::ReleaseState(Editor); }
@@ -213,7 +204,7 @@ namespace UiTests
         static Rect32 Caret(u32 offset) { return UI::TextEditor::CaretRect(Editor, offset).Or(Rect32{}); }
     };
 
-    void TextEditor_HiddenMarkers_TakeNoSpaceAndOneCaretStep()
+    void TextEditor_HiddenMarkers_TakeNoSpaceAndRevealOnActiveLine()
     {
         using App = TextEditorStyledDocumentApp;
         Session* app = OpenFor<App>({ 220, 320 });
@@ -238,9 +229,9 @@ namespace UiTests
         CHECK(App::Caret(marked + 4).Left < App::Caret(marked + 6).Left);
         for (u32 i = 0; i < 9; ++i) DO(app->Engine, "key left");
         CHECK(App::Cursor() == marked + 2);
-        DO(app->Engine, "key left");
+        for (u32 i = 0; i < 3; ++i) DO(app->Engine, "key left");
         CHECK(App::Cursor() == 3);
-        DO(app->Engine, "key right");
+        for (u32 i = 0; i < 3; ++i) DO(app->Engine, "key right");
         CHECK(App::Cursor() == marked + 2);
         Close(app);
     }
