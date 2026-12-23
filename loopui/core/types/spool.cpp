@@ -101,15 +101,16 @@ namespace
         slab.Listed = 1;
     }
 
+    void GrowRecords(SPool* pool)
+    {
+        const u32 capacity = pool->RecordCapacity * 2 < pool->MaxSlabs ? pool->RecordCapacity * 2 : pool->MaxSlabs;
+        S_FAIL_IF(!SArena_Extend(pool->Meta, pool->Records, (size_t)pool->RecordCapacity * sizeof(Slab), (size_t)capacity * sizeof(Slab)));
+        pool->RecordCapacity = capacity;
+    }
+
     u32 StartSlab(SPool* pool)
     {
         if (pool->SlabCount == pool->MaxSlabs) FailPool(pool, S("it is full. Free what it holds, or reserve more."));
-        if (pool->SlabCount == pool->RecordCapacity)
-        {
-            const u32 capacity = pool->RecordCapacity * 2 < pool->MaxSlabs ? pool->RecordCapacity * 2 : pool->MaxSlabs;
-            S_FAIL_IF(!SArena_Extend(pool->Meta, pool->Records, (size_t)pool->RecordCapacity * sizeof(Slab), (size_t)capacity * sizeof(Slab)));
-            pool->RecordCapacity = capacity;
-        }
         const u32 index = pool->SlabCount++;
         pool->Records[index] = { nullptr, 0, 0, 0, None, None, 0 };
         ListAtHead(pool, index);
@@ -199,6 +200,7 @@ void SPool_Release(SPool* pool)
 
 void* SPool_Alloc(SPool* pool)
 {
+    if (pool->Head == None && pool->SlabCount == pool->RecordCapacity) GrowRecords(pool);
     Use use(pool);
     const u32 index = pool->Head != None ? pool->Head : StartSlab(pool);
     Slab& slab = pool->Records[index];
