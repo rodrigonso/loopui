@@ -4343,25 +4343,28 @@ namespace UI::TextCore
                 Replace(state, hooks, state->Sel.Low(), state->Sel.High(), clean, cleanLength, coalescable && cleanLength > 0, scratch);
             }
 
-            void ProcessKeyboard(State* state, const EditHooks* hooks, const KeyboardOp& op, const LineContext& lines, SArena* scratch, bool insertLineBreak)
+            bool ProcessKeyboard(State* state, const EditHooks* hooks, const KeyboardOp& op, const LineContext& lines, SArena* scratch, bool insertLineBreak)
             {
                 S_FAIL_IF(!state);
                 S_FAIL_IF(!scratch);
 
-                if (!state->Configuration.Editable) return;
+                if (!state->Configuration.Editable) return false;
                 Content::EnsureContent(state);
                 bool multiline = state->Configuration.Multiline;
                 bool masked = state->Configuration.Masked;
                 SString buffer = state->Doc.Buffer;
+                bool used = false;
 
                 switch (op.Kind)
                 {
                 case KeyboardOpKind::Navigate:
+                    used = multiline || (op.Navigate.DeltaX && buffer.Data->Length);
                     Navigation::Navigate(&state->Sel, op.Navigate, TextOf(state, lines.Layout, lines.ViewportHeight));
                     break;
                 case KeyboardOpKind::Edit:
                 {
                     const Input::EditInfo& edit = op.Edit;
+                    used = !state->Configuration.ReadOnly || edit.Op == Input::EditOp::Copy || edit.Op == Input::EditOp::SelectAll;
 
                     switch (edit.Op)
                     {
@@ -4419,13 +4422,15 @@ namespace UI::TextCore
                     break;
                 }
                 case KeyboardOpKind::Submit:
-                    if (insertLineBreak && multiline)
+                    used = insertLineBreak && multiline;
+                    if (used)
                     {
                         const SChar newline[1] = { u'\n' };
                         Replace(state, hooks, state->Sel.Low(), state->Sel.High(), newline, 1, false, scratch);
                     }
                     break;
                 case KeyboardOpKind::Text:
+                    used = true;
                     if (!SString_IsEmpty(op.Text))
                     {
                         ApplyInput(state, hooks, op.Text.Data->Base, op.Text.Data->Length, true, scratch);
@@ -4438,6 +4443,7 @@ namespace UI::TextCore
                 }
 
                 ClampSelection(state);
+                return used;
             }
         }
     }
@@ -4598,8 +4604,7 @@ namespace UI::TextCore
         if (result.IsKeyboardActive())
         {
             Editing::LineContext lines = { frame.Layout, view.ViewportHeight };
-            for (const KeyboardOp& op : result.Keyboard)
-            {
+            ConsumeKeys(result, [&](const KeyboardOp& op) {
                 if (op.Kind == KeyboardOpKind::Text && !SString_IsEmpty(op.Text)) hadText = true;
                 if (op.DeletePressed() && op.Edit.DeltaX < 0 && edit->Sel.Cursor == 0 && edit->Sel.Mark == 0)
                     outcome.BackspaceAtStart = true;
@@ -4612,10 +4617,11 @@ namespace UI::TextCore
                 }
                 const bool insertLineBreak = op.Kind == KeyboardOpKind::Submit && !SubmitSurfaces(GetConfig(edit), op.Modifiers);
                 const u64 revision = edit->Doc.Revision;
-                if (!hooks || !hooks->Key || !hooks->Key(hooks->Context, op))
-                    Editing::ProcessKeyboard(edit, hooks, op, lines, GetArena(), insertLineBreak);
+                const bool used = (hooks && hooks->Key && hooks->Key(hooks->Context, op))
+                    || Editing::ProcessKeyboard(edit, hooks, op, lines, GetArena(), insertLineBreak);
                 outcome.Changed |= edit->Doc.Revision != revision;
-            }
+                return used;
+            });
         }
 
         outcome.CaretMoved = outcome.Changed || GetCursor(edit) != previousCursor || GetMark(edit) != previousMark;

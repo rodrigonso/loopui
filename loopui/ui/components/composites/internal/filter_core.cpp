@@ -60,11 +60,14 @@ namespace UI::FilterCore
         }
 
         if ((firstAppearance && params.ReseedOnOpen) || out.Input.Changed) session->ReseedPending = true;
-        out.Nav = { session, out.Input.Keyboard, out.Input.Submitted != 0 };
-        for (const KeyboardOp& op : out.Input.Keyboard)
-        {
-            if (op.Kind == KeyboardOpKind::Tab) out.TabDirection = op.TabDirection;
-        }
+        auto keys = SArray_Make<KeyboardOp>(GetArena());
+        ConsumeKeys(out.Input, [&](const KeyboardOp& op) {
+            if (op.Kind == KeyboardOpKind::Navigate) SArray_Push(&keys, op);
+            else if (op.Kind == KeyboardOpKind::Tab) out.TabDirection = op.TabDirection;
+            else return false;
+            return true;
+        });
+        out.Nav = { session, { keys.Data, (u32)keys.Count }, out.Input.Submitted != 0 };
         return out;
     }
 

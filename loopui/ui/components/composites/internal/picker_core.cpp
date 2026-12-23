@@ -229,8 +229,13 @@ namespace UI::PickerCore
             return showing ? Toggle::Closed : Toggle::None;
         }
         if (trigger.Activated()) return Toggle::Opened;
-        if (showing || !trigger.Box->Behavior.HandlesVerticalArrows) return Toggle::None;
-        const int direction = trigger.Keyboard.VerticalDirection();
+        if (showing) return Toggle::None;
+        i8 direction = 0;
+        ConsumeKeys(trigger, [&](const KeyboardOp& op) {
+            if (op.Kind != KeyboardOpKind::Navigate || op.Navigate.DeltaUnit != Input::Unit::Char || !op.Navigate.DeltaY) return false;
+            if (!direction) direction = op.Navigate.DeltaY;
+            return true;
+        });
         if (!direction) return Toggle::None;
         if (fromEnd) *fromEnd = direction < 0;
         return Toggle::Opened;
@@ -238,7 +243,8 @@ namespace UI::PickerCore
 
     bool TakeClear(const ElementResult& trigger, bool required, bool hasValue)
     {
-        return !required && hasValue && trigger.Keyboard.HasDelete();
+        return !required && hasValue
+            && ConsumeKeys(trigger, [](const KeyboardOp& op) { return op.DeletePressed(); });
     }
 
     Ending ResolveEnding(const Overlay::FlyoutState* core, Toggle toggle, bool commit, bool cancel)

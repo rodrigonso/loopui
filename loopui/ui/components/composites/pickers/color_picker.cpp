@@ -345,10 +345,9 @@ namespace UI::ColorPicker
         {
             const f32 fromX = *x;
             const f32 fromY = y ? *y : 0.0f;
-            for (const KeyboardOp& op : result.Keyboard)
-            {
-                if (op.Kind == KeyboardOpKind::Submit) { *done = true; continue; }
-                if (op.Kind != KeyboardOpKind::Navigate) continue;
+            ConsumeKeys(result, [&](const KeyboardOp& op) {
+                if (op.Kind == KeyboardOpKind::Submit) return *done = true;
+                if (op.Kind != KeyboardOpKind::Navigate) return false;
                 const Input::NavigateInfo& nav = op.Navigate;
                 if (nav.DeltaUnit == Input::Unit::Line || nav.DeltaUnit == Input::Unit::Document)
                 {
@@ -375,7 +374,8 @@ namespace UI::ColorPicker
                     }
                 }
                 *x = *x < 0.0f ? 0.0f : (*x > xMax ? xMax : *x);
-            }
+                return true;
+            });
             return *x != fromX || (y && *y != fromY);
         }
 

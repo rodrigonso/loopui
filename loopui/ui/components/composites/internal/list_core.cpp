@@ -280,6 +280,7 @@ namespace UI::ListCore
         f32 PaddingBottom = 0.0f;
         u64 AlignedKey = 0;
         bool AlignedToEnd = false;
+        u64 HoldKey = 0;
         RowKeyResolver RowKeyAtFn = nullptr;
         void* RowKeyContext = nullptr;
 
@@ -581,12 +582,12 @@ namespace UI::ListCore
                 aligning = state->_FrameNeedsMeasure || state->Scroll.Debt != 0.0f || ScrollCore::Compare(target, state->Scroll.Target) != 0;
                 if (aligning) UI::RequestNextFrame(UI::FrameReason::Layout);
                 state->Scroll.Target = target;
-                state->FollowEnd = TargetsEnd(state, metrics);
             }
             else if (state->FollowEnd) state->Scroll.Target = ScrollCore::MaxPt(metrics);
             else state->Scroll.Target = ScrollCore::Normalize(metrics, { state->_FrameHeldRow, state->Scroll.Debt - state->_FrameHeldTop });
             if (!aligning) state->AlignedKey = 0;
             RefreshMetrics(state);
+            state->FollowEnd = TargetsEnd(state, metrics);
 
             const ScrollCore::Pt top = ScrollCore::Displayed(metrics, state->Scroll);
             if (top.Idx < state->_FrameFirstVisible)
@@ -1004,6 +1005,7 @@ namespace UI::ListCore
             options.BeforeResolve(state, options.BeforeResolveContext);
         }
         if (state->Measured) state->FollowEnd = TargetsEnd(state, metrics);
+        if (!state->FollowEnd) state->HoldKey = 0;
 
         ScrollCore::Advance(&state->Scroll);
         metrics = RefreshMetrics(state);
@@ -1216,7 +1218,13 @@ namespace UI::ListCore
             const u32 width = (u32)state->ViewportWidth;
             LayoutMeasure(element, { .MinWidth = width, .MaxWidth = width, .TightWidth = true }, GetArena());
             MeasuredRow& row = state->MeasuredRows.Data[rowIndex];
-            row.Height = (f32)element->Geometry.DesiredSize.Height - above - below;
+            const f32 height = (f32)element->Geometry.DesiredSize.Height - above - below;
+            if (row.Key == state->HoldKey && row.Height != height)
+            {
+                state->FollowEnd = false;
+                state->HoldKey = 0;
+            }
+            row.Height = height;
             ExtentUpdate(&state->Extents, rowIndex, MeasuredExtent(state, rowIndex));
             row.Width = state->ViewportWidth;
             row.BuiltFrame = GetCurrentFrame();
@@ -1261,6 +1269,8 @@ namespace UI::ListCore
         const i64 row = AlignedRow(state);
         if (row >= 0) GlideTo(state, AlignedPt(state, row));
     }
+
+    void HoldRow(State* state, u64 key) { state->HoldKey = key; }
 
     bool FollowsEnd(const State* state) { return state->FollowEnd; }
 

@@ -469,9 +469,9 @@ namespace UI::TreeView
             return cursor;
         }
 
-        void TreeViewNavigate(State* state, const Input::NavigateInfo& nav)
+        bool TreeViewNavigate(State* state, const Input::NavigateInfo& nav)
         {
-            if (!state || state->Rows.Count == 0 || !nav.Valid) return;
+            if (!state || state->Rows.Count == 0 || !nav.Valid) return false;
 
             const Params& params = state->Frame.Tree;
             const i64 visibleCount = (i64)state->Rows.Count;
@@ -479,33 +479,34 @@ namespace UI::TreeView
 
             if (nav.DeltaX == 0 || nav.DeltaUnit != Input::Unit::Char)
             {
-                if (!ListCore::Navigate(state->Core, nav, &cursor) || cursor < 0) return;
+                if (!ListCore::Navigate(state->Core, nav, &cursor) || cursor < 0) return false;
                 state->Sel.Cursor = state->Rows.Data[cursor].NodeID;
                 ListCore::EnsureRowVisible(state->Core, cursor);
-                return;
+                return true;
             }
 
-            if (cursor < 0 || cursor >= visibleCount) return;
+            if (cursor < 0 || cursor >= visibleCount) return false;
             const VisibleRow& row = state->Rows.Data[cursor];
 
             if (nav.DeltaX > 0)
             {
-                if (!row.HasChildren) return;
-                if (!row.IsExpanded) { Toggle(state, row.NodeID, true); return; }
-                if (cursor + 1 >= visibleCount) return;
+                if (!row.HasChildren) return true;
+                if (!row.IsExpanded) { Toggle(state, row.NodeID, true); return true; }
+                if (cursor + 1 >= visibleCount) return true;
                 cursor += 1;
             }
             else
             {
-                if (row.HasChildren && row.IsExpanded) { Toggle(state, row.NodeID, false); return; }
+                if (row.HasChildren && row.IsExpanded) { Toggle(state, row.NodeID, false); return true; }
                 const u64 parentID = params.Nodes ? params.Nodes[row.OriginalIndex].ParentID : 0;
                 const i64 parentVisIdx = parentID != 0 ? FindVisibleIndexForNodeID(state, parentID) : -1;
-                if (parentVisIdx < 0) return;
+                if (parentVisIdx < 0) return true;
                 cursor = parentVisIdx;
             }
 
             state->Sel.Cursor = state->Rows.Data[cursor].NodeID;
             ListCore::EnsureRowVisible(state->Core, cursor);
+            return true;
         }
 
         void HandleCoreKeyboard(ListCore::State*, Element* scroll, void* context)
@@ -528,20 +529,19 @@ namespace UI::TreeView
                 ConsumeEvent(event);
             }
 
-            for (const KeyboardOp& op : TakeKeyboardInput(scroll))
-            {
+            ConsumeKeys(scroll, [&](const KeyboardOp& op) {
                 if (op.Kind == KeyboardOpKind::Navigate)
                 {
                     const u64 previous = state->Sel.Cursor;
-                    TreeViewNavigate(state, op.Navigate);
+                    const bool handled = TreeViewNavigate(state, op.Navigate);
                     if (state->Sel.Cursor != previous)
                         SelectionCore::CursorMoved(&state->Sel, RowsOf(state), previous, op.Modifiers, state->Frame.Tree.MultiSelect);
+                    return handled;
                 }
-                else if (op.Kind == KeyboardOpKind::Edit && op.Edit.Op == Input::EditOp::SelectAll && state->Frame.Tree.MultiSelect)
-                {
-                    SelectAll(state);
-                }
-            }
+                if (op.Kind != KeyboardOpKind::Edit || op.Edit.Op != Input::EditOp::SelectAll || !state->Frame.Tree.MultiSelect) return false;
+                SelectAll(state);
+                return true;
+            });
         }
 
         bool ExpandAncestors(State* state, const Params& params, u64 nodeID)
@@ -609,7 +609,8 @@ namespace UI::TreeView
         S_FAIL_IF(hasColumns && !grid);
         const ComponentSize treeSize = EffectiveComponentSize(outerOpts._Size);
         if (!hasColumns) outerOpts.Layout.Padding = body.Region.Insets;
-        const auto focus = UI::Internal::TakeFocusOptions(outerOpts.Behavior);
+        auto focus = UI::Internal::TakeFocusOptions(outerOpts.Behavior);
+        focus.AcceptsText = focus.AcceptsText.Or(params.LabelAt != nullptr);
 
         Element& outer = MakeElement<Result>(id, outerOpts);
         BeginParent(&outer);
@@ -800,16 +801,17 @@ namespace UI::TreeView
             return state->Frame.Tree.LabelAt(state->Rows.Data[visibleRow].OriginalIndex, state->Frame.Tree.LabelContext);
         }
 
-        void ApplyTypeAhead(State* state, SString typed)
+        bool ApplyTypeAhead(State* state, SString typed)
         {
-            if (!state->Frame.Tree.LabelAt || !TypeAhead::Feed(&state->TypeAhead, typed)) return;
+            if (!state->Frame.Tree.LabelAt || !TypeAhead::Feed(&state->TypeAhead, typed)) return false;
             const u64 previous = state->Sel.Cursor;
             const i64 found = TypeAhead::Find(state->TypeAhead, (i64)state->Rows.Count, FindVisibleIndexForNodeID(state, previous), VisibleLabelAt, state);
-            if (found < 0) return;
+            if (found < 0) return true;
             state->Sel.Cursor = state->Rows.Data[found].NodeID;
             SelectionCore::CursorMoved(&state->Sel, RowsOf(state), previous, 0, state->Frame.Tree.MultiSelect);
             ListCore::EnsureRowVisible(state->Core, found);
             UI::RequestNextFrame(UI::FrameReason::Input);
+            return true;
         }
     }
 
@@ -817,8 +819,12 @@ namespace UI::TreeView
     {
         S_FAIL_IF(state->Frame.CurrentRow >= 0, S("TreeView: unbalanced row scope"));
         ElementResult coreResult = GridCore::EndBody(state->GridState, state->Core, &state->Sel, state->Frame.Tree.ColumnCount > 0, S("__tree_hscrollbar"));
-        for (const KeyboardOp& op : coreResult.Keyboard)
-            if (op.Kind == KeyboardOpKind::Text) ApplyTypeAhead(state, op.Text);
+        bool submitted = state->Frame.Tree.Submit;
+        ConsumeKeys(coreResult, [&](const KeyboardOp& op) {
+            if (op.Kind == KeyboardOpKind::Text) return ApplyTypeAhead(state, op.Text);
+            if (op.Kind != KeyboardOpKind::Submit || !state->Sel.Cursor) return false;
+            return submitted = true;
+        });
 
         EndParent();
         ResultFromElement(state->Frame.Outer);
@@ -827,7 +833,7 @@ namespace UI::TreeView
             state->Sel.Cursor, SelectionCount(state) };
         Result result = MakeResult<Result>(coreResult, state->Frame.Outer);
         i64 activated = state->Frame.ActivatedRow;
-        if (activated < 0 && (state->Frame.Tree.Submit || coreResult.Keyboard.Has(KeyboardOpKind::Submit)))
+        if (activated < 0 && submitted)
             activated = FindVisibleIndexForNodeID(state, state->Sel.Cursor);
         result.ActivatedRow = Row(state, activated);
         GridCore::ApplyHeaderEvent(state->GridState, &result);

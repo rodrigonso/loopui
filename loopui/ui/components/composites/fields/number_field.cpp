@@ -329,13 +329,13 @@ namespace UI::NumberField
         if (delta != 0.0) next = Normalize(next + delta, lo, hi, decimals);
         if (!disabled)
         {
-            for (const KeyboardOp& op : field.Keyboard)
-            {
-                if (op.Kind != KeyboardOpKind::Navigate || !op.Navigate.DeltaY) continue;
+            ConsumeKeys(field, [&](const KeyboardOp& op) {
+                if (op.Kind != KeyboardOpKind::Navigate || !op.Navigate.DeltaY) return false;
                 commitText();
                 const f64 amount = op.Navigate.DeltaUnit == Input::Unit::Page ? frame.PageStep : step;
                 next = Normalize(next - op.Navigate.DeltaY * amount, lo, hi, decimals);
-            }
+                return true;
+            });
         }
         if (next != value) UI::RequestNextFrame(UI::FrameReason::Input);
 

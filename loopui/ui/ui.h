@@ -142,7 +142,7 @@ namespace UI
         u32 SuppressKeyboardFocusRing : 1 = false;
         u32 SkipTabOrder : 1 = false;
         u32 CaptureTab : 1 = false;
-        u32 HandlesVerticalArrows : 1 = false;
+        u32 AcceptsText : 1 = false;
         u32 HandlesCancel : 1 = false;
         u32 TouchActionNone : 1 = false;
 
@@ -332,29 +332,7 @@ namespace UI
         bool DeletePressed() const { return Kind == KeyboardOpKind::Edit && Edit.Op == Input::EditOp::Delete; }
     };
 
-    struct KeyboardOps : Input::SpanView<KeyboardOp>
-    {
-        using SpanView::SpanView;
-
-        bool Has(KeyboardOpKind kind) const
-        {
-            for (const KeyboardOp& op : *this) if (op.Kind == kind) return true;
-            return false;
-        }
-
-        bool HasDelete() const
-        {
-            for (const KeyboardOp& op : *this) if (op.DeletePressed()) return true;
-            return false;
-        }
-
-        int VerticalDirection() const
-        {
-            for (const KeyboardOp& op : *this)
-                if (op.Kind == KeyboardOpKind::Navigate && op.Navigate.DeltaY) return op.Navigate.DeltaY;
-            return 0;
-        }
-    };
+    using KeyboardOps = Input::SpanView<KeyboardOp>;
 
     struct ElementResult
     {
@@ -368,7 +346,6 @@ namespace UI
         f32 ScrollX = 0;
         f32 ScrollY = 0;
         KeyboardFocusState KeyboardFocus = KeyboardFocusState::None;
-        KeyboardOps Keyboard = {};
 
         inline bool Activated() const { return !!(Flags & ElementResultFlag::Activated); }
         inline bool Activating() const { return !!(Flags & ElementResultFlag::Activating); }
@@ -428,6 +405,7 @@ namespace UI
         Opt<u32> DropKinds = {};
         Opt<bool> KeyboardFocusable = {};
         Opt<bool> KeyboardActivatable = {};
+        Opt<bool> AcceptsText = {};
         Opt<UI::ArrowNav> ArrowNav = {};
         Opt<bool> FocusScope = {};
         Opt<bool> Disabled = {};
@@ -829,6 +807,7 @@ namespace UI
         Derived& Droppable(u32 kinds) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.DropKinds = kinds & ::Input::DropKind::All; return static_cast<Derived&>(*this); }
         Derived& KeyboardFocusable(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.KeyboardFocusable = v; return static_cast<Derived&>(*this); }
         Derived& KeyboardActivatable(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.KeyboardActivatable = v; if (v) this->Behavior.KeyboardFocusable = true; return static_cast<Derived&>(*this); }
+        Derived& AcceptsText(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.AcceptsText = v; return static_cast<Derived&>(*this); }
         Derived& ArrowNav(UI::ArrowNav axes) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.ArrowNav = axes; return static_cast<Derived&>(*this); }
         Derived& FocusScope(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.FocusScope = v; return static_cast<Derived&>(*this); }
         Derived& SkipTabOrder(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.SkipTabOrder = v; return static_cast<Derived&>(*this); }
@@ -932,7 +911,6 @@ namespace UI
     Element* GetElement(ElementID ID);
     const SChar* GetElementIDText(ElementID ID);
     ElementResult ResultFromElement(Element* element);
-    KeyboardOps TakeKeyboardInput(Element* element);
 
     const Element* GetRootElement();
     const Element* FindChild(const Element* parent, const SChar* id);
@@ -981,6 +959,45 @@ namespace UI
     bool ScrollIntoView(ElementID ID, ElementID outermost = {});
     void ReportScrollEnds(Element* element, bool atTop, bool atBottom, bool atLeft, bool atRight);
     f32 ScrollPixelsFromDelta(f32 delta, ::Input::ScrollUnit unit);
+
+    namespace Internal
+    {
+        struct KeyReader
+        {
+            const Element* Target = nullptr;
+            Event* First = nullptr;
+            Event* Last = nullptr;
+            Event* DeclinedSpace = nullptr;
+            bool Hot = false;
+            bool AcceptsText = false;
+            bool TabCaptured = false;
+        };
+
+        KeyReader ReadKeys(const Element* element);
+        bool NextKey(KeyReader* reader, KeyboardOp* op);
+        void TakeKey(KeyReader* reader, const KeyboardOp& op);
+        Element* FocusedElement(const ElementResult& result);
+    }
+
+    template <typename Fn>
+    inline bool ConsumeKeys(const Element* element, Fn&& onKey)
+    {
+        bool consumed = false;
+        KeyboardOp op = {};
+        for (Internal::KeyReader reader = Internal::ReadKeys(element); Internal::NextKey(&reader, &op);)
+        {
+            if (!onKey(op)) continue;
+            Internal::TakeKey(&reader, op);
+            consumed = true;
+        }
+        return consumed;
+    }
+
+    template <typename Fn>
+    inline bool ConsumeKeys(const ElementResult& result, Fn&& onKey)
+    {
+        return ConsumeKeys(Internal::FocusedElement(result), onKey);
+    }
 
     struct WheelDelta
     {

@@ -35,7 +35,7 @@ namespace UiTests
             params.RowHeight = 24;
             params.Columns = columns;
             params.ColumnCount = 2;
-            auto options = UI::TableView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(120));
+            auto options = UI::TableView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(120)).AcceptsText();
             if (Padded)
                 options.Row({ .Padding = UI::Padding(0, 0, 0, 12) }).Header(UI::ElementOptions{}.Padding(UI::Padding(0, 8, 0, 0)));
             UI::TableView::Begin(S("table"), Table, params, options);
@@ -51,12 +51,13 @@ namespace UiTests
                 UI::TableView::EndRow(Table);
             }
             const UI::TableView::Result tableResult = UI::TableView::End(Table);
-            for (const UI::KeyboardOp& op : tableResult.Keyboard)
-            {
+            UI::ConsumeKeys(tableResult, [](const UI::KeyboardOp& op) {
                 if (op.Kind == UI::KeyboardOpKind::Submit) ++Submits;
                 else if (op.Kind == UI::KeyboardOpKind::Edit && op.Edit.Op == UI::Input::EditOp::Copy) ++Copies;
                 else if (op.Kind == UI::KeyboardOpKind::Text && !SString_IsEmpty(op.Text)) ++Typed;
-            }
+                else return false;
+                return true;
+            });
             UI::Text(S("after"), SString_Literal(frame, S("After the table")));
         }
     };

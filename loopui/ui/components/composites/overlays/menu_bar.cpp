@@ -243,13 +243,14 @@ namespace UI::MenuBar
 
         const bool open = DropdownMenu::IsShowing(entry->Menu);
         Button::Options triggerOptions = Button::Options{}.Ghost().SkipTabOrder();
-        triggerOptions._HandlesVerticalArrows = true;
         if (open) triggerOptions.BackgroundColor(Theme::GetColor(Theme::ColorToken::Selection));
         const Button::Result trigger = Button::Build(id, label, triggerOptions);
         entry->TriggerID = trigger.Box->ID;
 
         if (open && (trigger.Flags & ElementResultFlag::KeyboardPressed)) DropdownMenu::Close(entry->Menu);
-        else if (!open && (trigger.Activating() || trigger.Keyboard.VerticalDirection() > 0))
+        else if (!open && (trigger.Activating() || ConsumeKeys(trigger, [](const KeyboardOp& op) {
+            return op.Kind == KeyboardOpKind::Navigate && op.Navigate.DeltaUnit == Input::Unit::Char && op.Navigate.DeltaY > 0;
+        })))
             SwitchTo(state, entry);
 
         Element& panel = DropdownMenu::Begin(Overlay::SuffixedID(id, S("_menu")), entry->Menu,

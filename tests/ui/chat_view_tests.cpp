@@ -1,6 +1,8 @@
 #include "tests/ui/support.h"
 #include "loopui/runtime/clipboard.h"
 #include "loopui/ui/components/composites/collections/chat_view.h"
+#include "loopui/ui/components/composites/overlays/dropdown_menu.h"
+#include "loopui/ui/components/controls/accordion.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/markdown.h"
 #include "loopui/ui/components/primitives/container.h"
@@ -16,7 +18,9 @@ namespace UiTests
         {
             UI::ChatView::State* Chat = nullptr;
             UI::Markdown::State* Reply = nullptr;
+            UI::Accordion::State* Details = nullptr;
             UI::ChatView::Result Result = {};
+            u64 DetailsKey = 0;
             u64 First = 600;
             i64 Count = 600;
             u16 PaddingTop = 0;
@@ -32,9 +36,11 @@ namespace UiTests
             g = SArena_Push<State>(permanentArena);
             g->Chat = UI::ChatView::MakeState();
             g->Reply = UI::Markdown::MakeState();
+            g->Details = UI::Accordion::MakeState();
         }
         static void Shutdown()
         {
+            UI::Accordion::ReleaseState(g->Details);
             UI::Markdown::ReleaseState(g->Reply);
             UI::ChatView::ReleaseState(g->Chat);
         }
@@ -43,6 +49,16 @@ namespace UiTests
         {
             ++g->KeyCalls;
             return g->First + (u64)row;
+        }
+
+        static void BuildDetails(u64 key)
+        {
+            UI::Accordion::Begin(S("details"), g->Details, UI::Accordion::Options{}.Bare());
+            UI::Accordion::BeginItem(g->Details, key);
+            UI::Accordion::BuildHeader(g->Details, SString_Literal(UI::GetArena(), S("Details")));
+            if (UI::Accordion::AcceptsContent(g->Details)) UI::MakeElement(S("body"), UI::ElementOptions{}.Height(UI::SizePixels(200)));
+            if (UI::Accordion::EndItem(g->Details).Toggled) UI::ChatView::HoldRow(g->Chat, key);
+            UI::Accordion::End(g->Details);
         }
 
         static void Build()
@@ -58,6 +74,7 @@ namespace UiTests
                 if (key == c_streamKey) UI::Markdown::Build(S("reply"), g->Reply, UI::Markdown::Options{}.ReadOnly());
                 else UI::Button::Build(UI::KeyedID(S("message"), key), SString_Literal(UI::GetArena(), S("Message")),
                     UI::Button::Options{}.Height(UI::SizePixels((u16)(24 + key * 37 % 171))));
+                if (key == g->DetailsKey) BuildDetails(key);
                 UI::ChatView::EndRow(g->Chat);
             }
             g->Result = UI::ChatView::End(g->Chat);
@@ -265,6 +282,67 @@ namespace UiTests
         Close(app);
     }
 
+    void ChatView_HeldRow_StaysPutAsItExpandsAndFollowsAgainOnceCollapsed()
+    {
+        using App = ChatViewApp;
+        for (const bool reducedMotion : { true, false })
+        {
+            Session* app = OpenFor<App>({ 640, 480 }, reducedMotion);
+            App::g->DetailsKey = 1198;
+            DO(app->Engine, "wait");
+            const i32 top = App::Top(1198);
+            const i32 height = App::Bottom(1198) - top;
+            for (i32 toggle = 0; toggle < 2; ++toggle)
+            {
+                DO(app->Engine, "click --in chat --type accordionHeader");
+                for (i32 step = 0; step < 60; ++step)
+                {
+                    App::Stream(app);
+                    CHECK(App::Top(1198) == top);
+                }
+                CHECK(App::Bottom(1198) - top >= height + 200 && !App::g->Result.AtEnd);
+
+                DO(app->Engine, "click --in chat --type accordionHeader");
+                DO(app->Engine, "wait");
+                CHECK(App::Top(1198) == top && !App::g->Result.AtEnd);
+                UI::Markdown::SetText(App::g->Reply, S(""), 0);
+                DO(app->Engine, "step 1");
+                DO(app->Engine, "wait");
+                CHECK(App::g->Result.AtEnd && App::Top(1198) == top);
+            }
+            App::Stream(app);
+            CHECK(App::g->Result.AtEnd && App::Bottom(App::c_streamKey) == 480);
+            Close(app);
+        }
+    }
+
+    void ChatView_HeldRow_KeepsFollowingUntilItChanges()
+    {
+        using App = ChatViewApp;
+        Session* app = OpenFor<App>();
+        App::g->DetailsKey = 1198;
+        DO(app->Engine, "wait");
+        UI::ChatView::HoldRow(App::g->Chat, 1198);
+        for (i32 step = 0; step < 3; ++step) App::Stream(app);
+        CHECK(App::g->Result.AtEnd && App::Bottom(App::c_streamKey) == 480);
+
+        const i32 top = App::Top(1198);
+        UI::Accordion::SetExpanded(App::g->Details, 1198, true);
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "wait");
+        CHECK(!App::g->Result.AtEnd && App::Top(1198) == top);
+
+        UI::ChatView::HoldRow(App::g->Chat, 1198);
+        UI::ChatView::ScrollToEnd(App::g->Chat);
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "wait");
+        UI::Accordion::SetExpanded(App::g->Details, 1198, false);
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "wait");
+        CHECK(App::g->Result.AtEnd && App::Bottom(App::c_streamKey) == 480);
+        Close(app);
+    }
+
     struct ChatSelectionApp
     {
         static constexpr u64 c_last = 29;
@@ -272,6 +350,7 @@ namespace UiTests
         struct State
         {
             UI::ChatView::State* Chat = nullptr;
+            UI::DropdownMenu::State* Menu = nullptr;
             UI::Markdown::State* Documents[c_last + 1] = {};
             UI::ElementID Rows[c_last + 1] = {};
             UI::ElementID Shown[c_last + 1] = {};
@@ -286,9 +365,11 @@ namespace UiTests
         {
             g = SArena_Push<State>(permanentArena);
             g->Chat = UI::ChatView::MakeState();
+            g->Menu = UI::DropdownMenu::MakeState();
         }
         static void Shutdown()
         {
+            UI::DropdownMenu::ReleaseState(g->Menu);
             for (UI::Markdown::State* document : g->Documents) UI::Markdown::ReleaseState(document);
             UI::ChatView::ReleaseState(g->Chat);
         }
@@ -324,11 +405,21 @@ namespace UiTests
                         UI::Markdown::Options{}.ReadOnly().CopyMarkdown(g->CopyMarkdown));
                     g->Shown[key] = result.Box->ID;
                     g->Clicks += !!result.ClickedUrl;
+                    UI::DropdownMenu::HandleContextMenu(g->Menu, result);
                 }
                 else UI::Text(S("tool"), SString_Literal(UI::GetArena(), S("Ran a tool")));
                 UI::ChatView::EndRow(g->Chat);
             }
-            UI::ChatView::End(g->Chat);
+            UI::DropdownMenu::HandleContextMenu(g->Menu, UI::ChatView::End(g->Chat));
+            UI::DropdownMenu::Begin(S("menu"), g->Menu, {});
+            if (UI::DropdownMenu::AcceptsContent(g->Menu))
+            {
+                if (UI::DropdownMenu::BuildItem(S("select_all"), g->Menu, SString_Literal(UI::GetArena(), S("Select all"))).Activated())
+                    UI::ChatView::SelectAll(g->Chat);
+                if (UI::DropdownMenu::BuildItem(S("select_none"), g->Menu, SString_Literal(UI::GetArena(), S("Select none"))).Activated())
+                    UI::ChatView::ClearSelection(g->Chat);
+            }
+            UI::DropdownMenu::End(g->Menu);
             UI::EndContainer();
         }
 
@@ -368,10 +459,21 @@ namespace UiTests
         static bool CopiesMessages(Session* app, u64 first, u64 last)
         {
             SChar expected[2048] = {};
+            FormatMessages(expected, first, last);
+            return Copies(app, expected);
+        }
+        static bool SelectsMessages(u64 first, u64 last)
+        {
+            SChar expected[2048] = {};
+            FormatMessages(expected, first, last);
+            const auto text = UI::ChatView::SelectedText(g->Chat);
+            return text.Length && SStr_Compare(text.Data, expected) == 0;
+        }
+        static void FormatMessages(SChar (&text)[2048], u64 first, u64 last)
+        {
             u32 length = 0;
             for (u64 key = first; key <= last; ++key)
-                if (key % 3) length += SStr_Format(expected + length, 64, S("%lsMessage %u\n\nlink here"), length ? S("\n\n") : S(""), (u32)key);
-            return Copies(app, expected);
+                if (key % 3) length += SStr_Format(text + length, 64, S("%lsMessage %u\n\nlink here"), length ? S("\n\n") : S(""), (u32)key);
         }
     };
 
@@ -452,6 +554,57 @@ namespace UiTests
         DO(app->Engine, "click doc:26");
         DO(app->Engine, "key --action edit.selectAll");
         CHECK(App::CopiesMessages(app, 26, 26));
+        Close(app);
+    }
+
+    void ChatView_SelectAllFromMenu_SelectsEveryMessageAndTakesFocus()
+    {
+        using App = ChatSelectionApp;
+        Session* app = OpenFor<App>();
+        DO(app->Engine, "wait");
+        DO(app->Engine, "click doc:26");
+        CHECK(!UI::ChatView::HasSelection(App::g->Chat));
+        DO(app->Engine, "click doc:26 --button right --wait");
+        DO(app->Engine, "click select_all --wait");
+        DO(app->Engine, "assert chat hasSelection == true");
+        CHECK(App::SelectsMessages(1, 29) && App::CopiesMessages(app, 1, 29));
+
+        DO(app->Engine, "click doc:26");
+        DO(app->Engine, "assert chat hasSelection == false");
+        CHECK(App::Copies(app, S("nothing")));
+
+        DO(app->Engine, "key --action edit.selectAll");
+        CHECK(App::SelectsMessages(26, 26));
+        DO(app->Engine, "click doc:28 --button right --wait");
+        DO(app->Engine, "click select_none --wait");
+        CHECK(!UI::ChatView::HasSelection(App::g->Chat) && App::Copies(app, S("nothing")));
+        Close(app);
+    }
+
+    void ChatView_SelectedText_ReturnsWhatIsSelectedWhileMenuIsOpen()
+    {
+        using App = ChatSelectionApp;
+        Session* app = OpenFor<App>();
+        App::g->First = 13;
+        DO(app->Engine, "wait");
+        CHECK(UI::ChatView::SelectedText(App::g->Chat).Length == 0);
+        App::Drag(app, App::StartOf(25), App::EndOf(28));
+        DO(app->Engine, "click doc:26 --button right --wait");
+        CHECK(UI::ChatView::HasSelection(App::g->Chat) && App::SelectsMessages(25, 28));
+        CHECK(SStr_Compare(UI::ChatView::SelectedMarkdown(App::g->Chat).Data,
+            S("Message **25**\n\n[link](https://example.com) here\n\nMessage **26**\n\n[link](https://example.com) here\n\n"
+              "Message **28**\n\n[link](https://example.com) here")) == 0);
+
+        App::g->First = 1;
+        DO(app->Engine, "step 2");
+        CHECK(App::SelectsMessages(25, 28));
+        DO(app->Engine, "key escape --wait");
+        CHECK(App::CopiesMessages(app, 25, 28));
+
+        UI::ChatView::ClearSelection(App::g->Chat);
+        CHECK(!UI::ChatView::HasSelection(App::g->Chat) && UI::ChatView::SelectedMarkdown(App::g->Chat).Length == 0);
+        DO(app->Engine, "step 1");
+        CHECK(App::Copies(app, S("nothing")));
         Close(app);
     }
 

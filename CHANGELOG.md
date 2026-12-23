@@ -27,6 +27,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   formatting functions for toolbars and optional keyboard shortcuts.
 - [`UI::ChatView`](docs/ui.md#conversations) shows a conversation. It follows the newest message as it grows,
   stays put once you scroll up, and lets people select and copy text across messages.
+  [`HoldRow`](docs/ui.md#expanding-a-message) keeps a message in place as it expands.
+- `UI::ChatView` and `UI::Markdown` have `SelectAll`, `ClearSelection`, `SelectedText` and `SelectedMarkdown` for
+  [your own copy menus](docs/ui.md#copying-from-a-menu).
+- [`ConsumeKeys`](docs/input.md#keyboard-focus) reads a focused element's keys and takes only the ones it uses.
+  The rest move the focus, scroll the page or fire shortcuts.
 
 ### Changed
 
@@ -42,17 +47,25 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - **Breaking:** the automation protocol is now 4. Rebuild apps with the matching SDK.
 - Waiting for a condition lasts until its time limit instead of stopping after 600 frames, which could
   pass in a fraction of a second offscreen.
+- **Breaking:** elements that read typed text need [`.AcceptsText()`](docs/input.md#keyboard-focus). Text fields,
+  and lists and trees with `LabelAt`, set it themselves.
 - A control can turn `CaptureTab` on while it has the focus. It used to take effect only once the focus moved.
 
 ### Removed
 
 - **Breaking:** `wait --max-frames`. Use `--timeout-ms`, or `step N` for an exact count.
+- **Breaking:** `ElementResult::Keyboard` and `TakeKeyboardInput`. Use
+  [`ConsumeKeys`](docs/input.md#keyboard-focus).
+- **Breaking:** `ElementBehavior::HandlesVerticalArrows`. Take the arrows with `ConsumeKeys`.
 - **Breaking:** `start --script FILE`. Run `loopui run FILE` after `start`.
 - **Breaking:** `--frame N` and its `stale_frame` error. Actions already check that their target is still
   there and in place.
 
 ### Fixed
 
+- Controls no longer take keys they don't use. Scrolling keys scroll the page from selectable text, lists and other
+  controls that ignore them, and Page Up and Page Down also do from a single-line `UI::TextInput`. Single-letter
+  shortcuts work unless the focus accepts typing, and `Use` receives unused editing keys such as undo.
 - Files an app or script writes under the project's `build` directory no longer cause `stale_build`.
 - `loopui reload` keeps the app's local time moving instead of returning it to the launch time.
 - On Windows, long `loopui start` and `loopui test` runs no longer build up about 25 MB of extra graphics

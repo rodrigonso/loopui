@@ -1,6 +1,8 @@
 #include "tests/ui/support.h"
 #include "loopui/runtime/event_queue_internal.h"
 #include "loopui/ui/components/controls/button.h"
+#include "loopui/ui/components/controls/markdown.h"
+#include "loopui/ui/components/controls/rich_text.h"
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/composites/fields/number_field.h"
 #include "loopui/ui/components/composites/fields/tag_input.h"
@@ -150,8 +152,11 @@ namespace UiTests
             BeginContainer(S("group"), ElementOptions{}.Disabled(Disabled));
             const auto result = TextInput::Build(S("capture"), Input, TextInput::Options{}.CaptureTab());
             if (Disabled) CHECK(!SetKeyboardFocus(result.Box->ID));
-            for (const auto& op : result.Keyboard)
-                if (op.Kind == KeyboardOpKind::Tab) TabDirection = op.TabDirection;
+            ConsumeKeys(result, [](const KeyboardOp& op) {
+                if (op.Kind != KeyboardOpKind::Tab) return false;
+                TabDirection = op.TabDirection;
+                return true;
+            });
             Captured = GetKeyboardFocus().TabCaptured;
             EndContainer();
             Button::Build(S("after"), SString_Literal(GetArena(), S("After")));
@@ -456,6 +461,209 @@ namespace UiTests
         DO(engine, "assert contained scroll.y == 0");
         DO(engine, "scroll contained --by 0,-20 --wait");
         DO(engine, "assert parent scroll.y == 20");
+        Close(app);
+    }
+
+    struct ReadOnlyTextScrollApp
+    {
+        static inline UI::Markdown::State* Plain = nullptr;
+        static inline UI::Markdown::State* Linked = nullptr;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Plain = UI::Markdown::MakeState();
+            Linked = UI::Markdown::MakeState();
+            UI::Markdown::SetText(Plain, S("plain"), 5);
+            UI::Markdown::SetText(Linked, S("[one](a) [two](b)"), 17);
+        }
+        static void Shutdown()
+        {
+            UI::Markdown::ReleaseState(Plain);
+            UI::Markdown::ReleaseState(Linked);
+        }
+        static void Build()
+        {
+            using namespace UI;
+            SArena* frame = GetArena();
+            BeginContainer(S("page"), ElementOptions{}.Width(SizePixels(300)).Height(SizePixels(200)).Column().Overflow(Overflow::Auto));
+            Text(S("text"), SString_Literal(frame, S("text")), TextOptions{}.Selectable());
+            RichText::Build(S("rich"), SString_Literal(frame, S("rich")), nullptr, 0, RichText::Options{}.Selectable());
+            const RichText::Span links[] = { { .Start = 0, .Length = 3, .LinkId = 1u }, { .Start = 4, .Length = 3, .LinkId = 2u } };
+            RichText::Build(S("rich_links"), SString_Literal(frame, S("one two")), links, 2);
+            Markdown::Build(S("markdown"), Plain, Markdown::Options{}.ReadOnly());
+            Markdown::Build(S("markdown_links"), Linked, Markdown::Options{}.ReadOnly());
+            MakeElement(S("rest"), ElementOptions{}.Height(SizePixels(2000)).FlexShrink(0));
+            EndContainer();
+        }
+        static bool AtTop(Automation::Engine* engine)
+        {
+            return QueryNumber(engine, S("query page --fields scroll"), { S("scroll"), S("y") }) == 0;
+        }
+    };
+
+    void Scroll_KeysInReadOnlyText_ScrollUnlessTheyMoveBetweenLinks()
+    {
+        using App = ReadOnlyTextScrollApp;
+        Session* app = OpenFor<App>();
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "step 2");
+        const SChar* ids[] = { S("text"), S("rich"), S("markdown"), S("rich_links"), S("markdown_links") };
+        for (u32 i = 0; i < LoopUI::ArrayCount(ids); ++i)
+        {
+            const bool links = i >= 3;
+            SChar line[64];
+            SStr_Format(line, S("click %s --offset 60,8"), ids[i]);
+            Do(engine, line, __LINE__);
+            DO(engine, "key page-down --wait");
+            DO(engine, "assert page scroll.y == 175");
+            DO(engine, "key --action edit.moveDocumentEnd --wait");
+            DO(engine, "assert page scroll.y > 1000");
+            DO(engine, "key --action edit.moveDocumentStart --wait");
+            DO(engine, "assert page scroll.y == 0");
+            DO(engine, "key arrow-down --wait");
+            CHECK(App::AtTop(engine) == links);
+            DO(engine, "key --action edit.moveDocumentStart --wait");
+            DO(engine, "key space --wait");
+            CHECK(App::AtTop(engine) == links);
+            DO(engine, "key --action edit.moveDocumentStart --wait");
+        }
+        Close(app);
+    }
+
+    void Scroll_ArrowKeysInMarkdown_FollowLinksAsTextChanges()
+    {
+        using App = ReadOnlyTextScrollApp;
+        Session* app = OpenFor<App>();
+        Automation::Engine* engine = app->Engine;
+        const auto arrowScrolls = [&](const SChar* text)
+        {
+            UI::Markdown::SetText(App::Plain, text, (u32)SStr_Length(text));
+            DO(engine, "step 1");
+            DO(engine, "key arrow-down --wait");
+            const bool scrolled = !App::AtTop(engine);
+            DO(engine, "key --action edit.moveDocumentStart --wait");
+            return scrolled;
+        };
+        DO(engine, "step 2");
+        DO(engine, "click markdown");
+        CHECK(arrowScrolls(S("[one]\n\ntwo")));
+        CHECK(!arrowScrolls(S("[one]\n\ntwo\n\n[one]: a")));
+        CHECK(arrowScrolls(S("[one]\n\ntwo")));
+        CHECK(!arrowScrolls(S("[one]\n\ntwo [three](b)")));
+        Close(app);
+    }
+
+    struct ConsumeKeysApp
+    {
+        static inline u32 Taken[2] = {};
+
+        static void Initialize(SArena*, SArena*, const SChar*) { Taken[0] = Taken[1] = 0; }
+        static void Shutdown() {}
+        static void Build()
+        {
+            using namespace UI;
+            const ElementOptions box = ElementOptions{}.Width(SizePixels(100)).Height(SizePixels(40)).Clickable();
+            BeginContainer(S("page"), ElementOptions{}.Width(SizePixels(300)).Height(SizePixels(200)).Column().Overflow(Overflow::Auto));
+            BeginContainer(S("row"), ElementOptions{}.Row().ArrowNav(ArrowNav::Both));
+            Count(MakeElement(S("trigger"), ElementOptions(box).KeyboardFocusable()), 0);
+            ResultFromElement(&MakeElement(S("next"), ElementOptions(box).KeyboardFocusable()));
+            EndContainer();
+            Count(MakeElement(S("editor"), ElementOptions(box).KeyboardActivatable()), 1);
+            MakeElement(S("rest"), ElementOptions{}.Height(SizePixels(2000)).FlexShrink(0));
+            EndContainer();
+        }
+
+    private:
+        static void Count(UI::Element& element, u32 index)
+        {
+            UI::ConsumeKeys(UI::ResultFromElement(&element), [&](const UI::KeyboardOp& op) {
+                if (op.Kind != UI::KeyboardOpKind::Navigate || !(index ? op.Navigate.DeltaX : op.Navigate.DeltaY)) return false;
+                Taken[index]++;
+                return true;
+            });
+        }
+    };
+
+    void Focus_ConsumeKeys_LeavesTheRestToFocusAndScrolling()
+    {
+        using App = ConsumeKeysApp;
+        Session* app = OpenFor<App>();
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "click trigger");
+        DO(engine, "key arrow-down --wait");
+        CHECK(App::Taken[0] == 1);
+        DO(engine, "assert page scroll.y == 0");
+        DO(engine, "key arrow-right --wait");
+        CHECK(App::Taken[0] == 1);
+        DO(engine, "assert next state.keyboardFocus == hot");
+
+        DO(engine, "click editor");
+        DO(engine, "key arrow-right --wait");
+        CHECK(App::Taken[1] == 1);
+        DO(engine, "assert page scroll.y == 0");
+        DO(engine, "key arrow-down --wait");
+        CHECK(App::Taken[1] == 1);
+        DO(engine, "assert page scroll.y > 0");
+        Close(app);
+    }
+
+    struct FieldScrollApp
+    {
+        static inline UI::TextInput::State* Line = nullptr;
+        static inline UI::TextInput::State* Lines = nullptr;
+        static inline UI::NumberField::State* Number = nullptr;
+        static inline f64 Value = 50.0;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Line = UI::TextInput::MakeState();
+            Lines = UI::TextInput::MakeState();
+            Number = UI::NumberField::MakeState();
+            Value = 50.0;
+        }
+        static void Shutdown()
+        {
+            UI::TextInput::ReleaseState(Line);
+            UI::TextInput::ReleaseState(Lines);
+            UI::NumberField::ReleaseState(Number);
+        }
+        static void Build()
+        {
+            using namespace UI;
+            BeginContainer(S("page"), ElementOptions{}.Width(SizePixels(300)).Height(SizePixels(400)).Column().Overflow(Overflow::Auto));
+            TextInput::Build(S("line"), Line, TextInput::Options{}.FlexShrink(0));
+            TextInput::Build(S("lines"), Lines, TextInput::Options{}.Multiline().Height(SizePixels(60)).FlexShrink(0));
+            Value = NumberField::Build(S("number"), Number, Value, NumberField::Options{}.PageStep(10).FlexShrink(0)).Value;
+            MakeElement(S("rest"), ElementOptions{}.Height(SizePixels(2000)).FlexShrink(0));
+            EndContainer();
+        }
+    };
+
+    void Scroll_PageKeysInFields_ScrollUnlessTheFieldUsesThem()
+    {
+        using App = FieldScrollApp;
+        Session* app = OpenFor<App>();
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "step 2");
+        DO(engine, "type line one");
+        DO(engine, "key space --wait");
+        DO(engine, "key arrow-down --wait");
+        DO(engine, "key home --wait");
+        DO(engine, "assert page scroll.y == 0");
+        DO(engine, "key page-down --wait");
+        DO(engine, "assert page scroll.y > 0");
+        DO(engine, "key page-up --wait");
+        DO(engine, "assert page scroll.y == 0");
+        DO(engine, "assert line value == \"one \"");
+
+        DO(engine, "click lines --wait");
+        DO(engine, "key page-down --wait");
+        DO(engine, "assert page scroll.y == 0");
+
+        DO(engine, "click number --wait");
+        DO(engine, "key page-down --wait");
+        DO(engine, "assert page scroll.y == 0");
+        CHECK(App::Value == 40.0);
         Close(app);
     }
 

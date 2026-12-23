@@ -229,10 +229,9 @@ namespace UI::Internal
         FocusScope& Current() { return Scopes[Depth]; }
 
         u8 CancelPressed : 1 = false;
+        u8 SpaceScrolls : 1 = false;
         ElementID CancelledScopeID = {};
 
-        ElementID KeyboardInputTargetID = {};
-        KeyboardOps CachedKeyboardInput = {};
         Event* Boundary = nullptr;
         SArray<::Input::Event> DeferredEvents = {};
     };
@@ -438,6 +437,8 @@ namespace UI::Internal
     ElementID ClickedElement(::Input::PointerButton button);
     KeyboardFocusState FocusOnPress(Element* element);
     void ProcessKeyboardNavFocus();
+    Element* ArrowFocusRoot(const Event& event);
+    void MoveArrowFocus();
     void RetireElementFocus(ElementID id);
     Element* ResolveKeyboardFocusOverlayTarget();
     void PruneKeyboardNavFocus();

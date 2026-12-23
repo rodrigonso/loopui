@@ -150,6 +150,7 @@ namespace UI::ListCore
     void FindMeasuredRow(const State* state, u64 key, i64* row);
     void ScrollToEnd(State* state);
     void ScrollToRow(State* state, u64 key, bool toEnd);
+    void HoldRow(State* state, u64 key);
     bool FollowsEnd(const State* state);
 
     struct Body

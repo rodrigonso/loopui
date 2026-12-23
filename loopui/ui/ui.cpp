@@ -694,6 +694,7 @@ namespace UI
                 .SuppressKeyboardFocusRing = bo.SuppressKeyboardFocusRing.Or(false),
                 .SkipTabOrder = bo.SkipTabOrder.Or(false),
                 .CaptureTab = focusable && bo.CaptureTab.Or(false),
+                .AcceptsText = activatable && bo.AcceptsText.Or(false),
                 .TouchActionNone = bo.TouchAction.Or(TouchAction::Auto) == TouchAction::None,
             };
 
@@ -1449,6 +1450,7 @@ namespace UI
         result.Behavior.KeyboardFocusable = Behavior.KeyboardFocusable.Or(defaults.Behavior.KeyboardFocusable);
         result.Behavior.KeyboardActivatable = Behavior.KeyboardActivatable.Or(
             Behavior.KeyboardFocusable.Or(true) ? defaults.Behavior.KeyboardActivatable : Opt<bool>(false));
+        result.Behavior.AcceptsText = Behavior.AcceptsText.Or(defaults.Behavior.AcceptsText);
         result.Behavior.ArrowNav = Behavior.ArrowNav.Or(defaults.Behavior.ArrowNav);
         result.Behavior.FocusScope = Behavior.FocusScope.Or(defaults.Behavior.FocusScope);
         result.Behavior.Disabled = Behavior.Disabled.Or(defaults.Behavior.Disabled);

@@ -399,7 +399,9 @@ if (result.ClickedUrl) OpenLink(result.ClickedUrl);
 - `SetText` parses and lays out only what changed. For text that is still arriving, call `Append` for each
   chunk and `Finish` at the end.
 - Links are reported, not opened. Check `ClickedUrl` before you follow it: documents can come from anywhere.
-- Copying gives the text as shown. `CopyMarkdown` copies its source instead, and `SelectedMarkdown` returns that.
+- Copying gives the text as shown. `CopyMarkdown` copies its source instead.
+- `SelectAll`, `ClearSelection`, `SelectedText` and `SelectedMarkdown` are for your own menus and buttons. The
+  text they return lasts until the end of the frame.
 - `CodeHeaders` adds a row above code blocks with the language and a copy button.
 - HTML and tables with more than 32 columns show as text.
 - Only the 32 documents read last keep their layout, so many documents cost little more than their text.
@@ -478,7 +480,42 @@ if (!result.AtEnd && JumpButton()) UI::ChatView::ScrollToEnd(chat);
   maximum width on the rows, so that the scrollbar stays at the edge.
 - `EstimatedRowHeight` stands in for messages that were never in view.
 
-Gallery's **ChatView** page adds a message box, tool calls and a reply that streams.
+### Expanding a message
+
+When a message at the end expands, following the end would push its top out of view. Call `HoldRow` when the user
+toggles it, before `EndRow`:
+
+```cpp
+if (UI::Accordion::EndItem(details).Toggled) UI::ChatView::HoldRow(chat, key);
+```
+
+The next time that message changes height, the view stays where it is. It follows new messages again once the
+user is back at the end.
+
+### Copying from a menu
+
+`HasSelection`, `SelectAll`, `ClearSelection`, `SelectedText` and `SelectedMarkdown` work across messages. Use these
+in a conversation, not the ones in `UI::Markdown`. Pass the menu each message and the conversation itself:
+
+```cpp
+UI::DropdownMenu::HandleContextMenu(menu, UI::Markdown::Build(S("text"), document, options));
+// ...
+UI::DropdownMenu::HandleContextMenu(menu, UI::ChatView::End(chat));
+
+UI::DropdownMenu::Begin(S("chat_menu"), menu, {});
+if (UI::DropdownMenu::AcceptsContent(menu))
+{
+    const auto copy = UI::DropdownMenu::ItemOptions{}.Disabled(!UI::ChatView::HasSelection(chat));
+    if (UI::DropdownMenu::BuildItem(S("copy"), menu, copyLabel, copy).Activated())
+    {
+        const auto text = UI::ChatView::SelectedText(chat);
+        Clipboard::SetText(text.Data, text.Length);
+    }
+}
+UI::DropdownMenu::End(menu);
+```
+
+Gallery's **ChatView** page adds a message box, tool calls that expand, this menu and a reply that streams.
 
 ## Text highlights
 

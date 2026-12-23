@@ -22,7 +22,7 @@ namespace UI::Internal
     u32 DrawTextBlock(TextResult::Data* data, const TextCore::FlattenedSpans& spans, const Rect32& content, const Rect32& viewport,
         const TextCore::PaintLayers& layers = {});
 
-    void ApplyTextInteractionBehavior(ElementBehaviorOptions* behavior, bool interactive, bool selectable);
+    void ApplyTextInteractionBehavior(ElementBehaviorOptions* behavior, bool interactive);
     void ApplySelectableTextPointer(Element& element, TextCore::Selection* selection, const ElementResult& result,
         const TextResult::Data* data, const TextCore::Block& block, Point32 mouse);
 
@@ -36,4 +36,12 @@ namespace UI::Internal
         const TextResult::Data* data, const TextCore::Block& block, Point32 mouse, Opt<u32> hoveredLink);
     void HandleSelectableTextKeys(TextCore::Selection* selection, const ElementResult& result,
         const TextResult::Data* data, u32 textLength);
+
+    inline i32 LinkStep(const KeyboardOp& op)
+    {
+        if (op.Kind != KeyboardOpKind::Navigate) return 0;
+        const auto& nav = op.Navigate;
+        if (nav.DeltaUnit != Input::Unit::Char && nav.DeltaUnit != Input::Unit::Word) return 0;
+        return nav.DeltaX ? nav.DeltaX : nav.DeltaY;
+    }
 }

@@ -7,7 +7,8 @@ Components handle their own input. This is for shortcuts, custom components, dra
 | Option | Does |
 |---|---|
 | `.KeyboardFocusable()` | A Tab stop. Enter and Space click it. |
-| `.KeyboardActivatable()` | Takes typing as soon as it is focused. |
+| `.KeyboardActivatable()` | A Tab stop for elements that read keys with `ConsumeKeys`. |
+| `.AcceptsText()` | Receives typed text while focused. Shortcuts that could type text don't fire. |
 | `.SkipTabOrder()` | Leaves the Tab order; clicks and code can still focus it. |
 | `.ArrowNav(ArrowNav::Horizontal\|Vertical\|Both)` | Arrow keys move between the children. |
 | `.CaptureTab()` | Receives Tab. Escape or F6 releases it. |
@@ -17,9 +18,22 @@ Components handle their own input. This is for shortcuts, custom components, dra
 `GetKeyboardFocus()` is where keys go. `GetLogicalFocus()` is what to show as focused while a context menu
 is open.
 
-A focused element's keys are in `ElementResult::Keyboard`, in order. A container that needs them before
-its children calls `TakeKeyboardInput(element)` in `Begin`. Set `element.Behavior.HandlesCancel` while Escape
-should cancel an edit instead of closing the dialog.
+Read a focused element's keys with `ConsumeKeys`. Return `true` for each key you use:
+
+```cpp
+ConsumeKeys(result, [&](const KeyboardOp& op) {
+    if (op.Kind != KeyboardOpKind::Navigate || !op.Navigate.DeltaX) return false;
+    value += op.Navigate.DeltaX;
+    return true;
+});
+```
+
+Keys you don't use go to later `ConsumeKeys` and `Use` calls, then move the focus or scroll the page. Return
+`true` at a limit too, such as a slider at its maximum, so the page doesn't start to scroll. While an
+`.AcceptsText()` element is focused, only Page Up and Page Down scroll.
+
+A container that needs keys before its children passes its element instead of a result, in `Begin`. Set
+`element.Behavior.HandlesCancel` while Escape should cancel an edit instead of closing the dialog.
 
 **Focus scopes.** Overlays keep focus inside with `.FocusScope()` and `PushFocusScope(id, options)` /
 `PopFocusScope(id)`, which restores the previous focus. `Overlay::SetDefaultFocus(state, id)` picks the first.
@@ -48,7 +62,8 @@ if (UI::Input::Use(openSettingsAction)) OpenSettings();
   argument to disable it.
 - Actions fire once per press unless registered with `.AllowRepeat()`.
 - A chord belongs to one action. Registering one that is taken fails.
-- Shortcuts that could type text don't fire while a field has focus.
+- Shortcuts that could type text don't fire while an `.AcceptsText()` element is focused, such as a field you
+  can edit.
 
 Show an action's shortcut with `.Action(handle)` on a menu item or a button. It is display only: still call
 `Use`.

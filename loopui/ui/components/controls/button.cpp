@@ -65,7 +65,7 @@ namespace UI::Button
             const bool style = s.RenderBackground || s.RenderForeground || s.Cursor || s.Layer || s.MeasureContent || s.BackgroundColor || s.BorderColor ||
                                s.BorderRadius || s.Opacity || s.PixelSnapping || s.Shadow || s.Backdrop;
             const bool behavior = b.Hoverable || b.Draggable || b.HideScrollbar || b.ScrollChaining || b.MouseClickable || b.DropKinds || b.KeyboardFocusable ||
-                                  b.KeyboardActivatable || b.ArrowNav || b.FocusScope || b.Disabled ||
+                                  b.KeyboardActivatable || b.AcceptsText || b.ArrowNav || b.FocusScope || b.Disabled ||
                                   b.Selected || b.SuppressHoverOverlay || b.SuppressPressedOverlay || b.SuppressKeyboardFocusRing || b.SkipTabOrder || b.CaptureTab ||
                                   b.TouchAction;
             return !layout && !style && !behavior;
@@ -134,7 +134,6 @@ namespace UI::Button
 
         co.Text.FontColor = co.Text.FontColor.Or(paint.Content);
         Element& element = BeginContainer(id, co, type);
-        element.Behavior.HandlesVerticalArrows = options._HandlesVerticalArrows;
         if (element.Is<Result>())
         {
             Result::Data& data = element.DataAs<Result>();

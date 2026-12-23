@@ -1,7 +1,19 @@
 #include "tests/ui/support.h"
 #include "loopui/runtime/event_queue_internal.h"
 #include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/controls/text_input.h"
+#include "loopui/ui/components/controls/text_editor.h"
+#include "loopui/ui/components/controls/calendar.h"
+#include "loopui/ui/components/controls/markdown.h"
+#include "loopui/ui/components/controls/radio_group.h"
+#include "loopui/ui/components/controls/slider.h"
+#include "loopui/ui/components/controls/split_view.h"
+#include "loopui/ui/components/composites/collections/chat_view.h"
+#include "loopui/ui/components/composites/collections/grid_view.h"
+#include "loopui/ui/components/composites/collections/list_view.h"
+#include "loopui/ui/components/composites/collections/table_view.h"
+#include "loopui/ui/components/composites/collections/tree_view.h"
 #include "loopui/ui/input/actions.h"
 
 namespace UiTests
@@ -88,6 +100,259 @@ namespace UiTests
         CHECK(UI::Input::SetBinding(HotkeyBindingApp::s_find, Primary(u'm')).Applied());
         UI::Input::ResetAllBindings();
         CHECK(BoundTo(HotkeyBindingApp::s_find, Primary(u'k')));
+        Close(app);
+    }
+
+    struct LetterHotkeyApp
+    {
+        static inline UI::Input::ActionHandle Reply = {};
+        static inline UI::Markdown::State* Document = nullptr;
+        static inline UI::ChatView::State* Chat = nullptr;
+        static inline UI::TextInput::State* Field = nullptr;
+        static inline UI::TextInput::State* Fixed = nullptr;
+        static inline UI::TextEditor::State* Viewer = nullptr;
+        static inline u32 Replies = 0;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Reply = UI::Input::RegisterAction(S("letters.reply"), UI::Input::ActionOptions{}.Label(S("Reply")).Default(Input::KeyChord{ Input::Keys::Character(u'r'), 0 }));
+            Document = UI::Markdown::MakeState();
+            UI::Markdown::SetText(Document, S("markdown"), 8);
+            Chat = UI::ChatView::MakeState();
+            Field = UI::TextInput::MakeState();
+            Fixed = UI::TextInput::MakeState();
+            Viewer = UI::TextEditor::MakeState();
+            Replies = 0;
+        }
+        static void Shutdown()
+        {
+            UI::Markdown::ReleaseState(Document);
+            UI::ChatView::ReleaseState(Chat);
+            UI::TextInput::ReleaseState(Field);
+            UI::TextInput::ReleaseState(Fixed);
+            UI::TextEditor::ReleaseState(Viewer);
+        }
+        static void Build()
+        {
+            using namespace UI;
+            if (UI::Input::Use(Reply)) ++Replies;
+            BeginContainer(S("root"), ElementOptions{}.Width(SizeFill()).Height(SizeFill()).Column().Gap(8));
+            Text(S("text"), SString_Literal(GetArena(), S("text")), TextOptions{}.Selectable());
+            Markdown::Build(S("markdown"), Document, Markdown::Options{}.ReadOnly());
+            TextInput::Build(S("fixed"), Fixed, TextInput::Options{}.ReadOnly());
+            TextEditor::Build(S("viewer"), Viewer, TextEditor::Options{}.ReadOnly().Height(SizePixels(60)));
+            ChatView::Begin(S("chat"), Chat, {}, ChatView::Options{}.Height(SizePixels(60)));
+            ChatView::End(Chat);
+            TextInput::Build(S("field"), Field);
+            EndContainer();
+        }
+    };
+
+    void Hotkey_PlainLetter_FiresUnlessTheFocusTakesText()
+    {
+        using App = LetterHotkeyApp;
+        Session* app = OpenFor<App>();
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "step 2");
+        const SChar* readOnly[] = { S("text"), S("markdown"), S("fixed"), S("viewer"), S("chat") };
+        for (u32 i = 0; i < LoopUI::ArrayCount(readOnly); ++i)
+        {
+            SChar line[64];
+            SStr_Format(line, S("click %s"), readOnly[i]);
+            Do(engine, line, __LINE__);
+            DO(engine, "key r --wait");
+            CHECK(App::Replies == i + 1);
+        }
+        const u32 before = App::Replies;
+        DO(engine, "type field r");
+        DO(engine, "assert field value == r");
+        CHECK(App::Replies == before);
+        Close(app);
+    }
+
+    struct UnusedKeysApp
+    {
+        enum : u32 { OnSlider, OnSplit, OnRadio, OnCalendar, OnList, OnTree, OnTable, OnGrid, Count };
+
+        static inline UI::Input::ActionHandle Reply = {};
+        static inline UI::SplitView::State* SplitState = nullptr;
+        static inline UI::Calendar::State* CalendarState = nullptr;
+        static inline UI::ListView::State* ListState = nullptr;
+        static inline UI::TreeView::State* TreeState = nullptr;
+        static inline UI::TableView::State* TableState = nullptr;
+        static inline UI::GridView::State* GridState = nullptr;
+        static inline UI::ElementID Page = {};
+        static inline u32 Shown = 0;
+        static inline u32 Replies = 0;
+        static inline u32 Undos = 0;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Reply = UI::Input::RegisterAction(S("unused.reply"), UI::Input::ActionOptions{}.Label(S("Reply")).Default(Input::KeyChord{ Input::Keys::Character(u'r'), 0 }));
+            SplitState = UI::SplitView::MakeState();
+            CalendarState = UI::Calendar::MakeState();
+            ListState = UI::ListView::MakeState();
+            TreeState = UI::TreeView::MakeState();
+            TableState = UI::TableView::MakeState();
+            GridState = UI::GridView::MakeState();
+            Shown = Replies = Undos = 0;
+        }
+
+        static void Shutdown()
+        {
+            UI::SplitView::ReleaseState(SplitState);
+            UI::Calendar::ReleaseState(CalendarState);
+            UI::ListView::ReleaseState(ListState);
+            UI::TreeView::ReleaseState(TreeState);
+            UI::TableView::ReleaseState(TableState);
+            UI::GridView::ReleaseState(GridState);
+        }
+
+        static void Build()
+        {
+            if (UI::Input::Use(Reply)) ++Replies;
+            Page = UI::BeginContainer(S("page"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Overflow(UI::Overflow::Auto)).ID;
+            BuildShown();
+            UI::MakeElement(S("rest"), UI::ElementOptions{}.Width(UI::SizePixels(3000)).Height(UI::SizePixels(3000)).FlexShrink(0));
+            UI::EndContainer();
+            if (UI::Input::Use(UI::Input::Builtins::Undo)) ++Undos;
+        }
+
+    private:
+        static void BuildShown()
+        {
+            using namespace UI;
+            const auto width = SizePixels(300);
+            const auto height = SizePixels(120);
+            switch (Shown)
+            {
+            case OnSlider: UI::Slider::Build(S("slider"), 0.5f, UI::Slider::Options{}.Width(width).FlexShrink(0)); break;
+            case OnSplit:
+                SplitView::Begin(S("split"), SplitState, SplitView::Options{}.Width(width).Height(height).FlexShrink(0));
+                for (u32 i = 0; i < 2; ++i)
+                {
+                    SplitView::BeginItem(SplitState, i);
+                    SplitView::EndItem(SplitState);
+                }
+                SplitView::End(SplitState);
+                break;
+            case OnRadio:
+            {
+                const RadioGroup::Item items[] = { { SString_Literal(GetArena(), S("One")) }, { SString_Literal(GetArena(), S("Two")) } };
+                RadioGroup::Build(S("radio"), items, 2, 0);
+                break;
+            }
+            case OnCalendar: UI::Calendar::Build(S("calendar"), CalendarState, UI::Calendar::Date{ 2026, 5, 10 }); break;
+            case OnList:
+            {
+                static ListView::RowInfo rows[] = { { .Key = 1, .Height = 24.0f }, { .Key = 2, .Height = 24.0f } };
+                ListView::Begin(S("list"), ListState, { .Rows = { rows, 2 } }, ListView::Options{}.Width(width).Height(height).FlexShrink(0));
+                for (i64 row = 0; row < 2; ++row)
+                {
+                    ListView::BeginRow(ListState, row);
+                    ListView::EndRow(ListState);
+                }
+                ListView::End(ListState);
+                break;
+            }
+            case OnTree:
+            {
+                static const TreeView::Node nodes[] = { { 1, 0, false }, { 2, 0, false } };
+                TreeView::Begin(S("tree"), TreeState, { .Nodes = nodes, .NodeCount = 2, .ShowHeader = false }, TreeView::Options{}.Width(width).Height(height).FlexShrink(0));
+                for (i64 row = TreeView::FirstVisibleRow(TreeState); row < TreeView::LastVisibleRow(TreeState); ++row)
+                {
+                    TreeView::BeginRow(TreeState, row);
+                    TreeView::EndRow(TreeState);
+                }
+                TreeView::End(TreeState);
+                break;
+            }
+            case OnTable:
+            {
+                static const u64 ids[] = { 1, 2 };
+                TableView::Column column = { .Header = S("Name") };
+                TableView::Begin(S("table"), TableState, { .ItemCount = 2, .RowIDs = ids, .RowHeight = 24, .Columns = &column, .ColumnCount = 1 }, TableView::Options{}.Width(width).Height(height).FlexShrink(0));
+                for (i64 row = TableView::FirstVisibleRow(TableState); row < TableView::LastVisibleRow(TableState); ++row)
+                {
+                    TableView::BeginRow(TableState, row, ids[row]);
+                    TableView::EndRow(TableState);
+                }
+                TableView::End(TableState);
+                break;
+            }
+            case OnGrid:
+            {
+                static const GridView::ItemInfo items[] = { { .Key = 1 }, { .Key = 2 } };
+                GridView::Begin(S("grid"), GridState, { .Items = items, .ItemCount = 2, .Columns = 2, .ItemHeight = 40 }, GridView::Options{}.Width(width).Height(height).FlexShrink(0));
+                for (i64 i = GridView::FirstVisibleItem(GridState); i < GridView::LastVisibleItem(GridState); ++i)
+                {
+                    GridView::BeginItem(GridState, i);
+                    GridView::EndItem(GridState);
+                }
+                GridView::End(GridState);
+                break;
+            }
+            }
+        }
+    };
+
+    void Hotkey_KeysAControlDoesNotUse_ReachShortcutsAndScrolling()
+    {
+        using App = UnusedKeysApp;
+        Session* app = OpenFor<App>();
+        Automation::Engine* engine = app->Engine;
+        struct Case
+        {
+            const SChar* Click;
+            const SChar* Scrolls[2];
+            const SChar* Keeps;
+        };
+        const Case cases[App::Count] = {
+            { S("click slider"), { S("space") }, S("arrow-down") },
+            { S("click --in split __handle"), { S("space"), S("arrow-down") }, S("arrow-right") },
+            { S("click --in radio __item:0"), {}, S("space") },
+            { S("click --in calendar calendar:20260512"), {}, S("space") },
+            { S("click --in list __row:1"), { S("space"), S("arrow-right") }, S("arrow-down") },
+            { S("click --in tree __row:1"), { S("space") }, S("arrow-right") },
+            { S("click --in table __row:1"), { S("space"), S("arrow-right") }, S("arrow-down") },
+            { S("click --in grid __item:1"), {}, S("space") },
+        };
+        const auto press = [&](const Case& test, const SChar* key) {
+            UI::ScrollTo(App::Page, {});
+            DO(engine, "step 2");
+            Do(engine, test.Click, __LINE__);
+            DO(engine, "step 2");
+            SChar line[64];
+            SStr_Format(line, S("key %s --wait"), key);
+            Do(engine, line, __LINE__);
+            const UI::Element* page = UI::GetElement(App::Page);
+            return page->Scroll.TargetX != 0.0f || page->Scroll.TargetY != 0.0f;
+        };
+        for (u32 i = 0; i < App::Count; ++i)
+        {
+            App::Shown = i;
+            press(cases[i], S("r"));
+            CHECK(App::Replies == i + 1);
+            press(cases[i], S("Primary+z"));
+            CHECK(App::Undos == i + 1);
+            for (const SChar* key : cases[i].Scrolls)
+                if (key) CHECK(press(cases[i], key));
+            CHECK(!press(cases[i], cases[i].Keeps));
+        }
+        const auto hold = [&] {
+            EventQueue::Queue* queue = Host::GetEvents(app->Host);
+            EventQueue::Sink(queue).Key(Input::Keys::Space, Input::KeyPhase::Press, 0);
+            for (u32 i = 0; i < 3; ++i) EventQueue::Sink(queue).Key(Input::Keys::Space, Input::KeyPhase::Repeat, 0);
+            DO(engine, "step 10");
+            EventQueue::Sink(queue).Key(Input::Keys::Space, Input::KeyPhase::Release, 0);
+            DO(engine, "step 2");
+            return UI::GetElement(App::Page)->Scroll.TargetY;
+        };
+        CHECK(hold() == 0.0f);
+        App::Shown = App::OnSlider;
+        press(cases[App::OnSlider], S("arrow-right"));
+        const f32 page = UI::GetElement(App::Page)->Geometry.ContentRect.Bottom - UI::GetElement(App::Page)->Geometry.ContentRect.Top;
+        CHECK(hold() > page);
         Close(app);
     }
 

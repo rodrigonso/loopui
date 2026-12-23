@@ -34,6 +34,7 @@ namespace UI::ChatView
         SelectionEnd Anchor = {};
         SelectionEnd Cursor = {};
         bool Selecting = false;
+        bool FocusRequested = false;
         bool CopyMarkdown = false;
 
         struct BuildFrame
@@ -73,6 +74,7 @@ namespace UI::ChatView
         void KeepKeyboardFocus(State* state)
         {
             const Element* scroll = ListCore::ScrollElement(state->Core);
+            state->FocusRequested = state->FocusRequested && !SetKeyboardFocus(scroll->ID);
             const ElementID focus = GetKeyboardFocus().TargetID;
             const Element* target = GetElement(focus);
             if (focus == state->RevealedFocus)
@@ -129,7 +131,28 @@ namespace UI::ChatView
 
             void Clear(State* state) { state->Anchor = state->Cursor = {}; }
 
-            void SelectAll(State* state)
+            bool Locate(State* state)
+            {
+                ListCore::FindMeasuredRow(state->Core, state->Anchor.Key, &state->Anchor.Row);
+                ListCore::FindMeasuredRow(state->Core, state->Cursor.Key, &state->Cursor.Row);
+                if (state->Anchor.Row < 0 || state->Cursor.Row < 0) Clear(state);
+                return state->Anchor.Key != 0;
+            }
+
+            Markdown::State* NextSelected(const State* state, i64* row)
+            {
+                const i64 last = max(state->Anchor.Row, state->Cursor.Row);
+                for (*row = max(*row + 1, min(state->Anchor.Row, state->Cursor.Row)); *row <= last; ++*row)
+                {
+                    Markdown::State* document = DocumentAt(state, *row);
+                    if (!document) continue;
+                    Fit(state, document, *row);
+                    if (!Markdown::ReaderSelection(document)->IsEmpty()) return document;
+                }
+                return nullptr;
+            }
+
+            void TakeAll(State* state)
             {
                 const i64 last = state->Frame.Rows.Count - 1;
                 if (last < 0) return;
@@ -140,23 +163,21 @@ namespace UI::ChatView
                     Markdown::ReaderSelection(document)->Cursor = Markdown::ReaderLength(document);
             }
 
-            void Copy(const State* state)
+            TextEditor::TextView Copied(State* state, bool markdown)
             {
-                if (!state->Anchor.Key) return;
+                if (!Locate(state)) return {};
                 const SArenaTemp scratch = SArena_BeginScratch();
                 SArray<TextEditor::TextView> parts = SArray_Make<TextEditor::TextView>(scratch.Arena);
                 size_t capacity = 1;
-                for (i64 row = min(state->Anchor.Row, state->Cursor.Row); row <= max(state->Anchor.Row, state->Cursor.Row); ++row)
+                i64 row = -1;
+                while (Markdown::State* document = NextSelected(state, &row))
                 {
-                    Markdown::State* document = DocumentAt(state, row);
-                    if (!document) continue;
-                    Fit(state, document, row);
-                    const TextEditor::TextView part = Markdown::CopyOfSelection(document, state->CopyMarkdown, scratch.Arena);
+                    const TextEditor::TextView part = Markdown::CopyOfSelection(document, markdown, scratch.Arena);
                     if (!part.Length) continue;
                     SArray_Push(&parts, part);
                     capacity += part.Length + 2;
                 }
-                SChar* text = SArena_PushArrayRaw<SChar>(scratch.Arena, capacity);
+                SChar* text = SArena_PushArrayRaw<SChar>(GetArena(), capacity);
                 u32 length = 0;
                 for (u32 i = 0; i < parts.Count; ++i)
                 {
@@ -164,19 +185,28 @@ namespace UI::ChatView
                     SStr_CopyRaw(text + length, parts.Data[i].Data, parts.Data[i].Length);
                     length += parts.Data[i].Length;
                 }
-                if (length) Clipboard::SetText(text, length);
+                text[length] = 0;
                 SArena_EndScratch(scratch);
+                return { text, length };
             }
 
-            void TakeKeys(State* state, const KeyboardOps& keys)
+            void Copy(State* state)
             {
-                for (const KeyboardOp& op : keys)
-                {
-                    if (op.Kind == KeyboardOpKind::Cancel) Clear(state);
-                    else if (op.Kind != KeyboardOpKind::Edit) continue;
-                    else if (op.Edit.Op == Input::EditOp::SelectAll) SelectAll(state);
-                    else if (op.Edit.Op == Input::EditOp::Copy) Copy(state);
-                }
+                const TextEditor::TextView text = Copied(state, state->CopyMarkdown);
+                if (text.Length) Clipboard::SetText(text.Data, text.Length);
+            }
+
+            void TakeKeys(State* state, const ElementResult& result)
+            {
+                ConsumeKeys(result, [&](const KeyboardOp& op) {
+                    const auto edit = op.Kind == KeyboardOpKind::Edit ? op.Edit.Op : Input::EditOp::None;
+                    if (edit == Input::EditOp::SelectAll) TakeAll(state);
+                    else if (!HasSelection(state)) return false;
+                    else if (edit == Input::EditOp::Copy) Copy(state);
+                    else if (op.Kind == KeyboardOpKind::Cancel) Clear(state);
+                    else return false;
+                    return true;
+                });
             }
 
             void TakePress(State* state, const Element& scroll)
@@ -246,13 +276,10 @@ namespace UI::ChatView
             void Update(State* state, const ElementResult& result)
             {
                 if (!state->Frame.Rows.MarkdownAt) return;
-                ListCore::FindMeasuredRow(state->Core, state->Anchor.Key, &state->Anchor.Row);
-                ListCore::FindMeasuredRow(state->Core, state->Cursor.Key, &state->Cursor.Row);
-                if (state->Anchor.Row < 0 || state->Cursor.Row < 0) Clear(state);
-
+                const bool selected = Locate(state);
                 const Element& scroll = *result.Box;
-                const bool extend = state->Anchor.Key && (UI::Internal::g_Context->Input.FrameModifiers & ::Input::Modifier::Shift);
-                TakeKeys(state, result.Keyboard);
+                const bool extend = selected && (UI::Internal::g_Context->Input.FrameModifiers & ::Input::Modifier::Shift);
+                TakeKeys(state, result);
                 if (result.Flags & LeftPressed)
                 {
                     state->Selecting = extend;
@@ -269,11 +296,12 @@ namespace UI::ChatView
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 4);
+        Json::Value value = Json::MakeObject(arena, 5);
         Json::ObjectSet(arena, &value, S("count"), Json::MakeNumber((f64)data.Count));
         Json::ObjectSet(arena, &value, S("firstVisibleRow"), Json::MakeNumber((f64)data.FirstVisibleRow));
         Json::ObjectSet(arena, &value, S("lastVisibleRow"), Json::MakeNumber((f64)data.LastVisibleRow));
         Json::ObjectSet(arena, &value, S("atEnd"), Json::MakeBool(data.AtEnd));
+        Json::ObjectSet(arena, &value, S("hasSelection"), Json::MakeBool(data.HasSelection));
         return value;
     }
 
@@ -305,6 +333,31 @@ namespace UI::ChatView
         state->PendingAlignment = alignment;
         UI::RequestNextFrame(UI::FrameReason::Input);
     }
+
+    void HoldRow(State* state, u64 key) { ListCore::HoldRow(state->Core, key); }
+
+    bool HasSelection(State* state)
+    {
+        i64 row = -1;
+        return Selection::Locate(state) && Selection::NextSelected(state, &row);
+    }
+
+    void SelectAll(State* state)
+    {
+        Selection::TakeAll(state);
+        state->FocusRequested = true;
+        UI::RequestNextFrame(UI::FrameReason::Input);
+    }
+
+    void ClearSelection(State* state)
+    {
+        Selection::Clear(state);
+        state->FocusRequested = false;
+        UI::RequestNextFrame(UI::FrameReason::Input);
+    }
+
+    TextEditor::TextView SelectedText(State* state) { return Selection::Copied(state, false); }
+    TextEditor::TextView SelectedMarkdown(State* state) { return Selection::Copied(state, true); }
 
     Element& Begin(const SChar* id, State* state, const Params& params, const Options& options)
     {
@@ -351,8 +404,6 @@ namespace UI::ChatView
         state->Frame.CurrentRow = rowIndex;
 
         ElementOptions rowOptions = options.WithDefaults(ElementOptions{}.Width(SizeFill()).Height(SizeFit()).Column());
-
-
         const u64 key = ListCore::MeasuredRowKey(state->Core, rowIndex);
         Element& row = MakeElement<Collections::RowResult>(S("__row"), key, rowOptions);
         row.DataAs<Collections::RowResult>() = { .Key = key, .Index = rowIndex };
@@ -391,7 +442,7 @@ namespace UI::ChatView
         result.AtEnd = ListCore::FollowsEnd(state->Core);
         result.NearStart = viewport > 0.0f && ListCore::ScrollPixels(state->Core, FlexDirection::Column) < viewport;
         outer->DataAs<Result>() = { state->Frame.Rows.Count, max(0LL, ListCore::RowIndexAtViewportY(state->Core, 0.0f)),
-            ListCore::RowIndexAtViewportY(state->Core, max(0.0f, viewport - 1.0f)) + 1, result.AtEnd };
+            ListCore::RowIndexAtViewportY(state->Core, max(0.0f, viewport - 1.0f)) + 1, result.AtEnd, HasSelection(state) };
         EndParent();
         return result;
     }

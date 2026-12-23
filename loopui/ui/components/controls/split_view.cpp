@@ -337,16 +337,14 @@ namespace UI::SplitView
             position = drag.DragStartValue;
         }
 
-        bool navigated = false;
-        if (resolved)
-        {
-            for (const KeyboardOp& op : handleResult.Keyboard)
-            {
-                if (op.Kind != KeyboardOpKind::Navigate) continue;
-                position = NavigatedPosition(state, op.Navigate, position);
-                navigated = true;
-            }
-        }
+        const bool navigated = resolved && ConsumeKeys(handleResult, [&](const KeyboardOp& op) {
+            if (op.Kind != KeyboardOpKind::Navigate) return false;
+            const auto& nav = op.Navigate;
+            const bool step = nav.DeltaUnit == UI::Input::Unit::Char || nav.DeltaUnit == UI::Input::Unit::Word;
+            if (step && !(vertical ? nav.DeltaY : nav.DeltaX)) return false;
+            position = NavigatedPosition(state, nav, position);
+            return true;
+        });
 
         if (resolved && handleResult.MouseDoubleClicked(::Input::PointerButton::Left))
         {

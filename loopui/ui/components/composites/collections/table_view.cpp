@@ -153,14 +153,15 @@ namespace UI::TableView
     i64 LastVisibleRow(const State* state) { return state ? ListCore::LastVisibleRow(state->Core) : 0; }
 
 
-    void Navigate(State* state, i64 itemCount, const Input::NavigateInfo& nav)
+    bool Navigate(State* state, i64 itemCount, const Input::NavigateInfo& nav)
     {
-        if (!state || itemCount <= 0) return;
-        if (!nav.Valid) return;
+        if (!state || itemCount <= 0 || !nav.Valid) return false;
 
         i64 row = FindRowIndex(state, state->Sel.Cursor);
         const auto selectable = [](const void* context, i64 index) { return IsSelectableRow((const State*)context, index); };
-        if (ListCore::Navigate(state->Core, nav, &row, selectable, state) && row >= 0) state->Sel.Cursor = state->RowIDs[row];
+        const bool handled = ListCore::Navigate(state->Core, nav, &row, selectable, state) && row >= 0;
+        if (handled) state->Sel.Cursor = state->RowIDs[row];
+        return handled;
     }
 
     static void EnsureRowCapacity(State* state, i64 itemCount)
@@ -265,20 +266,19 @@ namespace UI::TableView
         auto& params = state->_FrameParams;
         if (!scroll || !scroll->State.IsKeyboardActive() || params.ItemCount <= 0) return;
 
-        for (const KeyboardOp& op : TakeKeyboardInput(scroll))
-        {
+        ConsumeKeys(scroll, [&](const KeyboardOp& op) {
             if (op.Kind == KeyboardOpKind::Navigate)
             {
                 const u64 previous = state->Sel.Cursor;
-                Navigate(state, params.ItemCount, op.Navigate);
+                const bool handled = Navigate(state, params.ItemCount, op.Navigate);
                 if (state->Sel.Cursor != previous)
                     SelectionCore::CursorMoved(&state->Sel, RowsOf(state), previous, op.Modifiers, params.MultiSelect);
+                return handled;
             }
-            else if (op.Kind == KeyboardOpKind::Edit && op.Edit.Op == Input::EditOp::SelectAll && params.MultiSelect)
-            {
-                SelectAll(state);
-            }
-        }
+            if (op.Kind != KeyboardOpKind::Edit || op.Edit.Op != Input::EditOp::SelectAll || !params.MultiSelect) return false;
+            SelectAll(state);
+            return true;
+        });
     }
 
     static void EmitTableViewBody(State* state)

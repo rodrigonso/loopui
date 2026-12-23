@@ -237,28 +237,22 @@ namespace UI::TimePicker
         {
             Outcome outcome = {};
             if (!element.State.IsKeyboardActive() || GetKeyboardFocus().TargetID != element.ID) return outcome;
-            for (const KeyboardOp& op : TakeKeyboardInput(&element))
-            {
-                if (op.Kind == KeyboardOpKind::Submit) outcome.Commit = true;
-                else if (op.Kind == KeyboardOpKind::Navigate)
+            ConsumeKeys(&element, [&](const KeyboardOp& op) {
+                if (op.Kind == KeyboardOpKind::Submit) return outcome.Commit = true;
+                if (op.Kind != KeyboardOpKind::Navigate) return false;
+                state->Keyed = true;
+                if (op.Navigate.DeltaUnit == Input::Unit::Char && op.Navigate.DeltaX)
                 {
-                    state->Keyed = true;
-                    if (op.Navigate.DeltaUnit == Input::Unit::Char && op.Navigate.DeltaY == 0 && op.Navigate.DeltaX != 0)
-                    {
-                        outcome.FocusNeighbour = op.Navigate.DeltaX;
-                    }
-                    else
-                    {
-                        const i32 row = SteppedRow(op.Navigate, column, state->Pending, clock);
-                        if (row >= 0)
-                        {
-                            state->Pending = WithRow(column, row, state->Pending, clock);
-                            state->Reveal[(u32)column] = true;
-                            state->Touched = true;
-                        }
-                    }
+                    outcome.FocusNeighbour = op.Navigate.DeltaX;
+                    return true;
                 }
-            }
+                const i32 row = SteppedRow(op.Navigate, column, state->Pending, clock);
+                if (row < 0) return false;
+                state->Pending = WithRow(column, row, state->Pending, clock);
+                state->Reveal[(u32)column] = true;
+                state->Touched = true;
+                return true;
+            });
             return outcome;
         }
 

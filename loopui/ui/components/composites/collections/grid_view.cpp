@@ -173,23 +173,30 @@ namespace UI::GridView
         {
             auto* state = static_cast<State*>(context);
             if (!state->Model.ItemCount || !GetKeyboardFocus().IsActive(scroll->ID)) return;
-            for (const KeyboardOp& op : TakeKeyboardInput(scroll))
-            {
-                if (op.Kind == KeyboardOpKind::Navigate) Navigate(state, op.Navigate, op.Modifiers);
-                else if (op.Kind == KeyboardOpKind::Edit && op.Edit.Op == Input::EditOp::SelectAll && state->Model.MultiSelect)
-                    SelectAll(state);
-                else if (op.Kind == KeyboardOpKind::Submit || op.Kind == KeyboardOpKind::Space)
+            ConsumeKeys(scroll, [&](const KeyboardOp& op) {
+                switch (op.Kind)
                 {
+                case KeyboardOpKind::Navigate:
+                    Navigate(state, op.Navigate, op.Modifiers);
+                    return true;
+                case KeyboardOpKind::Edit:
+                    if (op.Edit.Op != Input::EditOp::SelectAll || !state->Model.MultiSelect) return false;
+                    SelectAll(state);
+                    return true;
+                case KeyboardOpKind::Submit:
+                case KeyboardOpKind::Space:
                     if (state->CursorIndex < 0)
                     {
                         const i64 first = FindSelectable(state, 0, state->Model.ItemCount);
-                        if (first < 0) continue;
+                        if (first < 0) return false;
                         SelectOnlyItem(state, SelectableKey(state, first));
                     }
                     state->Submit = true;
                     ListCore::EnsureRowVisible(state->Core, state->CursorIndex / state->Columns);
+                    return true;
+                default: return false;
                 }
-            }
+            });
         }
 
         void RevealCursor(ListCore::State* core, void* context)

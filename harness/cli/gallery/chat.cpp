@@ -11,10 +11,27 @@ namespace Harness::Cli::GalleryApp
             S("Can you add a test for that?"),
             S("What is left before we can ship?"),
         };
-        constexpr const SChar* c_tools[] = {
-            S("Read list_core.cpp"),
-            S("Ran loopui test Controls"),
-            S("Searched the repository for \"release\""),
+        struct Tool
+        {
+            const SChar* Name;
+            const SChar* Output;
+        };
+        constexpr Tool c_tools[] = {
+            { S("Read list_core.cpp"),
+              S("void SettleMeasuredRows(State* state)\n"
+                "{\n"
+                "    state->Metrics.RefreshPending = false;\n"
+                "    RefreshMetrics(state);\n"
+                "}") },
+            { S("Ran loopui test Controls"),
+              S("pass collections.test\n"
+                "pass inputs.test\n"
+                "pass menus.test\n"
+                "0 failed") },
+            { S("Searched the repository for \"release\""),
+              S("CHANGELOG.md\n"
+                "docs/contributing.md\n"
+                "tools/release.ps1") },
         };
         constexpr const SChar* c_replies[] = {
             S("The rows above are **measured when they are first built**, so their total height changes.\n"
@@ -64,6 +81,7 @@ namespace Harness::Cli::GalleryApp
         struct Message
         {
             const SChar* Text = nullptr;
+            const SChar* Output = nullptr;
             UI::Markdown::State* Document = nullptr;
             Kind Type = Kind::Prompt;
         };
@@ -71,6 +89,8 @@ namespace Harness::Cli::GalleryApp
         struct State
         {
             UI::ChatView::State* Chat = nullptr;
+            UI::Accordion::State* Tools = nullptr;
+            UI::DropdownMenu::State* Menu = nullptr;
             UI::TextInput::State* Draft = nullptr;
             SArena* Arena = nullptr;
             SArray<Message> Messages = {};
@@ -86,14 +106,20 @@ namespace Harness::Cli::GalleryApp
         {
             g = SArena_Push<State>(arena);
             g->Chat = UI::ChatView::MakeState();
+            g->Tools = UI::Accordion::MakeState();
+            g->Menu = UI::DropdownMenu::MakeState();
             g->Draft = UI::TextInput::MakeState();
             g->Arena = SArena_Create({ .Name = "gallery chat" });
             g->Messages = SArray_MakeOwned<Message>(c_historyCount * 2, "gallery chat messages");
             for (u32 i = 0; i < c_historyCount; ++i)
             {
                 const u32 turn = i / 3 % LoopUI::ArrayCount(c_replies);
-                const SChar* texts[] = { c_prompts[turn], c_tools[turn], c_replies[turn] };
-                SArray_Push(&g->Messages, { .Text = texts[i % 3], .Type = (Kind)(i % 3) });
+                const Message messages[] = {
+                    { .Text = c_prompts[turn], .Type = Kind::Prompt },
+                    { .Text = c_tools[turn].Name, .Output = c_tools[turn].Output, .Type = Kind::Tool },
+                    { .Text = c_replies[turn], .Type = Kind::Reply },
+                };
+                SArray_Push(&g->Messages, messages[i % 3]);
             }
             g->First = c_historyCount - c_historyPage;
         }
@@ -104,6 +130,8 @@ namespace Harness::Cli::GalleryApp
             SArray_ReleaseOwned(&g->Messages);
             SArena_Release(g->Arena);
             UI::TextInput::ReleaseState(g->Draft);
+            UI::DropdownMenu::ReleaseState(g->Menu);
+            UI::Accordion::ReleaseState(g->Tools);
             UI::ChatView::ReleaseState(g->Chat);
         }
 
@@ -122,7 +150,7 @@ namespace Harness::Cli::GalleryApp
 
         UI::Markdown::Options DocumentOptions()
         {
-            return UI::Markdown::Options{}.ReadOnly().CopyMarkdown().CodeHeaders().CodeHighlights(CodeHighlighter::Highlight);
+            return UI::Markdown::Options{}.ReadOnly().CodeHeaders().CodeHighlights(CodeHighlighter::Highlight);
         }
 
         void Send()
@@ -130,7 +158,8 @@ namespace Harness::Cli::GalleryApp
             const SString draft = UI::TextInput::Text(g->Draft);
             if (g->Working || SString_IsEmpty(draft)) return;
             SArray_Push(&g->Messages, { .Text = SArena_PushCopy(g->Arena, SString_Cstr(draft), SString_Length(draft) + 1), .Type = Kind::Prompt });
-            SArray_Push(&g->Messages, { .Text = c_tools[g->Replies % LoopUI::ArrayCount(c_tools)], .Type = Kind::Tool });
+            const Tool& tool = c_tools[g->Replies % LoopUI::ArrayCount(c_tools)];
+            SArray_Push(&g->Messages, { .Text = tool.Name, .Output = tool.Output, .Type = Kind::Tool });
             UI::TextInput::Clear(g->Draft);
             UI::ChatView::ScrollToEnd(g->Chat);
             g->TurnStartUs = UI::GetFrameTimeUs();
@@ -171,24 +200,32 @@ namespace Harness::Cli::GalleryApp
                 .Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::M), UI::Sp(UI::Theme::Spacing::L)))
                 .BorderRadius(UI::BorderRadius(UI::PanelCornerRadius()))
                 .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::AccentSubtle)));
-            UI::Markdown::Build(S("prompt"), document, DocumentOptions().Width(UI::SizeFit()));
+            UI::DropdownMenu::HandleContextMenu(g->Menu, UI::Markdown::Build(S("prompt"), document, DocumentOptions().Width(UI::SizeFit())));
             UI::EndContainer();
         }
 
-        void BuildTool(const Message& message, bool running)
+        void BuildTool(const Message& message, u64 key, bool running)
         {
-            UI::BeginContainer(S("tool"), RowOptions().Width(UI::SizeFit()).Gap(UI::Sp(UI::Theme::Spacing::S)));
+            UI::Accordion::Begin(S("tool"), g->Tools, UI::Accordion::Options{}.Bare().Small().AllowMultiple().Padding(UI::Padding(0)));
+            UI::Accordion::BeginItem(g->Tools, key);
+            UI::Accordion::BeginHeader(g->Tools, UI::Accordion::ItemOptions{}.Static(running));
             const u16 size = UI::Sp(14);
             if (running) UI::Spinner(S("running"), UI::SpinnerOptions{}.Diameter(size));
             else UI::Icon(S("done"), UI::IconId::Checkmark, UI::IconOptions{}.Width(UI::SizePixels(size)).Height(UI::SizePixels(size))
                 .FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::Success)));
             UI::Text(S("text"), Label(message.Text), SecondaryText());
-            UI::EndContainer();
+            if (!running) UI::Accordion::Chevron(g->Tools);
+            UI::Accordion::EndHeader(g->Tools);
+            if (UI::Accordion::AcceptsContent(g->Tools))
+                UI::Text(S("output"), Label(message.Output), SecondaryText().Width(UI::SizeFill()).TextWrap(UI::TextWrap::Wrap)
+                    .FontFamily(UI::Theme::MonoFontFamily()));
+            if (UI::Accordion::EndItem(g->Tools).Toggled) UI::ChatView::HoldRow(g->Chat, key);
+            UI::Accordion::End(g->Tools);
         }
 
         void BuildReply(const Message& message, UI::Markdown::State* document, u64 promptKey, bool streaming)
         {
-            UI::Markdown::Build(S("reply"), document, DocumentOptions());
+            UI::DropdownMenu::HandleContextMenu(g->Menu, UI::Markdown::Build(S("reply"), document, DocumentOptions()));
             if (streaming) return;
             UI::BeginContainer(S("actions"), RowOptions().Gap(UI::Sp(UI::Theme::Spacing::S)).Margin(UI::Margin(UI::Sp(UI::Theme::Spacing::S), 0, 0, 0)));
             if (UI::Button::Build(S("copy"), Label(S("Copy")), UI::Button::Options{}.Outline().Small()).Activated())
@@ -196,6 +233,25 @@ namespace Harness::Cli::GalleryApp
             if (UI::Button::Build(S("question"), Label(S("Back to question")), UI::Button::Options{}.Ghost().Small()).Activated())
                 UI::ChatView::ScrollToRow(g->Chat, promptKey);
             UI::EndContainer();
+        }
+
+        void Copy(UI::TextEditor::TextView text) { Clipboard::SetText(text.Data, text.Length); }
+
+        void BuildMenu()
+        {
+            UI::DropdownMenu::Begin(S("chat_menu"), g->Menu, {});
+            if (UI::DropdownMenu::AcceptsContent(g->Menu))
+            {
+                const auto copy = UI::DropdownMenu::ItemOptions{}.Disabled(!UI::ChatView::HasSelection(g->Chat));
+                if (UI::DropdownMenu::BuildItem(S("chat_copy"), g->Menu, Label(S("Copy")), copy).Activated())
+                    Copy(UI::ChatView::SelectedText(g->Chat));
+                if (UI::DropdownMenu::BuildItem(S("chat_copy_markdown"), g->Menu, Label(S("Copy as Markdown")), copy).Activated())
+                    Copy(UI::ChatView::SelectedMarkdown(g->Chat));
+                UI::DropdownMenu::Separator(g->Menu);
+                if (UI::DropdownMenu::BuildItem(S("chat_select_all"), g->Menu, Label(S("Select all"))).Activated())
+                    UI::ChatView::SelectAll(g->Chat);
+            }
+            UI::DropdownMenu::End(g->Menu);
         }
 
         void BuildTranscript()
@@ -214,11 +270,13 @@ namespace Harness::Cli::GalleryApp
                 UI::ChatView::BeginRow(g->Chat, row, UI::ElementOptions{}.Padding(margin)
                     .AlignItems(prompt ? UI::AlignItems::End : UI::AlignItems::Stretch));
                 if (prompt) BuildPrompt(document);
-                else if (message.Type == Kind::Tool) BuildTool(message, working);
+                else if (message.Type == Kind::Tool) BuildTool(message, KeyAt(row, nullptr), working);
                 else BuildReply(message, document, KeyAt(row - 2, nullptr), working);
                 UI::ChatView::EndRow(g->Chat);
             }
             const auto result = UI::ChatView::End(g->Chat);
+            UI::DropdownMenu::HandleContextMenu(g->Menu, result);
+            BuildMenu();
             if (result.NearStart && g->First)
             {
                 g->First -= c_historyPage;

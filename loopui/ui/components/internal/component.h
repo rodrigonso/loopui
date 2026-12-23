@@ -35,6 +35,7 @@ namespace UI
             ElementBehaviorOptions target = {
                 .KeyboardFocusable = frame.KeyboardFocusable,
                 .KeyboardActivatable = frame.KeyboardActivatable,
+                .AcceptsText = frame.AcceptsText,
                 .SuppressKeyboardFocusRing = frame.SuppressKeyboardFocusRing,
                 .SkipTabOrder = frame.SkipTabOrder,
                 .CaptureTab = frame.CaptureTab,
