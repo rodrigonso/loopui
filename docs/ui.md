@@ -399,8 +399,9 @@ if (result.ClickedUrl) OpenLink(result.ClickedUrl);
 - `SetText` parses and lays out only what changed. For text that is still arriving, call `Append` for each
   chunk and `Finish` at the end.
 - Links are reported, not opened. Check `ClickedUrl` before you follow it: documents can come from anywhere.
-- `ScrollToOffset` scrolls an ancestor container (or the editor while editing) to reveal a source offset with
-  `Nearest`, `Start` or `Center` alignment. `OffsetRect` returns that offset's rectangle in window coordinates.
+- `ScrollToOffset` scrolls an ancestor container (including `UI::ChatView` and virtualized lists, or the editor
+  while editing) to reveal a source offset with `UI::ScrollAlignment` (`Nearest`, `Start`, `Center` or `End`).
+  `OffsetRect` returns that offset's rectangle in window coordinates.
 - Copying gives the text as shown. `CopyMarkdown` copies its source instead.
 - `SelectAll`, `ClearSelection`, `SelectedText` and `SelectedMarkdown` are for your own menus and buttons. The
   text they return lasts until the end of the frame.
@@ -477,7 +478,7 @@ if (!result.AtEnd && JumpButton()) UI::ChatView::ScrollToEnd(chat);
 
 - It follows the newest message until the user scrolls up, and again once they return to the end.
 - Keys must be unique, nonzero and stay with their message, so that older ones can be added above.
-- `ScrollToRow` goes to a message by its key.
+- `ScrollToRow` goes to a message by its key using `UI::ScrollAlignment` (`Start`, `Center`, `End` or `Nearest`).
 - `NearStart` is true while less than one screen is left above.
 - `MarkdownAt` returns a message's document, or null, and lets people select and copy across messages. It is also
   asked for messages out of view. Only read-only `UI::Markdown` takes part.

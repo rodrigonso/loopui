@@ -136,8 +136,6 @@ namespace UI::Markdown
         bool HasSelection() const { return SelectionStart != SelectionEnd; }
     };
 
-    enum class ScrollAlignment : u8 { Nearest, Start, Center };
-
     struct State;
     State* MakeState();
     void ReleaseState(State* state);

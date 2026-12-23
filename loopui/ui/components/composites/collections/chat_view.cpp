@@ -27,7 +27,7 @@ namespace UI::ChatView
         f32 PendingScroll = 0.0f;
         i8 PendingEdge = 0;
         u64 PendingRow = 0;
-        RowAlignment PendingAlignment = RowAlignment::Start;
+        ScrollAlignment PendingAlignment = ScrollAlignment::Start;
         ElementID RevealedFocus = {};
         bool FocusInRow = false;
 
@@ -87,20 +87,12 @@ namespace UI::ChatView
             const Element* ancestor = VisualParentOf(target);
             while (ancestor && ancestor != scroll) ancestor = VisualParentOf(ancestor);
             state->FocusInRow = ancestor;
-            if (!ancestor || !IsKeyboardModality()) return;
-
-            const Rect32 box = UI::Internal::WindowRect(target, target->Geometry.BorderRect);
-            const Rect32 view = UI::Internal::WindowRect(scroll, scroll->Geometry.ContentRect);
-            const i32 above = box.Top - view.Top - state->Frame.PaddingTop, below = box.Bottom - view.Bottom + state->Frame.PaddingBottom;
-            if ((above < 0) == (below > 0)) return;
-            state->PendingScroll += (f32)(above < 0 ? max(above, below) : min(above, below));
-            UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
         void ApplyPendingScroll(ListCore::State* core, void* context)
         {
             State* state = (State*)context;
-            if (state->PendingRow) ListCore::ScrollToRow(core, state->PendingRow, state->PendingAlignment == RowAlignment::End);
+            if (state->PendingRow) ListCore::ScrollToRow(core, state->PendingRow, state->PendingAlignment);
             if (state->PendingEdge > 0) ListCore::ScrollToEnd(core);
             else if (state->PendingEdge < 0) ListCore::ScrollVertical(core, -ListCore::ContentHeight(core), false);
             if (state->PendingScroll != 0.0f) ListCore::ScrollVertical(core, state->PendingScroll, true);
@@ -325,7 +317,7 @@ namespace UI::ChatView
         UI::RequestNextFrame(UI::FrameReason::Input);
     }
 
-    void ScrollToRow(State* state, u64 key, RowAlignment alignment)
+    void ScrollToRow(State* state, u64 key, ScrollAlignment alignment)
     {
         state->PendingScroll = 0.0f;
         state->PendingEdge = 0;

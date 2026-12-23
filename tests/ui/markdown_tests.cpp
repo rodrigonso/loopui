@@ -1095,31 +1095,38 @@ namespace UiTests
         const auto view = [&] { return QueryBorderBox(app->Engine, S("scroll")); };
 
         UI::Markdown::SetText(MarkdownApp::View, body, bodyLen);
-        UI::Markdown::ScrollToOffset(MarkdownApp::View, target, UI::Markdown::ScrollAlignment::Start);
+        UI::Markdown::ScrollToOffset(MarkdownApp::View, target, UI::ScrollAlignment::Start);
         DO(app->Engine, "step 3");
         const Rect32 v = view();
         const Opt<Rect32> atStart = UI::Markdown::OffsetRect(MarkdownApp::View, target);
         CHECK(atStart && abs(atStart->Top - (v.Top + 8)) <= 4);
 
-        UI::Markdown::ScrollToOffset(MarkdownApp::View, target, UI::Markdown::ScrollAlignment::Center);
+        UI::Markdown::ScrollToOffset(MarkdownApp::View, target, UI::ScrollAlignment::Center);
         DO(app->Engine, "step 2");
         const Opt<Rect32> atCenter = UI::Markdown::OffsetRect(MarkdownApp::View, target);
         const i32 mid = (v.Top + v.Bottom) / 2;
         CHECK(atCenter && abs((atCenter->Top + atCenter->Bottom) / 2 - mid) <= 12);
 
-        UI::Markdown::ScrollToOffset(MarkdownApp::View, second, UI::Markdown::ScrollAlignment::Nearest);
+        UI::Markdown::ScrollToOffset(MarkdownApp::View, target, UI::ScrollAlignment::End);
+        DO(app->Engine, "step 2");
+        const Opt<Rect32> atEnd = UI::Markdown::OffsetRect(MarkdownApp::View, target);
+        CHECK(atEnd && abs(atEnd->Bottom - (v.Bottom - 8)) <= 6);
+
+        UI::Markdown::ScrollToOffset(MarkdownApp::View, second, UI::ScrollAlignment::Nearest);
         DO(app->Engine, "step 2");
         const Opt<Rect32> atNearest = UI::Markdown::OffsetRect(MarkdownApp::View, second);
         CHECK(atNearest && atNearest->Top >= v.Top && atNearest->Bottom <= v.Bottom);
 
         MarkdownApp::Editing = true;
+        UI::Markdown::SetText(MarkdownApp::View, S("Short"), 5);
         DO(app->Engine, "step 2");
-        UI::Markdown::ScrollToOffset(MarkdownApp::View, target, UI::Markdown::ScrollAlignment::Start);
-        DO(app->Engine, "step 2");
+        UI::Markdown::SetText(MarkdownApp::View, body, bodyLen);
+        UI::Markdown::ScrollToOffset(MarkdownApp::View, target, UI::ScrollAlignment::Start);
+        DO(app->Engine, "step 3");
         const Opt<Rect32> editAtStart = UI::Markdown::OffsetRect(MarkdownApp::View, target);
         CHECK(editAtStart && editAtStart->Top >= v.Top && editAtStart->Top <= v.Top + 24);
 
-        UI::Markdown::ScrollToOffset(MarkdownApp::View, second, UI::Markdown::ScrollAlignment::Center);
+        UI::Markdown::ScrollToOffset(MarkdownApp::View, second, UI::ScrollAlignment::Center);
         DO(app->Engine, "step 2");
         const Opt<Rect32> editAtCenter = UI::Markdown::OffsetRect(MarkdownApp::View, second);
         CHECK(editAtCenter && abs((editAtCenter->Top + editAtCenter->Bottom) / 2 - mid) <= 16);

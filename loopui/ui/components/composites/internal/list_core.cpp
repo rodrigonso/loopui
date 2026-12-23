@@ -279,10 +279,20 @@ namespace UI::ListCore
         f32 PaddingTop = 0.0f;
         f32 PaddingBottom = 0.0f;
         u64 AlignedKey = 0;
-        bool AlignedToEnd = false;
+        ScrollAlignment Aligned = ScrollAlignment::Start;
         u64 HoldKey = 0;
         RowKeyResolver RowKeyAtFn = nullptr;
         void* RowKeyContext = nullptr;
+
+        ElementID _ScrollHandlerID = {};
+        f32 _RenderedScrollY = 0.0f;
+        f32 _RenderedScrollX = 0.0f;
+        i32 _RenderedTranslateY = 0;
+        i32 _RenderedTranslateX = 0;
+        f32 _PendingRevealY = 0.0f;
+        f32 _PendingRevealX = 0.0f;
+        u8 _HasPendingRevealY : 1 = false;
+        u8 _HasPendingRevealX : 1 = false;
 
         Element* _FrameScroll = nullptr;
         Element* _FrameWrapper = nullptr;
@@ -305,6 +315,7 @@ namespace UI::ListCore
     {
         void DestroyState(State* state)
         {
+            if (state->_ScrollHandlerID.IsValid()) Internal::UnregisterScrollRectHandler(state->_ScrollHandlerID);
             ExtentRelease(&state->Extents);
             SArray_ReleaseOwned(&state->MeasuredRows);
         }
@@ -532,10 +543,13 @@ namespace UI::ListCore
 
         ScrollCore::Pt AlignedPt(const State* state, i64 row)
         {
+            const ScrollCore::Metrics metrics = MakeMetrics(state);
             const f32 top = SpaceAbove(state, row);
             const f32 bottom = top + state->MeasuredRows.Data[row].Height;
-            const f32 offset = state->AlignedToEnd ? bottom + state->PaddingBottom - EffectiveViewportHeight(state) : top - state->PaddingTop;
-            return ScrollCore::Clamp(MakeMetrics(state), { row, offset });
+            const f32 inner = max(0.0f, EffectiveViewportHeight(state) - state->PaddingTop - state->PaddingBottom);
+            const f32 current = ScrollCore::Distance(metrics, { row, 0.0f }, state->Scroll.Target);
+            const f32 offset = Internal::RevealScrollOffset(current, top - state->PaddingTop, bottom - state->PaddingTop, inner, state->Aligned);
+            return ScrollCore::Clamp(metrics, { row, offset });
         }
 
         i64 BeginMeasuredRows(State* state, ScrollCore::Pt top)
@@ -619,6 +633,49 @@ namespace UI::ListCore
             ScrollCore::Advance(&state->ScrollXState);
             ScrollCore::ClampState(&state->ScrollXState, 0.0f, MaxScrollX(state));
             state->ScrollX = floorf(max(0.0f, ScrollCore::Displayed(state->ScrollXState)));
+        }
+
+        bool RevealRect(void* context, Rect32 rectInContent, ScrollAlignment alignment, Point32* scrolled)
+        {
+            State* state = (State*)context;
+            const f32 maxY = MaxScroll(state, FlexDirection::Column);
+            const f32 curY = state->_RenderedScrollY;
+            const f32 viewTop = (f32)(rectInContent.Top - state->_RenderedTranslateY);
+            const f32 viewBottom = (f32)(rectInContent.Bottom - state->_RenderedTranslateY);
+            const f32 inner = max(0.0f, EffectiveViewportHeight(state) - state->PaddingTop - state->PaddingBottom);
+            const f32 desiredY = Internal::RevealScrollOffset(curY, curY + viewTop - state->PaddingTop,
+                curY + viewBottom - state->PaddingTop, inner, alignment);
+            const f32 clampedY = max(0.0f, min(maxY, desiredY));
+            const f32 deltaY = clampedY - curY;
+
+            const f32 maxX = MaxScrollX(state);
+            const f32 curX = state->_RenderedScrollX;
+            const f32 viewLeft = (f32)(rectInContent.Left - state->_RenderedTranslateX);
+            const f32 viewRight = (f32)(rectInContent.Right - state->_RenderedTranslateX);
+            const f32 desiredX = Internal::RevealScrollOffset(curX, curX + viewLeft, curX + viewRight,
+                state->ViewportWidth, ScrollAlignment::Nearest);
+            const f32 clampedX = max(0.0f, min(maxX, desiredX));
+            const f32 deltaX = clampedX - curX;
+
+            if (fabsf(deltaY) > 0.5f || alignment != ScrollAlignment::Nearest || state->AlignedKey != 0)
+            {
+                state->AlignedKey = 0;
+                state->_PendingRevealY = clampedY;
+                state->_HasPendingRevealY = true;
+                if (fabsf(deltaY) > 0.5f || state->Scroll.Debt != 0.0f) UI::RequestNextFrame(UI::FrameReason::Input);
+            }
+            if (fabsf(deltaX) > 0.5f)
+            {
+                state->_PendingRevealX = clampedX;
+                state->_HasPendingRevealX = true;
+                UI::RequestNextFrame(UI::FrameReason::Input);
+            }
+            if (scrolled)
+            {
+                scrolled->X = state->_RenderedTranslateX + (i32)roundf(deltaX);
+                scrolled->Y = state->_RenderedTranslateY + (i32)roundf(deltaY);
+            }
+            return maxY > 0.0f;
         }
 
         i64 RowAtPixel(const State* state, f32 pixel)
@@ -760,6 +817,7 @@ namespace UI::ListCore
         state->AlignedKey = 0;
         const ScrollCore::Metrics metrics = MakeMetrics(state);
         const f32 applied = ScrollCore::ApplyDelta(metrics, &state->Scroll, delta, animate, rowSnap);
+        if (state->Measured) state->FollowEnd = TargetsEnd(state, metrics);
         SyncScrollPixels(state, metrics);
         return applied != 0.0f;
     }
@@ -971,6 +1029,10 @@ namespace UI::ListCore
         Element& scroll = MakeElement(id, scrollOptions, *options.Type);
         BeginParent(&scroll);
         state->_FrameScroll = &scroll;
+        if (state->_ScrollHandlerID != scroll.ID && state->_ScrollHandlerID.IsValid())
+            Internal::UnregisterScrollRectHandler(state->_ScrollHandlerID);
+        state->_ScrollHandlerID = scroll.ID;
+        Internal::RegisterScrollRectHandler(scroll.ID, RevealRect, state);
 
         const u32 frame = GetCurrentFrame();
         const bool laidOut = state->_BuiltFrame != 0 && state->_BuiltFrame + 1 == frame;
@@ -1003,6 +1065,19 @@ namespace UI::ListCore
         if (options.BeforeResolve)
         {
             options.BeforeResolve(state, options.BeforeResolveContext);
+        }
+        if (state->_HasPendingRevealY)
+        {
+            state->AlignedKey = 0;
+            ScrollCore::SnapToPixels(metrics, &state->Scroll, state->_PendingRevealY);
+            SyncScrollPixels(state, metrics);
+            state->_HasPendingRevealY = false;
+        }
+        if (state->_HasPendingRevealX)
+        {
+            ScrollHorizontal(state, state->_PendingRevealX - state->ScrollX, false);
+            AdvanceHorizontalScroll(state);
+            state->_HasPendingRevealX = false;
         }
         if (state->Measured) state->FollowEnd = TargetsEnd(state, metrics);
         if (!state->FollowEnd) state->HoldKey = 0;
@@ -1093,6 +1168,10 @@ namespace UI::ListCore
             PlaceSlice(scroll, SettleMeasuredRows(state));
             if (scroll->Is<Result>()) scroll->DataAs<Result>().LastVisibleRow = state->_FrameLastVisible;
         }
+        state->_RenderedScrollY = state->ScrollPixels;
+        state->_RenderedScrollX = state->ScrollX;
+        state->_RenderedTranslateY = scroll->Scroll.Transform.TranslateY;
+        state->_RenderedTranslateX = scroll->Scroll.Transform.TranslateX;
         ElementResult contentResult = ResultFromElement(scroll);
 
         state->_BuiltFrame = GetCurrentFrame();
@@ -1262,10 +1341,10 @@ namespace UI::ListCore
         state->FollowEnd = true;
     }
 
-    void ScrollToRow(State* state, u64 key, bool toEnd)
+    void ScrollToRow(State* state, u64 key, ScrollAlignment alignment)
     {
         state->AlignedKey = key;
-        state->AlignedToEnd = toEnd;
+        state->Aligned = alignment;
         const i64 row = AlignedRow(state);
         if (row >= 0) GlideTo(state, AlignedPt(state, row));
     }

@@ -837,6 +837,7 @@ namespace UI
         SArena_Release(ctx->Strings.Arenas[1]);
         ctx->Strings.Arenas[0] = nullptr;
         ctx->Strings.Arenas[1] = nullptr;
+        SArray_ReleaseOwned(&ctx->ScrollHandlers);
         SSparseSet_Release(&ctx->ElementPool);
     }
 
@@ -1473,10 +1474,43 @@ namespace UI
         el->Scroll.TargetY = (f32)max(0, min(target.TranslateY, (i32)el->Geometry.OverflowSize.Height));
     }
 
-    bool Internal::ScrollRectIntoView(ElementID id, Rect32 rect, ScrollReveal reveal, ElementID outermost)
+    void Internal::RegisterScrollRectHandler(ElementID id, ScrollRectFn fn, void* context)
+    {
+        if (!g_Context || !id.IsValid() || !fn) return;
+        for (u32 i = 0; i < g_Context->ScrollHandlers.Count; ++i)
+        {
+            if (g_Context->ScrollHandlers.Data[i].ID == id)
+            {
+                g_Context->ScrollHandlers.Data[i] = { id, fn, context };
+                return;
+            }
+        }
+        if (!g_Context->ScrollHandlers.Data) g_Context->ScrollHandlers = SArray_MakeOwned<ScrollRectHandler>(4);
+        SArray_Push(&g_Context->ScrollHandlers, ScrollRectHandler{ id, fn, context });
+    }
+
+    void Internal::UnregisterScrollRectHandler(ElementID id)
+    {
+        if (!g_Context || !id.IsValid()) return;
+        for (u32 i = 0; i < g_Context->ScrollHandlers.Count; ++i)
+        {
+            if (g_Context->ScrollHandlers.Data[i].ID != id) continue;
+            g_Context->ScrollHandlers.Data[i] = g_Context->ScrollHandlers.Data[g_Context->ScrollHandlers.Count - 1];
+            --g_Context->ScrollHandlers.Count;
+            return;
+        }
+    }
+
+    bool Internal::ScrollRectIntoView(ElementID id, Rect32 rect, ScrollAlignment alignment, ElementID outermost)
     {
         Element* el = GetElement(id);
         if (!el) return false;
+        const auto findHandler = [](ElementID scrollerID) -> const ScrollRectHandler*
+        {
+            for (u32 i = 0; i < g_Context->ScrollHandlers.Count; ++i)
+                if (g_Context->ScrollHandlers.Data[i].ID == scrollerID) return &g_Context->ScrollHandlers.Data[i];
+            return nullptr;
+        };
         for (Element* scroller = VisualParentOf(el); scroller; scroller = VisualParentOf(scroller))
         {
             if (scroller->Internal.Scrollable)
@@ -1486,20 +1520,24 @@ namespace UI
                 if (viewSize[0] <= 0 || viewSize[1] <= 0) return false;
 
                 i32 scrolled[2] = { scroller->Scroll.Transform.TranslateX, scroller->Scroll.Transform.TranslateY };
+                const Rect32 local = { rect.Left - view.Left, rect.Top - view.Top, rect.Right - view.Left, rect.Bottom - view.Top };
                 if (scroller->OwnsScroll)
                 {
-                    const i32 start[2] = { rect.Left - view.Left, rect.Top - view.Top };
-                    const i32 end[2] = { rect.Right - view.Left, rect.Bottom - view.Top };
-                    for (u8 axis = 0; axis < 2; ++axis)
-                    {
-                        const f32 current = axis == 0 ? scroller->Scroll.TargetX : scroller->Scroll.TargetY;
-                        scrolled[axis] = (i32)RevealScrollOffset(current, (f32)start[axis], (f32)end[axis], (f32)viewSize[axis],
-                            axis == 1 ? reveal : ScrollReveal::Nearest);
-                    }
+                    scrolled[0] = (i32)RevealScrollOffset(scroller->Scroll.TargetX, (f32)local.Left, (f32)local.Right,
+                        (f32)viewSize[0], ScrollAlignment::Nearest);
+                    scrolled[1] = (i32)RevealScrollOffset(scroller->Scroll.TargetY, (f32)local.Top, (f32)local.Bottom,
+                        (f32)viewSize[1], alignment);
                     ScrollTo(scroller->ID, { scrolled[0], scrolled[1] });
                     scrolled[0] = (i32)scroller->Scroll.TargetX;
                     scrolled[1] = (i32)scroller->Scroll.TargetY;
-                    if (scroller->Geometry.OverflowSize.Height > 0) reveal = ScrollReveal::Nearest;
+                    if (scroller->Geometry.OverflowSize.Height > 0) alignment = ScrollAlignment::Nearest;
+                }
+                else if (const ScrollRectHandler* handler = findHandler(scroller->ID))
+                {
+                    Point32 target = { scrolled[0], scrolled[1] };
+                    if (handler->Fn(handler->Context, local, alignment, &target)) alignment = ScrollAlignment::Nearest;
+                    scrolled[0] = target.X;
+                    scrolled[1] = target.Y;
                 }
                 rect = { rect.Left - scrolled[0], rect.Top - scrolled[1], rect.Right - scrolled[0], rect.Bottom - scrolled[1] };
                 const Rect32 p = scroller->Geometry.PaddingRect;
@@ -1515,7 +1553,7 @@ namespace UI
     {
         Element* el = GetElement(id);
         if (!el) return false;
-        return Internal::ScrollRectIntoView(id, el->Geometry.BorderRect, Internal::ScrollReveal::Nearest, outermost);
+        return Internal::ScrollRectIntoView(id, el->Geometry.BorderRect, ScrollAlignment::Nearest, outermost);
     }
 
     SArena* GetArena() { return g_Context->FrameContext->Arena; }

@@ -79,6 +79,8 @@ namespace UI::Markdown
         u64 EditorRevision = 0;
         u64 ContentVersion = 1;
         u64 LayoutVersion = 0;
+        u64 EditorBuiltVersion = 0;
+        bool ReaderLaidOut = false;
         Opt<PendingScroll> PendingScroll = {};
         f32 ReaderLineHeight = 0.0f;
         Renderer::TextAlign ReaderAlign = {};
@@ -1939,20 +1941,15 @@ namespace UI::Markdown
             }
         }
 
-        Internal::ScrollReveal RevealOf(ScrollAlignment alignment)
-        {
-            switch (alignment)
-            {
-            case ScrollAlignment::Start: return Internal::ScrollReveal::Start;
-            case ScrollAlignment::Center: return Internal::ScrollReveal::Center;
-            case ScrollAlignment::Nearest: break;
-            }
-            return Internal::ScrollReveal::Nearest;
-        }
-
         TextCore::Block ReaderBlock(const State* state, const Element* element)
         {
             if (!state || !element || !state->Display || state->ReaderLineHeight <= 0.0f) return {};
+            const u32 frame = GetCurrentFrame();
+            if (Internal::g_Context->FrameComplete)
+            {
+                if (!element->State.LastFrameUsed || element->State.LastFrameUsed != frame) return {};
+            }
+            else if (!state->ReaderLaidOut) return {};
             const TextCore::Layout* layout = TextCore::GetLayout(state->Display);
             const Rect32 content = element->Geometry.ContentRect;
             if (!layout || !layout->LineCount || content.Right <= content.Left || content.Bottom <= content.Top) return {};
@@ -1966,7 +1963,7 @@ namespace UI::Markdown
             const TextCore::Block block = ReaderBlock(state, element);
             if (!block.Layout) return false;
             const Rect32 rect = TextCore::CaretRect(block, min(offset, block.Layout->TextLength));
-            if (!Internal::ScrollRectIntoView(element->ID, rect, RevealOf(alignment))) return false;
+            if (!Internal::ScrollRectIntoView(element->ID, rect, alignment)) return false;
             RequestNextFrame(FrameReason::Input);
             return true;
         }
@@ -1984,11 +1981,11 @@ namespace UI::Markdown
                 const f32 top = vp.ScrollY + (f32)(caret->Top - view.Top);
                 const f32 bottom = vp.ScrollY + (f32)(caret->Bottom - view.Top);
                 TextEditor::SetScrollY(state->Editor,
-                    Internal::RevealScrollOffset(vp.ScrollY, top, bottom, vp.ViewportHeight, RevealOf(alignment)));
+                    Internal::RevealScrollOffset(vp.ScrollY, top, bottom, vp.ViewportHeight, alignment));
                 return true;
             }
             const Rect32 rect = TransformRect(*caret, state->EditorContent->Geometry.CumulativeScrollTransform);
-            if (!Internal::ScrollRectIntoView(state->EditorContent->ID, rect, RevealOf(alignment))) return false;
+            if (!Internal::ScrollRectIntoView(state->EditorContent->ID, rect, alignment)) return false;
             RequestNextFrame(FrameReason::Input);
             return true;
         }
@@ -2034,7 +2031,10 @@ namespace UI::Markdown
             Result result = {};
             static_cast<ElementResult&>(result) = TextEditor::Build(id, state->Editor, editor);
             if (!options.Behavior.CaptureTab) state->EditorContent->Behavior.CaptureTab = MarkdownEdits::IsInList(Typing::LineAtCaret(state));
-            if (TextEditor::Viewport(state->Editor).ViewportHeight > 0.0f) state->LayoutVersion = state->ContentVersion;
+            if (state->EditorBuiltVersion == state->ContentVersion && TextEditor::Viewport(state->Editor).ViewportHeight > 0.0f)
+                state->LayoutVersion = state->ContentVersion;
+            else if (state->EditorBuiltVersion != state->ContentVersion) RequestNextFrame(FrameReason::Layout);
+            state->EditorBuiltVersion = state->ContentVersion;
             FlushPendingScroll(state);
             const TextEditor::SelectionRange selection = TextEditor::Selection(state->Editor);
             FillUrls(state, state->Clicked, &result);
@@ -2112,9 +2112,8 @@ namespace UI::Markdown
     Opt<Rect32> OffsetRect(const State* state, u32 offset)
     {
         S_FAIL_IF(!state);
-        if (offset > state->Length()) return {};
+        if (offset > state->Length() || state->LayoutVersion != state->ContentVersion) return {};
         if (state->Editing) return TextEditor::CaretRect(state->Editor, offset);
-        if (state->LayoutVersion != state->ContentVersion) return {};
         const Element* element = GetElement(state->Reader);
         const TextCore::Block block = ReaderBlock(state, element);
         if (!block.Layout) return {};
@@ -2256,8 +2255,12 @@ namespace UI::Markdown
         const bool disabled = options.Behavior.Disabled.Or(false);
         ElementOptions resolved = options.WithDefaults(ElementOptions{}.Width(SizeFill()).LineHeight(1.5f));
         Internal::ApplyTextInteractionBehavior(&resolved.Behavior, !disabled);
+        const ElementID previousID = state->Reader;
+        const Element* previous = GetElement(previousID);
+        const bool wasLaidOut = previous && previous->State.LastFrameUsed + 1 == GetCurrentFrame();
         Element& element = MakeElement<Result>(id, resolved);
         state->Reader = element.ID;
+        state->ReaderLaidOut = wasLaidOut && previousID == element.ID;
         state->CopyMarkdown = options._CopyMarkdown;
         element.Style.RenderBackground = RenderMarkdown;
         element.Measure = MeasureMarkdown;

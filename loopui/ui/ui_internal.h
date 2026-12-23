@@ -310,6 +310,14 @@ namespace UI::Internal
         void ResetGestures() { ScrollGesture.Reset(); MagnifyGesture.Reset(); }
     };
 
+    using ScrollRectFn = bool (*)(void* context, Rect32 rectInContent, ScrollAlignment alignment, Point32* scrolled);
+    struct ScrollRectHandler
+    {
+        ElementID ID = {};
+        ScrollRectFn Fn = nullptr;
+        void* Context = nullptr;
+    };
+
     struct Context
     {
         FrameState* Frame = nullptr;
@@ -334,6 +342,7 @@ namespace UI::Internal
         Element* CurrentLogicalParent = nullptr;
         Element* RenderingElement = nullptr;
         SSparseSet<Element> ElementPool;
+        SArray<ScrollRectHandler> ScrollHandlers = {};
         ElementDataPool* DataPools = nullptr;
         StatePoolNode* StatePools = nullptr;
         DeferredCleanup* DeferredCleanups = nullptr;
@@ -413,16 +422,18 @@ namespace UI::Internal
         return WindowRect(el, RectIntersection(el->Geometry.BorderRect, el->Geometry.ClipRect));
     }
 
-    enum class ScrollReveal : u8 { Nearest, Start, Center };
-    inline f32 RevealScrollOffset(f32 current, f32 start, f32 end, f32 viewSize, ScrollReveal reveal)
+    inline f32 RevealScrollOffset(f32 current, f32 start, f32 end, f32 viewSize, ScrollAlignment alignment)
     {
-        if (reveal == ScrollReveal::Start) return start;
-        if (reveal == ScrollReveal::Center) return start - (viewSize - (end - start)) * 0.5f;
+        if (alignment == ScrollAlignment::Start) return start;
+        if (alignment == ScrollAlignment::End) return end - viewSize;
+        if (alignment == ScrollAlignment::Center) return start - (viewSize - (end - start)) * 0.5f;
         if (start < current || end - start > viewSize) return start;
         if (end > current + viewSize) return end - viewSize;
         return current;
     }
-    bool ScrollRectIntoView(ElementID id, Rect32 rect, ScrollReveal reveal = ScrollReveal::Nearest, ElementID outermost = {});
+    void RegisterScrollRectHandler(ElementID id, ScrollRectFn fn, void* context);
+    void UnregisterScrollRectHandler(ElementID id);
+    bool ScrollRectIntoView(ElementID id, Rect32 rect, ScrollAlignment alignment = ScrollAlignment::Nearest, ElementID outermost = {});
 
     void InitInput(SArena* permanentArena);
     void DestroyInput(Context* ctx);
