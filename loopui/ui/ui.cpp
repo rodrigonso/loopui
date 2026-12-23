@@ -1473,11 +1473,10 @@ namespace UI
         el->Scroll.TargetY = (f32)max(0, min(target.TranslateY, (i32)el->Geometry.OverflowSize.Height));
     }
 
-    bool ScrollIntoView(ElementID id, ElementID outermost)
+    bool Internal::ScrollRectIntoView(ElementID id, Rect32 rect, ScrollReveal reveal, ElementID outermost)
     {
         Element* el = GetElement(id);
         if (!el) return false;
-        Rect32 rect = el->Geometry.BorderRect;
         for (Element* scroller = VisualParentOf(el); scroller; scroller = VisualParentOf(scroller))
         {
             if (scroller->Internal.Scrollable)
@@ -1493,14 +1492,14 @@ namespace UI
                     const i32 end[2] = { rect.Right - view.Left, rect.Bottom - view.Top };
                     for (u8 axis = 0; axis < 2; ++axis)
                     {
-                        i32 to = (i32)(axis == 0 ? scroller->Scroll.TargetX : scroller->Scroll.TargetY);
-                        if (start[axis] < to || end[axis] - start[axis] > viewSize[axis]) to = start[axis];
-                        else if (end[axis] > to + viewSize[axis]) to = end[axis] - viewSize[axis];
-                        scrolled[axis] = to;
+                        const f32 current = axis == 0 ? scroller->Scroll.TargetX : scroller->Scroll.TargetY;
+                        scrolled[axis] = (i32)RevealScrollOffset(current, (f32)start[axis], (f32)end[axis], (f32)viewSize[axis],
+                            axis == 1 ? reveal : ScrollReveal::Nearest);
                     }
                     ScrollTo(scroller->ID, { scrolled[0], scrolled[1] });
                     scrolled[0] = (i32)scroller->Scroll.TargetX;
                     scrolled[1] = (i32)scroller->Scroll.TargetY;
+                    if (scroller->Geometry.OverflowSize.Height > 0) reveal = ScrollReveal::Nearest;
                 }
                 rect = { rect.Left - scrolled[0], rect.Top - scrolled[1], rect.Right - scrolled[0], rect.Bottom - scrolled[1] };
                 const Rect32 p = scroller->Geometry.PaddingRect;
@@ -1510,6 +1509,13 @@ namespace UI
             if (scroller->ID == outermost) break;
         }
         return true;
+    }
+
+    bool ScrollIntoView(ElementID id, ElementID outermost)
+    {
+        Element* el = GetElement(id);
+        if (!el) return false;
+        return Internal::ScrollRectIntoView(id, el->Geometry.BorderRect, Internal::ScrollReveal::Nearest, outermost);
     }
 
     SArena* GetArena() { return g_Context->FrameContext->Arena; }

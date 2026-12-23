@@ -36,12 +36,15 @@ namespace UI::Markdown
     struct Options : OptionsBase<Options,
         OptionCap::Text | OptionCap::Box | OptionCap::Place | OptionCap::Surface | OptionCap::Interaction>
     {
+        TextHighlightCallback _Highlights = nullptr;
+        void* _HighlightsUserData = nullptr;
         CodeHighlighter _CodeHighlights = nullptr;
         void* _CodeHighlightsUserData = nullptr;
         ImageLoader _Images = nullptr;
         void* _ImagesUserData = nullptr;
         const SChar* _Placeholder = nullptr;
         Actions _Actions = {};
+        u16 _CodeFontSize = 0;
         u8 _ReadOnly : 1 = false;
         u8 _CopyMarkdown : 1 = false;
         u8 _CodeHeaders : 1 = false;
@@ -62,6 +65,11 @@ namespace UI::Markdown
         Options& CodeHeaders(bool v = true)
         {
             _CodeHeaders = v;
+            return *this;
+        }
+        Options& CodeFontSize(u16 size)
+        {
+            _CodeFontSize = size;
             return *this;
         }
 
@@ -91,6 +99,12 @@ namespace UI::Markdown
             return *this;
         }
 
+        Options& Highlights(TextHighlightCallback highlighter, void* userData = nullptr)
+        {
+            _Highlights = highlighter;
+            _HighlightsUserData = userData;
+            return *this;
+        }
         Options& CodeHighlights(CodeHighlighter highlighter, void* userData = nullptr)
         {
             _CodeHighlights = highlighter;
@@ -113,12 +127,16 @@ namespace UI::Markdown
 
         const SChar* HoveredUrl = nullptr;
         const SChar* ClickedUrl = nullptr;
+        const SChar* HoveredImageUrl = nullptr;
+        const SChar* ClickedImageUrl = nullptr;
         u32 SelectionStart = 0;
         u32 SelectionEnd = 0;
         bool Changed = false;
 
         bool HasSelection() const { return SelectionStart != SelectionEnd; }
     };
+
+    enum class ScrollAlignment : u8 { Nearest, Start, Center };
 
     struct State;
     State* MakeState();
@@ -128,6 +146,9 @@ namespace UI::Markdown
     void Append(State* state, const SChar* text, u32 length);
     void Finish(State* state);
     TextEditor::TextView Text(const State* state);
+
+    void ScrollToOffset(State* state, u32 offset, ScrollAlignment alignment = ScrollAlignment::Nearest);
+    Opt<Rect32> OffsetRect(const State* state, u32 offset);
 
     void SelectAll(State* state);
     void ClearSelection(State* state);

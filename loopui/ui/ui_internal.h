@@ -413,6 +413,17 @@ namespace UI::Internal
         return WindowRect(el, RectIntersection(el->Geometry.BorderRect, el->Geometry.ClipRect));
     }
 
+    enum class ScrollReveal : u8 { Nearest, Start, Center };
+    inline f32 RevealScrollOffset(f32 current, f32 start, f32 end, f32 viewSize, ScrollReveal reveal)
+    {
+        if (reveal == ScrollReveal::Start) return start;
+        if (reveal == ScrollReveal::Center) return start - (viewSize - (end - start)) * 0.5f;
+        if (start < current || end - start > viewSize) return start;
+        if (end > current + viewSize) return end - viewSize;
+        return current;
+    }
+    bool ScrollRectIntoView(ElementID id, Rect32 rect, ScrollReveal reveal = ScrollReveal::Nearest, ElementID outermost = {});
+
     void InitInput(SArena* permanentArena);
     void DestroyInput(Context* ctx);
     void BeginFrameInput(u32 doubleClickTimeMs);

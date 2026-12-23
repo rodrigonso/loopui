@@ -25,6 +25,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   on code blocks. `Append` and `Finish` show text as it arrives, such as a reply from a model.
 - `UI::Markdown` also [edits in place](docs/ui.md#editing-markdown): text stays formatted while you type, with
   formatting functions for toolbars and optional keyboard shortcuts.
+- `UI::Markdown` supports [text highlights](docs/ui.md#text-highlights) (`Options::Highlights`),
+  `ScrollToOffset` / `OffsetRect` for find bars and heading jumps, `Options::CodeFontSize`, and unlinked image
+  clicks via `Result::ClickedImageUrl` and `Result::HoveredImageUrl`.
 - [`UI::ChatView`](docs/ui.md#conversations) shows a conversation. It follows the newest message as it grows,
   stays put once you scroll up, and lets people select and copy text across messages.
   [`HoldRow`](docs/ui.md#expanding-a-message) keeps a message in place as it expands.
