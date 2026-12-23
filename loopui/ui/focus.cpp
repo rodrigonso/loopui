@@ -107,6 +107,7 @@ namespace UI
                     if (el == focusBox || !IsKeyboardNavCandidate(el, arrowRoot)) return descend;
 
                     const Rect32 rect = WindowRect(el, el->Geometry.BorderRect);
+                    if (rect.Right <= rect.Left || rect.Bottom <= rect.Top) return descend;
                     const i32 dx = (rect.Left + rect.Right) / 2 - curCX, dy = (rect.Top + rect.Bottom) / 2 - curCY;
                     if (!((dirX > 0 && dx <= 0) || (dirX < 0 && dx >= 0) || (dirY > 0 && dy <= 0) || (dirY < 0 && dy >= 0)))
                     {
@@ -212,21 +213,6 @@ namespace UI
             SetInputModality(InputModality::Keyboard);
             ConsumeEvent(event);
         }
-
-        void MoveArrowFocus(Element* scope, Element* focusBox, Event* event)
-        {
-            const auto move = Input::Internal::GetCommand(event->Action).Navigate;
-            if (!move.Valid || move.DeltaUnit != Input::Unit::Char) return;
-            Element* arrowRoot = scope;
-            for (Element* p = VisualParentOf(focusBox); p; p = VisualParentOf(p))
-                if (p->Behavior.ArrowNav != 0 || p == scope) { arrowRoot = p; break; }
-
-            if (move.DeltaY && focusBox->Behavior.HandlesVerticalArrows) return;
-            if (!arrowRoot->Behavior.HasArrowNav(move.DeltaX ? ArrowNav::Horizontal : ArrowNav::Vertical)) return;
-            SetInputModality(InputModality::Keyboard);
-            ConsumeEvent(event);
-            FocusAndReveal(FindDirectionalCandidate(arrowRoot, focusBox, move.DeltaX, move.DeltaY));
-        }
     }
 
     namespace Internal
@@ -280,11 +266,36 @@ namespace UI
                 ConsumeEvent(event);
                 MoveTabFocus(action == Input::Builtins::FocusNext);
             }
-            else if (focus.State == KeyboardFocusState::Hot)
-            {
-                Element* target = GetElement(focus.TargetID);
-                if (IsDescendantOf(target, scope)) MoveArrowFocus(scope, target, event);
-            }
+        }
+
+        Element* ArrowFocusTarget(const Event& event)
+        {
+            const auto& nav = g_Context->Nav;
+            const auto focus = GetKeyboardFocus();
+            if (nav.Boundary != &event || focus.State != KeyboardFocusState::Hot || focus.TabCaptured) return nullptr;
+            if (event.Modifiers & (::Input::Modifier::Control | ::Input::Modifier::Alt | ::Input::Modifier::Super)) return nullptr;
+            const auto move = Input::Internal::GetCommand(event.Action).Navigate;
+            if (!move.Valid || move.DeltaUnit != Input::Unit::Char) return nullptr;
+
+            Element* scope = NavigationRoot();
+            Element* focused = GetElement(focus.TargetID);
+            if (!IsDescendantOf(focused, scope)) return nullptr;
+            Element* root = scope;
+            for (Element* p = VisualParentOf(focused); p; p = VisualParentOf(p))
+                if (p->Behavior.ArrowNav != 0 || p == scope) { root = p; break; }
+            if (!root->Behavior.HasArrowNav(move.DeltaX ? ArrowNav::Horizontal : ArrowNav::Vertical)) return nullptr;
+            return FindDirectionalCandidate(root, focused, move.DeltaX, move.DeltaY);
+        }
+
+        void MoveArrowFocus()
+        {
+            Event* event = g_Context->Nav.Boundary;
+            Element* target = event ? ArrowFocusTarget(*event) : nullptr;
+            if (!target) return;
+            SetInputModality(InputModality::Keyboard);
+            ConsumeEvent(event);
+            FocusAndReveal(target);
+            UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
         Element* ResolveKeyboardFocusOverlayTarget()

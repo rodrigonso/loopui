@@ -128,6 +128,10 @@ namespace UI::Markdown
     void Append(State* state, const SChar* text, u32 length);
     void Finish(State* state);
     TextEditor::TextView Text(const State* state);
+
+    void SelectAll(State* state);
+    void ClearSelection(State* state);
+    TextEditor::TextView SelectedText(State* state);
     TextEditor::TextView SelectedMarkdown(State* state);
 
     TextEditor::State* Editor(State* state);

@@ -269,10 +269,9 @@ namespace UI::ListView
                 }
             }
 
-            for (const KeyboardOp& op : TakeKeyboardInput(scroll))
-            {
-                if (!state->Frame.ReorderActive && op.Kind == KeyboardOpKind::Navigate) Navigate(state, op.Navigate);
-            }
+            ConsumeKeys(scroll, [&](const KeyboardOp& op) {
+                return op.Kind == KeyboardOpKind::Navigate && (state->Frame.ReorderActive || Navigate(state, op.Navigate));
+            });
         }
 
         void BeforeCoreScroll(ListCore::State* core, void* context)
@@ -444,7 +443,8 @@ namespace UI::ListView
         S_FAIL_IF(params.Rows.Count < 0);
         S_FAIL_IF(params.Rows.Count > 0 && !params.Rows.Rows && params.Rows.UniformRowHeight <= 0.0f);
 
-        const auto focus = UI::Internal::TakeFocusOptions(outerOptions.Behavior);
+        auto focus = UI::Internal::TakeFocusOptions(outerOptions.Behavior);
+        focus.AcceptsText = focus.AcceptsText.Or(params.LabelAt != nullptr);
 
         Element& outer = MakeElement<Result>(id, outerOptions);
         BeginParent(&outer);
@@ -590,12 +590,13 @@ namespace UI::ListView
             return IsSelectable(*labels->Rows, index) ? labels->LabelAt(index, labels->Context) : SString{};
         }
 
-        void ApplyTypeAhead(State* state, SString typed)
+        bool ApplyTypeAhead(State* state, SString typed)
         {
-            if (!state->Frame.LabelAt || !TypeAhead::Feed(&state->TypeAhead, typed)) return;
+            if (!state->Frame.LabelAt || !TypeAhead::Feed(&state->TypeAhead, typed)) return false;
             SelectableLabels labels = { &state->Frame.Rows, state->Frame.LabelAt, state->Frame.LabelContext };
             const i64 found = TypeAhead::Find(state->TypeAhead, state->Frame.Rows.Count, state->CursorIndex, SelectableLabelAt, &labels);
             if (found >= 0) RevealKey(state, RowKeyAt(state->Frame.Rows, found));
+            return true;
         }
     }
 
@@ -623,12 +624,12 @@ namespace UI::ListView
         result.ReorderActive = state->Frame.ReorderActive;
         bool submitted = false;
         bool cancelled = false;
-        for (const KeyboardOp& op : coreResult.Keyboard)
-        {
-            if (op.Kind == KeyboardOpKind::Submit) submitted = true;
-            else if (op.Kind == KeyboardOpKind::Cancel) cancelled = true;
-            else if (op.Kind == KeyboardOpKind::Text) ApplyTypeAhead(state, op.Text);
-        }
+        ConsumeKeys(coreResult, [&](const KeyboardOp& op) {
+            if (op.Kind == KeyboardOpKind::Text) return ApplyTypeAhead(state, op.Text);
+            if (op.Kind == KeyboardOpKind::Submit) return submitted = state->CursorIndex >= 0;
+            if (op.Kind == KeyboardOpKind::Cancel) return cancelled = true;
+            return false;
+        });
         result.Cancelled = cancelled;
         if (!result.ReorderActive)
         {

@@ -174,7 +174,6 @@ namespace UI::PickerCore
             frame.Clearable = options._Clearable;
             frame.ShowChevron = options._ShowChevron;
             auto trigger = TriggerOptions(options, frame.Size, options._Style, defaultWidth, frame.Status);
-            trigger._HandlesVerticalArrows = true;
             trigger.Text.FontSize = frame.ItemFontSize;
             trigger.Text.FontColor = options.Text.FontColor.Or(Chrome::ContentOn(trigger.Style.BackgroundColor.Or(Color{})));
             frame.Trigger = &Button::Begin<TResult>(id, trigger);

@@ -48,6 +48,7 @@ namespace UI::ChatView
             i64 FirstVisibleRow = 0;
             i64 LastVisibleRow = 0;
             bool AtEnd = false;
+            bool HasSelection = false;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
 
@@ -63,6 +64,13 @@ namespace UI::ChatView
 
     enum class RowAlignment : u8 { Start, End };
     void ScrollToRow(State* state, u64 key, RowAlignment alignment = RowAlignment::Start);
+    void HoldRow(State* state, u64 key);
+
+    bool HasSelection(State* state);
+    void SelectAll(State* state);
+    void ClearSelection(State* state);
+    TextEditor::TextView SelectedText(State* state);
+    TextEditor::TextView SelectedMarkdown(State* state);
 
     Element& Begin(const SChar* id, State* state, const Params& params, const Options& options = {});
     bool NextRow(State* state, i64* rowIndex);

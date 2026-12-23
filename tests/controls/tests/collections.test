@@ -94,3 +94,24 @@ wait
 assert chat count == 60
 assert --in chat --id __row:101 exists
 assert --in chat --id __row:81 missing
+
+test "expanding a message at the end of a conversation keeps it in place" --size 1100x680
+scroll --into-view chat --wait
+click --type accordionHeader --in __row:139 --wait
+assert chat atEnd == false
+assert --type accordionHeader --in __row:139 expanded == true
+click --type accordionHeader --in __row:139 --wait
+assert chat atEnd == true
+
+test "a conversation's menu selects and copies across messages" --reduced-motion --size 1100x680
+scroll --into-view chat --wait
+click --in __row:140 text
+assert chat hasSelection == false
+click --in __row:140 text --button right --wait
+assert chat_copy behavior.disabled == true
+click chat_select_all --wait
+assert chat hasSelection == true
+click --in __row:140 text --button right --wait
+assert chat hasSelection == true
+click chat_copy_markdown --wait
+assert chat hasSelection == true

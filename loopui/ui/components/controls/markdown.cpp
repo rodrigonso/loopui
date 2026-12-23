@@ -66,6 +66,7 @@ namespace UI::Markdown
         u32 BuiltFrame = 0;
 
         Document Doc = {};
+        u32 LinesWithoutLinks = 0;
         Edit Pending = {};
         u64 EditorRevision = 0;
         bool Streaming = false;
@@ -76,6 +77,7 @@ namespace UI::Markdown
 
         bool HideMarkers = true;
         bool CopyMarkdown = false;
+        bool FocusRequested = false;
         u16 CodeHeader = 0;
         Renderer::FontSpec Font = {};
         Font::Family CodeFont = {};
@@ -938,6 +940,7 @@ namespace UI::Markdown
                 if (!state->Embeds.Data) state->Embeds = SArray_MakeOwned<Embed>(16, "markdown embeds");
                 if (!oldCount) SArray_Clear(&state->Embeds);
                 const LineRange changed = MarkdownCore::Update(&state->Doc, source.Data, source.Length, edit, streaming);
+                state->LinesWithoutLinks = min(state->LinesWithoutLinks, changed.First);
                 if (state->Opened)
                 {
                     const TextRange opened = state->Opened.Value;
@@ -1253,10 +1256,9 @@ namespace UI::Markdown
 
         namespace Links
         {
-            Opt<u32> Next(State* state, Opt<u32> from, i32 direction)
+            Opt<u32> Find(State* state, u32 line, Opt<u32> from, i32 direction)
             {
                 const u32 count = state->Doc.Lines.Count;
-                u32 line = from ? LineAt(state->Doc, from.Value) : direction > 0 ? 0 : count - 1;
                 for (;;)
                 {
                     const InlineBlock& inlines = InlinesOf(&state->Doc, state->Text(), line);
@@ -1273,6 +1275,21 @@ namespace UI::Markdown
                     if (direction > 0 ? inlines.Lines.End >= count : !inlines.Lines.First) return {};
                     line = direction > 0 ? inlines.Lines.End : inlines.Lines.First - 1;
                 }
+            }
+
+            Opt<u32> Next(State* state, Opt<u32> from, i32 direction)
+            {
+                const u32 line = from ? LineAt(state->Doc, from.Value) : direction > 0 ? 0 : state->Doc.Lines.Count - 1;
+                return Find(state, line, from, direction);
+            }
+
+            bool Any(State* state)
+            {
+                const u32 count = state->Doc.Lines.Count;
+                if (state->LinesWithoutLinks >= count) return false;
+                const Opt<u32> first = Find(state, state->LinesWithoutLinks, {}, 1);
+                state->LinesWithoutLinks = first ? LineAt(state->Doc, first.Value) : count;
+                return (bool)first;
             }
 
             Opt<u32> At(State* state, const TextCore::Block& block, Point32 point)
@@ -1329,6 +1346,12 @@ namespace UI::Markdown
         {
             if (!state->Editing) return { state->Selection.Cursor, state->Selection.Mark };
             return { TextCore::GetCursor(state->Shown()), TextCore::GetMark(state->Shown()) };
+        }
+
+        void Select(State* state, u32 cursor, u32 mark)
+        {
+            if (state->Editing) TextCore::SetSelection(state->Shown(), cursor, mark);
+            else TextCore::Select(&state->Selection, cursor, mark, state->Length());
         }
 
         TextEditor::TextView ShownText(State* state, u32 low, u32 high, SArena* arena)
@@ -1483,31 +1506,36 @@ namespace UI::Markdown
         Opt<u32> ProcessKeys(State* state, const Result& result)
         {
             Opt<u32> clicked = {};
-            for (const KeyboardOp& op : result.Keyboard)
-            {
+            ConsumeKeys(result, [&](const KeyboardOp& op) {
                 switch (op.Kind)
                 {
                 case KeyboardOpKind::Cancel:
+                    if (state->Selection.IsEmpty() && !state->FocusedLink) return false;
                     state->Selection.Mark = state->Selection.Cursor;
                     state->FocusedLink = {};
-                    break;
+                    return true;
                 case KeyboardOpKind::Edit:
-                    if (op.Edit.Op == Input::EditOp::SelectAll) TextCore::Select(&state->Selection, state->Length(), 0, state->Length());
-                    else if (op.Edit.Op == Input::EditOp::Copy) SetClipboard(CopyOfSelection(state, state->CopyMarkdown, GetArena()));
-                    break;
+                    if (op.Edit.Op == Input::EditOp::SelectAll) Select(state, state->Length(), 0);
+                    else if (op.Edit.Op != Input::EditOp::Copy || state->Selection.IsEmpty()) return false;
+                    else SetClipboard(CopyOfSelection(state, state->CopyMarkdown, GetArena()));
+                    return true;
                 case KeyboardOpKind::Navigate:
                 {
-                    const i32 direction = op.Navigate.DeltaX ? op.Navigate.DeltaX : op.Navigate.DeltaY;
-                    if (!direction) break;
-                    const Opt<u32> next = Links::Next(state, state->FocusedLink, direction);
-                    state->FocusedLink = next || !state->FocusedLink ? next : Links::Next(state, {}, direction);
-                    break;
+                    const i32 direction = Internal::LinkStep(op);
+                    if (!direction || !Links::Any(state)) return false;
+                    const Opt<u32> previous = state->FocusedLink;
+                    const Opt<u32> next = Links::Next(state, previous, direction);
+                    state->FocusedLink = next || !previous ? next : Links::Next(state, {}, direction);
+                    return !previous || state->FocusedLink.Value != previous.Value;
                 }
                 case KeyboardOpKind::Submit:
-                case KeyboardOpKind::Space: clicked = state->FocusedLink; break;
-                default: break;
+                case KeyboardOpKind::Space:
+                    if (!state->FocusedLink) return false;
+                    clicked = state->FocusedLink;
+                    return true;
+                default: return false;
                 }
-            }
+            });
             return clicked;
         }
 
@@ -1891,6 +1919,30 @@ namespace UI::Markdown
         return state->Editing ? TextEditor::Text(state->Editor) : TextEditor::TextView{ state->Source.Data->Base, SString_Length(state->Source) };
     }
 
+    void SelectAll(State* state)
+    {
+        S_FAIL_IF(!state);
+        Select(state, Text(state).Length, 0);
+        if (state->Editing) TextEditor::RequestFocus(state->Editor, true);
+        else state->FocusRequested = true;
+        RequestNextFrame(FrameReason::Input);
+    }
+
+    void ClearSelection(State* state)
+    {
+        S_FAIL_IF(!state);
+        const u32 cursor = SelectionOf(state).Cursor;
+        Select(state, cursor, cursor);
+        state->FocusRequested = false;
+        RequestNextFrame(FrameReason::Input);
+    }
+
+    TextEditor::TextView SelectedText(State* state)
+    {
+        S_FAIL_IF(!state);
+        return CopyOfSelection(state, false, GetArena());
+    }
+
     TextEditor::TextView SelectedMarkdown(State* state)
     {
         S_FAIL_IF(!state);
@@ -1999,7 +2051,7 @@ namespace UI::Markdown
 
         const bool disabled = options.Behavior.Disabled.Or(false);
         ElementOptions resolved = options.WithDefaults(ElementOptions{}.Width(SizeFill()).LineHeight(1.5f));
-        Internal::ApplyTextInteractionBehavior(&resolved.Behavior, !disabled, true);
+        Internal::ApplyTextInteractionBehavior(&resolved.Behavior, !disabled);
         Element& element = MakeElement<Result>(id, resolved);
         state->Reader = element.ID;
         state->CopyMarkdown = options._CopyMarkdown;
@@ -2021,6 +2073,7 @@ namespace UI::Markdown
             EndParent();
         }
 
+        state->FocusRequested = state->FocusRequested && !disabled && !SetKeyboardFocus(element.ID);
         Result result = MakeResult<Result>(ResultFromElement(&element));
         if (disabled)
         {

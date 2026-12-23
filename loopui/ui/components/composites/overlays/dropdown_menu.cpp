@@ -448,6 +448,7 @@ namespace UI::DropdownMenu
             if (focusContent)
             {
                 contentOptions.KeyboardActivatable()
+                    .AcceptsText()
                     .Clickable()
                     .SuppressKeyboardFocusRing(options.Behavior.SuppressKeyboardFocusRing.Or(true));
             }
@@ -466,8 +467,7 @@ namespace UI::DropdownMenu
             if (focusContent && content.State.IsKeyboardActive())
             {
                 bool sawText = false;
-                for (const KeyboardOp& op : TakeKeyboardInput(&content))
-                {
+                ConsumeKeys(&content, [&](const KeyboardOp& op) {
                     if (op.Kind == KeyboardOpKind::Navigate)
                     {
                         const Input::NavigateInfo& nav = op.Navigate;
@@ -490,18 +490,16 @@ namespace UI::DropdownMenu
                             menu->PendingJump = (i8)(((nav.DeltaY != 0) ? nav.DeltaY : nav.DeltaX) < 0 ? -1 : 1);
                             menu->PendingSteps = 0;
                         }
+                        else return false;
+                        return true;
                     }
-                    else if (op.Kind == KeyboardOpKind::Text)
-                    {
-                        sawText = true;
-                    }
-                    else if (menu->CursorIndex >= 0
-                        && (op.Kind == KeyboardOpKind::Submit
-                            || (op.Kind == KeyboardOpKind::Space && !sawText && !TypeAhead::IsActive(menu->TypeAhead))))
-                    {
-                        menu->_FrameKeyboardActivatedIndex = menu->CursorIndex;
-                    }
-                }
+                    if (op.Kind == KeyboardOpKind::Text) sawText = true;
+                    const bool activate = op.Kind == KeyboardOpKind::Submit
+                        || (op.Kind == KeyboardOpKind::Space && !sawText && !TypeAhead::IsActive(menu->TypeAhead));
+                    if (!activate || menu->CursorIndex < 0) return false;
+                    menu->_FrameKeyboardActivatedIndex = menu->CursorIndex;
+                    return true;
+                });
             }
 
             menu->_FrameResult.CursorIndex = menu->CursorIndex;
@@ -615,11 +613,9 @@ namespace UI::DropdownMenu
             {
                 EndParent();
                 const ElementResult contentResult = ResultFromElement(menu->_FrameContent);
-                bool typedText = false;
-                for (const KeyboardOp& op : contentResult.Keyboard)
-                {
-                    if (op.Kind == KeyboardOpKind::Text) typedText |= TypeAhead::Feed(&menu->TypeAhead, op.Text);
-                }
+                const bool typedText = ConsumeKeys(contentResult, [&](const KeyboardOp& op) {
+                    return op.Kind == KeyboardOpKind::Text && TypeAhead::Feed(&menu->TypeAhead, op.Text);
+                });
                 ResolveCursor(menu, typedText);
 
                 if (menu->OpenChild && menu->OpenChild->BuiltFrame != GetCurrentFrame()) CloseOpenChild(menu);

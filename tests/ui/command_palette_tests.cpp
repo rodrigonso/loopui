@@ -151,6 +151,8 @@ namespace UiTests
         CHECK(InputPaletteNavigationApp::s_listPicked == 0);
         downTwice();
         DO(engine, "assert flv cursorIndex == 2");
+        DO(engine, "key page-up --wait");
+        DO(engine, "assert flv cursorIndex == 0");
         DO(engine, "click --text Beta --in flv --wait");
         CHECK(InputPaletteNavigationApp::s_listPicked == 1);
         DO(engine, "click open_palette --wait");

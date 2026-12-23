@@ -791,7 +791,8 @@ namespace UI::TextEditor
                                       .Overflow(Overflow::Hidden)
                                       .Clickable()
                                       .Hoverable()
-                                      .KeyboardActivatable();
+                                      .KeyboardActivatable()
+                                      .AcceptsText(!options._ReadOnly);
         defaults.Layout.MinHeight = {};
         ElementOptions outerOpts = options.WithDefaults(defaults);
         ElementOptions contentOpts = {};

@@ -181,7 +181,7 @@ namespace UnitTests
         Item* kept = (Item*)SPool_Alloc(pool);
         Expect(kept == first && kept->A == 0, "a freed slot is reused, zeroed");
 
-        constexpr u32 c_count = 20000;
+        constexpr u32 c_count = 60000;
         Item** items = SArena_PushArrayRaw<Item*>(g_arena, c_count);
         for (u32 i = 0; i < c_count; i++)
         {

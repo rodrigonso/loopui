@@ -436,7 +436,8 @@ namespace UI::TextInput
                                       .Hoverable()
                                       .SuppressHoverOverlay()
                                       .SuppressPressedOverlay()
-                                      .KeyboardActivatable();
+                                      .KeyboardActivatable()
+                                      .AcceptsText(!options._ReadOnly);
 
         const bool disabled = options.Behavior.Disabled.Or(false);
         const bool revealButton = password && options._Revealable && !options._TrailingButton;
@@ -611,15 +612,12 @@ namespace UI::TextInput
         bool submitted = false;
         bool cancelled = false;
         u16 submitModifiers = 0;
-        for (const KeyboardOp& op : containerResult.Keyboard)
-        {
-            if (op.Kind == KeyboardOpKind::Submit && TextCore::SubmitSurfaces(TextCore::GetConfig(edit), op.Modifiers))
-            {
-                submitted = true;
-                submitModifiers = op.Modifiers;
-            }
-            else if (op.Kind == KeyboardOpKind::Cancel) cancelled = true;
-        }
+        ConsumeKeys(containerResult, [&](const KeyboardOp& op) {
+            if (op.Kind == KeyboardOpKind::Cancel) return cancelled = true;
+            if (op.Kind != KeyboardOpKind::Submit || !TextCore::SubmitSurfaces(TextCore::GetConfig(edit), op.Modifiers)) return false;
+            submitModifiers = op.Modifiers;
+            return submitted = true;
+        });
 
         if (changed) layout = ResolveDisplayLayout(state, masked, frame.WrapWidth, font);
 

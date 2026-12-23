@@ -470,19 +470,19 @@ namespace UI::Calendar
             if (!gridFocused) state->Keyed = false;
             if (gridFocused)
             {
-                for (const KeyboardOp& op : TakeKeyboardInput(&grid))
-                {
+                ConsumeKeys(&grid, [&](const KeyboardOp& op) {
                     if (op.Kind == KeyboardOpKind::Navigate)
                     {
                         MoveCursor(state, op.Navigate, options._FirstDayOfWeek, bounds);
                         state->Keyed = true;
+                        return true;
                     }
-                    else if ((op.Kind == KeyboardOpKind::Submit || op.Kind == KeyboardOpKind::Space) && InRange(state->Cursor, bounds))
-                    {
-                        updated = ApplyPick(updated, state->Cursor, rangeMode);
-                        pickedAny = true;
-                    }
-                }
+                    const bool pick = op.Kind == KeyboardOpKind::Submit || op.Kind == KeyboardOpKind::Space;
+                    if (!pick || !InRange(state->Cursor, bounds)) return false;
+                    updated = ApplyPick(updated, state->Cursor, rangeMode);
+                    pickedAny = true;
+                    return true;
+                });
             }
 
             DateRange span = {};
@@ -601,8 +601,8 @@ namespace UI::Calendar
 
             *outRange = chosen;
             *outChanged = changed;
-            *outCancelled = rootResult.Keyboard.Has(KeyboardOpKind::Cancel)
-                || gridResult.Keyboard.Has(KeyboardOpKind::Cancel);
+            const auto cancel = [](const KeyboardOp& op) { return op.Kind == KeyboardOpKind::Cancel; };
+            *outCancelled = ConsumeKeys(rootResult, cancel) || ConsumeKeys(gridResult, cancel);
             return rootResult;
         }
     }

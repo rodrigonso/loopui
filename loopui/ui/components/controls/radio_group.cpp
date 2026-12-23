@@ -234,22 +234,18 @@ namespace UI::RadioGroup
         Result result = MakeResult<Result>(EndContainer());
         if (!groupDisabled && result.IsKeyboardActive())
         {
-            for (const KeyboardOp& op : result.Keyboard)
-            {
+            ConsumeKeys(result, [&](const KeyboardOp& op) {
                 if (op.Kind == KeyboardOpKind::Navigate)
                 {
                     const i32 moved = NavigatedCursor(items, count, cursor, op.Navigate);
-                    if (moved != cursor && IsSelectable(items, count, moved))
-                    {
-                        cursor = moved;
-                        next = moved;
-                    }
+                    if (moved != cursor && IsSelectable(items, count, moved)) cursor = next = moved;
+                    return true;
                 }
-                else if ((op.Kind == KeyboardOpKind::Space || op.Kind == KeyboardOpKind::Submit) && IsSelectable(items, count, cursor))
-                {
-                    next = cursor;
-                }
-            }
+                const bool select = op.Kind == KeyboardOpKind::Space || op.Kind == KeyboardOpKind::Submit;
+                if (!select || !IsSelectable(items, count, cursor)) return false;
+                next = cursor;
+                return true;
+            });
         }
 
         i32 index = 0;

@@ -489,8 +489,11 @@ namespace UI::Slider
             }
 
             if (base.IsKeyboardActive())
-                for (const KeyboardOp& op : base.Keyboard)
-                    if (op.Kind == KeyboardOpKind::Navigate) next = NavigatedValue(range, options, next, op.Navigate);
+                ConsumeKeys(base, [&](const KeyboardOp& op) {
+                    if (op.Kind != KeyboardOpKind::Navigate) return false;
+                    next = NavigatedValue(range, options, next, op.Navigate);
+                    return true;
+                });
         }
 
         data.Value = next;
@@ -572,8 +575,11 @@ namespace UI::Slider
                 if (thumbResult.DragEnded()) dragThumb = -1;
             }
             else if (thumbResult.IsKeyboardActive())
-                for (const KeyboardOp& op : thumbResult.Keyboard)
-                    if (op.Kind == KeyboardOpKind::Navigate) MoveThumb(values, i, NavigatedValue(range, options, values[i], op.Navigate));
+                ConsumeKeys(thumbResult, [&](const KeyboardOp& op) {
+                    if (op.Kind != KeyboardOpKind::Navigate) return false;
+                    MoveThumb(values, i, NavigatedValue(range, options, values[i], op.Navigate));
+                    return true;
+                });
         }
 
         const ElementResult base = EndContainer();

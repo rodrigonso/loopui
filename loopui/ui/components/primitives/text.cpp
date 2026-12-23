@@ -585,7 +585,7 @@ namespace UI
         Element& MakeSelectableTextElement(const SChar* id, const TextOptions& options, bool disabled)
         {
             TextOptions resolved(options);
-            Internal::ApplyTextInteractionBehavior(&resolved.Behavior, !disabled, true);
+            Internal::ApplyTextInteractionBehavior(&resolved.Behavior, !disabled);
             if (!disabled && !resolved.Style.Cursor) resolved.Style.Cursor = Cursor::IBeam;
             return MakeElement<TextResult>(id, resolved);
         }
@@ -623,18 +623,15 @@ namespace UI
         }
     }
 
-    void Internal::ApplyTextInteractionBehavior(ElementBehaviorOptions* behavior, bool interactive, bool selectable)
+    void Internal::ApplyTextInteractionBehavior(ElementBehaviorOptions* behavior, bool interactive)
     {
         if (!interactive) return;
         behavior->Hoverable = behavior->Hoverable.Or(true);
         behavior->MouseClickable = behavior->MouseClickable.Or(true);
         behavior->SuppressHoverOverlay = true;
         behavior->SuppressPressedOverlay = true;
-        if (selectable)
-        {
-            behavior->KeyboardFocusable = behavior->KeyboardFocusable.Or(true);
-            behavior->KeyboardActivatable = behavior->KeyboardActivatable.Or(true);
-        }
+        behavior->KeyboardFocusable = behavior->KeyboardFocusable.Or(true);
+        behavior->KeyboardActivatable = behavior->KeyboardActivatable.Or(true);
     }
 
     void Internal::ApplySelectableTextPointer(Element& element, TextCore::Selection* selection, const ElementResult& result,
@@ -671,27 +668,21 @@ namespace UI
     void Internal::HandleSelectableTextKeys(TextCore::Selection* selection, const ElementResult& result,
         const TextResult::Data* data, u32 textLength)
     {
-        for (const KeyboardOp& op : result.Keyboard)
-        {
-            if (op.Kind == KeyboardOpKind::Cancel)
+        ConsumeKeys(result, [&](const KeyboardOp& op) {
+            const auto edit = op.Kind == KeyboardOpKind::Edit ? op.Edit.Op : Input::EditOp::None;
+            if (edit == Input::EditOp::SelectAll) TextCore::Select(selection, textLength, 0, textLength);
+            else if (selection->IsEmpty()) return false;
+            else if (op.Kind == KeyboardOpKind::Cancel) selection->Mark = selection->Cursor;
+            else if (edit == Input::EditOp::Copy)
             {
-                selection->Mark = selection->Cursor;
+                const SChar* base = nullptr;
+                u32 len = 0;
+                TextSliceOf(data, &base, &len);
+                TextCore::CopySelection(*selection, { base, len, nullptr, 0.0f, true, false });
             }
-            else if (result.IsKeyboardActive() && op.Kind == KeyboardOpKind::Edit)
-            {
-                if (op.Edit.Op == Input::EditOp::SelectAll)
-                {
-                    TextCore::Select(selection, textLength, 0, textLength);
-                }
-                else if (op.Edit.Op == Input::EditOp::Copy)
-                {
-                    const SChar* base = nullptr;
-                    u32 len = 0;
-                    TextSliceOf(data, &base, &len);
-                    TextCore::CopySelection(*selection, { base, len, nullptr, 0.0f, true, false });
-                }
-            }
-        }
+            else return false;
+            return true;
+        });
     }
 
     TextResult Text(const SChar* id, SString string)

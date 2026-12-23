@@ -793,11 +793,16 @@ namespace
             DO(engine, "assert chat_loaded text contains 'messages loaded'");
             DO(engine, "click chat_latest --wait");
             DO(engine, "assert stage_chat atEnd == true");
-            DO(engine, "click stage_chat --offset 4,40");
-            DO(engine, "key --action edit.selectAll --wait");
-            MaybeCapture(engine, S("04_chat_selected.png"));
-            DO(engine, "key --action edit.copy");
+            DO(engine, "click stage_chat --offset 4,40 --button right --wait");
+            DO(engine, "assert chat_copy behavior.disabled == true");
+            DO(engine, "click chat_select_all --wait");
+            DO(engine, "assert stage_chat hasSelection == true");
             DO(engine, "assert stage_chat atEnd == true");
+            MaybeCapture(engine, S("04_chat_selected.png"));
+            DO(engine, "click --in __row:1202 --type accordionHeader --wait");
+            DO(engine, "assert --in __row:1202 --id output exists");
+            DO(engine, "assert stage_chat atEnd == false");
+            MaybeCapture(engine, S("04_chat_tool.png"));
         } },
         { "Icons_FilterByFolder_SelectsMatchingIcon", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::Icons);

@@ -22,6 +22,9 @@ namespace Controls
             UI::FilterableListView::State* Countries = nullptr;
             UI::CommandPalette::State* Palette = nullptr;
             UI::ChatView::State* Chat = nullptr;
+            UI::Accordion::State* ChatDetails = nullptr;
+            UI::DropdownMenu::State* ChatMenu = nullptr;
+            SArray<UI::Markdown::State*> Messages = {};
 
             u32 NoteOrder[6] = { 0, 1, 2, 3, 4, 5 };
             FileRow Rows[120] = {};
@@ -330,6 +333,52 @@ namespace Controls
             EndSection();
         }
 
+        u64 MessageKey(i64 row, void*) { return g->FirstMessage + (u64)row; }
+
+        UI::Markdown::State* MessageDocument(i64 row, void*)
+        {
+            const u32 number = (u32)MessageKey(row, nullptr);
+            while (g->Messages.Count <= number) SArray_Push(&g->Messages, (UI::Markdown::State*)nullptr);
+            UI::Markdown::State*& document = g->Messages.Data[number];
+            if (!document)
+            {
+                const SChar* endings[] = { S(""), S("\\\nwith a second line"), S("\\\nwith a second\\\nand a **third** line") };
+                SChar text[64];
+                const u32 length = SStr_Format(text, S("Message %u%s"), number, endings[number % 3]);
+                document = UI::Markdown::MakeState();
+                UI::Markdown::SetText(document, text, length);
+            }
+            return document;
+        }
+
+        void MessageDetails(u64 key)
+        {
+            UI::Accordion::Begin(S("details"), g->ChatDetails, UI::Accordion::Options{}.Bare().AllowMultiple());
+            UI::Accordion::BeginItem(g->ChatDetails, key);
+            UI::Accordion::BuildHeader(g->ChatDetails, Label(S("Details")));
+            if (UI::Accordion::AcceptsContent(g->ChatDetails)) UI::Text(S("sent"), Label(S("Sent\nDelivered\nRead\nArchived")));
+            if (UI::Accordion::EndItem(g->ChatDetails).Toggled) UI::ChatView::HoldRow(g->Chat, key);
+            UI::Accordion::End(g->ChatDetails);
+        }
+
+        void Copy(UI::TextEditor::TextView text) { Clipboard::SetText(text.Data, text.Length); }
+
+        void ConversationMenu()
+        {
+            UI::DropdownMenu::Begin(S("chat_menu"), g->ChatMenu, {});
+            if (UI::DropdownMenu::AcceptsContent(g->ChatMenu))
+            {
+                const auto copy = UI::DropdownMenu::ItemOptions{}.Disabled(!UI::ChatView::HasSelection(g->Chat));
+                if (UI::DropdownMenu::BuildItem(S("chat_copy"), g->ChatMenu, Label(S("Copy")), copy).Activated())
+                    Copy(UI::ChatView::SelectedText(g->Chat));
+                if (UI::DropdownMenu::BuildItem(S("chat_copy_markdown"), g->ChatMenu, Label(S("Copy as Markdown")), copy).Activated())
+                    Copy(UI::ChatView::SelectedMarkdown(g->Chat));
+                if (UI::DropdownMenu::BuildItem(S("chat_select_all"), g->ChatMenu, Label(S("Select all"))).Activated())
+                    UI::ChatView::SelectAll(g->Chat);
+            }
+            UI::DropdownMenu::End(g->ChatMenu);
+        }
+
         void Conversation()
         {
             BeginSection(S("conversation"), S("ChatView"));
@@ -339,19 +388,21 @@ namespace Controls
             UI::EndContainer();
 
             UI::ChatView::Begin(S("chat"), g->Chat,
-                { .Count = g->MessageCount, .KeyAt = [](i64 row, void*) { return g->FirstMessage + (u64)row; } },
+                { .Count = g->MessageCount, .KeyAt = MessageKey, .MarkdownAt = MessageDocument },
                 UI::ChatView::Options{}.Height(UI::SizePixels(UI::Sp(190))));
             for (i64 row; UI::ChatView::NextRow(g->Chat, &row);)
             {
-                const u32 number = g->FirstMessage + (u32)row;
-                const SChar* endings[] = { S(""), S("\nwith a second line"), S("\nwith a second\nand a third line") };
-                SChar text[64];
-                SStr_Format(text, S("Message %u%s"), number, endings[number % 3]);
+                const u64 key = MessageKey(row, nullptr);
                 UI::ChatView::BeginRow(g->Chat, row);
-                UI::Text(S("text"), Label(text));
+                const auto text = UI::Markdown::Build(S("text"), MessageDocument(row, nullptr), UI::Markdown::Options{}.ReadOnly());
+                UI::DropdownMenu::HandleContextMenu(g->ChatMenu, text);
+                if (key % 5 == 4) MessageDetails(key);
                 UI::ChatView::EndRow(g->Chat);
             }
-            if (UI::ChatView::End(g->Chat).NearStart && g->FirstMessage > 1)
+            const auto chat = UI::ChatView::End(g->Chat);
+            UI::DropdownMenu::HandleContextMenu(g->ChatMenu, chat);
+            ConversationMenu();
+            if (chat.NearStart && g->FirstMessage > 1)
             {
                 g->FirstMessage -= 20;
                 g->MessageCount += 20;
@@ -370,6 +421,9 @@ namespace Controls
             g->Countries = UI::FilterableListView::MakeState();
             g->Palette = UI::CommandPalette::MakeState();
             g->Chat = UI::ChatView::MakeState();
+            g->ChatDetails = UI::Accordion::MakeState();
+            g->ChatMenu = UI::DropdownMenu::MakeState();
+            g->Messages = SArray_MakeOwned<UI::Markdown::State*>(256, "conversation messages");
 
             const SChar* kinds[] = { S("PNG"), S("CPP"), S("MD"), S("JSON") };
             const SChar* exts[] = { S("png"), S("cpp"), S("md"), S("json") };
@@ -451,6 +505,10 @@ namespace Controls
             UI::TableView::ReleaseState(g->Files);
             UI::FilterableListView::ReleaseState(g->Countries);
             UI::CommandPalette::ReleaseState(g->Palette);
+            UI::DropdownMenu::ReleaseState(g->ChatMenu);
+            UI::Accordion::ReleaseState(g->ChatDetails);
+            for (u32 i = 0; i < g->Messages.Count; ++i) UI::Markdown::ReleaseState(g->Messages.Data[i]);
+            SArray_ReleaseOwned(&g->Messages);
             UI::ChatView::ReleaseState(g->Chat);
         }
     }

@@ -96,7 +96,8 @@ namespace UI::Chip
         const auto& text = GetInheritedStyle().Text;
         const bool removeClicked = data.Removable && RemoveButton(data.Size, *text.FontSize, text.FontFamily, *text.FontColor, disabled);
         Result result = MakeResult<Result>(EndContainer());
-        const bool removeKey = data.Removable && !disabled && result.Keyboard.HasDelete();
+        const bool removeKey = data.Removable && !disabled
+            && ConsumeKeys(result, [](const KeyboardOp& op) { return op.DeletePressed(); });
         result.Removed = removeClicked || removeKey;
         result.Toggled = data.Selectable && result.Activated();
         result.Selected = result.Toggled ? !data.Selected : data.Selected;

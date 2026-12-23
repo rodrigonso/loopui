@@ -204,31 +204,26 @@ namespace UI::RichText
             if (!disabled && hasLinks && result.KeyboardFocus != KeyboardFocusState::None)
             {
                 if (data.FocusedLinkIndex < 0 || (u32)data.FocusedLinkIndex >= data.Spans.LinkCount) data.FocusedLinkIndex = 0;
-                for (const KeyboardOp& op : result.Keyboard)
-                {
-                    if (op.Kind == KeyboardOpKind::Navigate)
+                ConsumeKeys(result, [&](const KeyboardOp& op) {
+                    if (const i32 dir = Internal::LinkStep(op))
                     {
-                        const i32 dir = op.Navigate.DeltaX != 0 ? op.Navigate.DeltaX : op.Navigate.DeltaY;
-                        if (dir != 0)
+                        const u32 curId = data.Spans.Links[data.FocusedLinkIndex].LinkId;
+                        const u32 count = data.Spans.LinkCount;
+                        for (u32 step = 1; step <= count; ++step)
                         {
-                            const u32 curId = data.Spans.Links[data.FocusedLinkIndex].LinkId;
-                            const u32 count = data.Spans.LinkCount;
-                            for (u32 step = 1; step <= count; ++step)
+                            const i32 next = (i32)(((i32)data.FocusedLinkIndex + (dir > 0 ? (i32)step : -(i32)step) + (i32)count * 2) % (i32)count);
+                            if (data.Spans.Links[next].LinkId != curId)
                             {
-                                const i32 next = (i32)(((i32)data.FocusedLinkIndex + (dir > 0 ? (i32)step : -(i32)step) + (i32)count * 2) % (i32)count);
-                                if (data.Spans.Links[next].LinkId != curId)
-                                {
-                                    data.FocusedLinkIndex = next;
-                                    break;
-                                }
+                                data.FocusedLinkIndex = next;
+                                return true;
                             }
                         }
+                        return false;
                     }
-                    else if ((op.Kind == KeyboardOpKind::Submit || op.Kind == KeyboardOpKind::Space) && !result.ClickedLink)
-                    {
-                        result.ClickedLink = data.Spans.Links[data.FocusedLinkIndex].LinkId;
-                    }
-                }
+                    if (op.Kind != KeyboardOpKind::Submit && op.Kind != KeyboardOpKind::Space) return false;
+                    if (!result.ClickedLink) result.ClickedLink = data.Spans.Links[data.FocusedLinkIndex].LinkId;
+                    return true;
+                });
                 data.FocusedLink = data.Spans.Links[data.FocusedLinkIndex].LinkId;
             }
             else
@@ -297,7 +292,7 @@ namespace UI::RichText
             *outInteractive = interactive;
 
             ElementOptions resolved(options);
-            Internal::ApplyTextInteractionBehavior(&resolved.Behavior, interactive, selectable || hasLinks);
+            Internal::ApplyTextInteractionBehavior(&resolved.Behavior, interactive);
 
             Element& element = MakeElement<Result>(id, resolved);
             element.Style.RenderBackground = RenderRichText;

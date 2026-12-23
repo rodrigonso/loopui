@@ -610,6 +610,27 @@ namespace UiTests
         Close(app);
     }
 
+    void Markdown_SelectAll_SelectsAndTakesFocusInEitherMode()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
+        UI::Markdown::State* view = MarkdownApp::View;
+        for (const bool editing : { false, true })
+        {
+            MarkdownApp::Editing = editing;
+            MarkdownApp::Load(app, S("Some **bold** text"));
+            UI::Markdown::SelectAll(view);
+            const auto shown = UI::Markdown::SelectedText(view);
+            CHECK(shown.Length == 14 && memcmp(shown.Data, S("Some bold text"), 14 * sizeof(SChar)) == 0);
+            CHECK(SStr_Compare(UI::Markdown::SelectedMarkdown(view).Data, S("Some **bold** text")) == 0);
+            DO(app->Engine, "step 1");
+            CHECK(MarkdownApp::Copies(app, editing ? S("Some **bold** text") : S("Some bold text")));
+
+            UI::Markdown::ClearSelection(view);
+            CHECK(UI::Markdown::SelectedText(view).Length == 0 && UI::Markdown::SelectedMarkdown(view).Length == 0);
+        }
+        Close(app);
+    }
+
     void Markdown_CopyWhileEditing_KeepsFormats()
     {
         Session* app = OpenFor<MarkdownApp>({ 400, 300 });

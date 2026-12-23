@@ -1078,6 +1078,7 @@ namespace UI::Tabs
                 behavior.KeyboardFocusable = enabled && focusable && input.KeyboardFocusable.Or(true);
                 behavior.KeyboardActivatable = *behavior.KeyboardFocusable && input.KeyboardActivatable.Or(false);
                 behavior.CaptureTab = *behavior.KeyboardFocusable && input.CaptureTab.Or(false);
+                behavior.AcceptsText = input.AcceptsText;
                 behavior.SkipTabOrder = behavior.SkipTabOrder.Or(false) || input.SkipTabOrder.Or(false);
                 behavior.SuppressHoverOverlay = !*behavior.Hoverable || behavior.SuppressHoverOverlay.Or(input.SuppressHoverOverlay.Or(false));
                 behavior.SuppressPressedOverlay = behavior.SuppressPressedOverlay.Or(input.SuppressPressedOverlay);
@@ -1803,8 +1804,10 @@ namespace UI::Tabs
         ++b.Next;
         if (context.Disabled) return tab;
 
-        const bool remove = options._ShowCloseButtons && tab.Keyboard.HasDelete();
-        if (IsClosable(item) && (close || remove || (options._CloseOnMiddleClick && tab.MouseClicked(::Input::PointerButton::Middle))))
+        const bool closable = IsClosable(item);
+        const bool remove = closable && options._ShowCloseButtons
+            && ConsumeKeys(tab, [](const KeyboardOp& op) { return op.DeletePressed(); });
+        if (closable && (close || remove || (options._CloseOnMiddleClick && tab.MouseClicked(::Input::PointerButton::Middle))))
         {
             b.Result.ClosedIndex = (i32)index;
             if (close) Reflow::HoldCloseTarget(state, index, *tab.Box);

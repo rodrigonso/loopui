@@ -23,7 +23,7 @@ namespace UI::TableView
     void ClearSelection(State* state);
     void SelectAll(State* state);
     void RequestFocus(State* state);
-    void Navigate(State* state, i64 itemCount, const Input::NavigateInfo& nav);
+    bool Navigate(State* state, i64 itemCount, const Input::NavigateInfo& nav);
     f32 RowHeight(const State* state);
     i64 FirstVisibleRow(const State* state);
     i64 LastVisibleRow(const State* state);
