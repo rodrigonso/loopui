@@ -10,6 +10,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-23
+
 ### Added
 
 - The installer adds a [`loopui` agent skill](skills/loopui/SKILL.md) to `~/.agents/skills`, and to
