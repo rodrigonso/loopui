@@ -18,8 +18,9 @@ $executable = Join-Path $buildRoot "tests\controls\$Configuration\Controls.exe"
 $symbols = Join-Path $buildRoot "tests\controls\$Configuration\Controls.pdb"
 $shaderDirectory = Join-Path $buildRoot 'generated\shaders'
 $cachePath = Join-Path $buildRoot 'CMakeCache.txt'
+$compileCommands = Join-Path $repoRoot 'build\compile_commands.json'
 
-foreach ($output in $library, $executable, $symbols) {
+foreach ($output in $library, $executable, $symbols, $compileCommands) {
     if (-not (Test-Path -LiteralPath $output -PathType Leaf)) {
         throw "Missing build output: $output"
     }

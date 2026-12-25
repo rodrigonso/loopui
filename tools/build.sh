@@ -73,16 +73,27 @@ build_root="$repo_root/build/cmake/$preset"
 
 cd "$repo_root"
 cached_hot_reload=$(sed -n 's/^LOOPUI_HOT_RELOAD:BOOL=//p' "$build_root/CMakeCache.txt" 2>/dev/null || true)
+cached_compile_commands=$(sed -n 's/^CMAKE_EXPORT_COMPILE_COMMANDS:[^=]*=//p' "$build_root/CMakeCache.txt" 2>/dev/null || true)
 cached_sdk_dir=$(sed -n 's/^LoopUI_DIR:[^=]*=//p' "$build_root/CMakeCache.txt" 2>/dev/null || true)
 sdk_cmake_dir="$framework_root/cmake"
 sdk_changed=0
 if [ "$repo_root" != "$framework_root" ] && [ "$cached_sdk_dir" != "$sdk_cmake_dir" ]; then
     sdk_changed=1
 fi
+sync_compile_commands() {
+    src="$build_root/compile_commands.json"
+    dst="$repo_root/build/compile_commands.json"
+    [ -f "$src" ] || return 0
+    if [ ! -f "$dst" ] || ! cmp -s "$src" "$dst"; then
+        tmp="$dst.tmp.$$"
+        cp -p "$src" "$tmp" && mv -f "$tmp" "$dst"
+    fi
+}
 if [ "$configure_only" -eq 1 ] || [ ! -f "$build_root/build-$configuration.ninja" ] ||
-    [ "$cached_hot_reload" != "$hot_reload" ] || [ "$sdk_changed" -eq 1 ]; then
+    [ "$cached_hot_reload" != "$hot_reload" ] || [ "$cached_compile_commands" != ON ] || [ "$sdk_changed" -eq 1 ]; then
     set -- -S "$repo_root" -B "$build_root" -G "Ninja Multi-Config" \
         -DCMAKE_CONFIGURATION_TYPES="Debug;Release" \
+        -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
         -DCMAKE_CXX_COMPILER=/usr/bin/clang++ \
         -DCMAKE_OBJCXX_COMPILER=/usr/bin/clang++ \
         -DCMAKE_OSX_ARCHITECTURES=arm64 \
@@ -96,6 +107,7 @@ if [ "$configure_only" -eq 1 ] || [ ! -f "$build_root/build-$configuration.ninja
         set -- "$@" "-DLOOPUI_CLI=$cli_path"
     fi
     cmake "$@"
+    sync_compile_commands
 fi
 if [ "$configure_only" -eq 0 ]; then
     set -- --build "$build_root" --config "$configuration"
@@ -105,7 +117,10 @@ if [ "$configure_only" -eq 0 ]; then
     if [ "$keep_going" -eq 1 ]; then
         set -- "$@" -- -k 0
     fi
-    cmake "$@"
+    build_rc=0
+    cmake "$@" || build_rc=$?
+    sync_compile_commands
+    [ "$build_rc" -eq 0 ] || exit "$build_rc"
 fi
 if [ "$run_tests" -eq 1 ]; then
     [ "$configure_only" -eq 0 ] || usage

@@ -214,6 +214,38 @@ namespace Harness::Cli
             return false;
         }
 
+        bool BuildDirectory(const SChar* binaryDir, SChar* out, u32 capacity)
+        {
+            if (!binaryDir || !binaryDir[0]) return false;
+            SChar full[c_maxPath], cmake[c_maxPath], build[c_maxPath];
+            if (!FullDirectoryPath(binaryDir, full)) return false;
+            ParentDirectory(full, cmake);
+            ParentDirectory(cmake, build);
+            if (!Is(LastComponent(cmake), S("cmake")) || !Is(LastComponent(build), S("build"))) return false;
+            SStr_Copy(out, capacity, build);
+            return true;
+        }
+
+        void SyncCompileCommands(const SChar* binaryDir)
+        {
+            SChar buildDir[c_maxPath], source[c_maxPath], destination[c_maxPath];
+            if (!BuildDirectory(binaryDir, buildDir, c_maxPath)) return;
+            if (!FileSystem::JoinPath(binaryDir, S("compile_commands.json"), source, c_maxPath)
+                || !FileSystem::JoinPath(buildDir, S("compile_commands.json"), destination, c_maxPath))
+                return;
+            const u64 sourceTime = Platform::ModifiedTime(source);
+            if (!sourceTime) return;
+            const u64 sourceSize = FileSystem::GetSize(source);
+            if (Platform::ModifiedTime(destination) == sourceTime && FileSystem::GetSize(destination) == sourceSize) return;
+            const SArenaTemp scratch = SArena_BeginScratch();
+            byte* data = nullptr;
+            u64 size = 0;
+            if (FileSystem::ReadEntireFile(source, scratch.Arena, &data, &size, 64u << 20)
+                && FileSystem::WriteEntireFileAtomic(destination, data, size))
+                Platform::SetModifiedTime(destination, sourceTime);
+            SArena_EndScratch(scratch);
+        }
+
         void FindSources(const Manifest& manifest, const SChar* appName, Sources* sources)
         {
             sources->Count = 0;
@@ -233,10 +265,7 @@ namespace Harness::Cli
                 if (String(&manifest.Sources.ArrayValue.Items[i])) add(Json::AsString(&manifest.Sources.ArrayValue.Items[i]));
             sources->HasSkip = manifest.BinaryDirectory[0] && Platform::FullPath(manifest.BinaryDirectory, sources->Skip, c_maxPath);
             if (!sources->HasSkip) return;
-            SChar cmake[c_maxPath], build[c_maxPath];
-            ParentDirectory(sources->Skip, cmake);
-            ParentDirectory(cmake, build);
-            if (Is(LastComponent(cmake), S("cmake")) && Is(LastComponent(build), S("build"))) SStr_Copy(sources->Skip, build);
+            BuildDirectory(sources->Skip, sources->Skip, c_maxPath);
         }
 
         Platform::Tree Scan(const Sources& sources)
@@ -423,6 +452,8 @@ namespace Harness::Cli
                     envVars[envCount++] = { member.Key, Json::AsString(&member.Value) };
             }
         }
-        return RunBuild(arguments, count, projectRoot ? projectRoot : manifest.Root, timing, envVars, envCount);
+        const bool ok = RunBuild(arguments, count, projectRoot ? projectRoot : manifest.Root, timing, envVars, envCount);
+        SyncCompileCommands(manifest.BinaryDirectory);
+        return ok;
     }
 }

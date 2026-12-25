@@ -12,7 +12,8 @@
       "generator": "Ninja Multi-Config",
       "toolchainFile": "${sourceDir}/cmake/toolchains/windows-llvm.cmake",
       "cacheVariables": {
-        "CMAKE_CONFIGURATION_TYPES": "Debug;Release"
+        "CMAKE_CONFIGURATION_TYPES": "Debug;Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
       }
     },
     {
@@ -52,6 +53,7 @@
       },
       "cacheVariables": {
         "CMAKE_CONFIGURATION_TYPES": "Debug;Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "CMAKE_CXX_COMPILER": "/usr/bin/clang++",
         "CMAKE_OBJCXX_COMPILER": "/usr/bin/clang++",
         "CMAKE_OSX_ARCHITECTURES": "arm64",

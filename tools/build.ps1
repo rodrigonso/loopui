@@ -208,6 +208,10 @@ $cachedHotReload = if (Test-Path -LiteralPath $cachePath -PathType Leaf) {
     $match = Select-String -LiteralPath $cachePath -Pattern '^LOOPUI_HOT_RELOAD:BOOL=(.*)$' | Select-Object -First 1
     if ($match) { $match.Matches[0].Groups[1].Value }
 }
+$cachedCompileCommands = if (Test-Path -LiteralPath $cachePath -PathType Leaf) {
+    $match = Select-String -LiteralPath $cachePath -Pattern '^CMAKE_EXPORT_COMPILE_COMMANDS:[^=]+=(.*)$' | Select-Object -First 1
+    if ($match) { $match.Matches[0].Groups[1].Value }
+}
 $cachedSdkDir = if (Test-Path -LiteralPath $cachePath -PathType Leaf) {
     $match = Select-String -LiteralPath $cachePath -Pattern '^LoopUI_DIR:[^=]+=(.*)$' | Select-Object -First 1
     if ($match) { $match.Matches[0].Groups[1].Value }
@@ -215,9 +219,25 @@ $cachedSdkDir = if (Test-Path -LiteralPath $cachePath -PathType Leaf) {
 $sdkCmakeDir = (Join-Path $frameworkRoot 'cmake') -replace '\\', '/'
 $sdkChanged = ($sourceRoot -ne $frameworkRoot) -and ($cachedSdkDir -ne $sdkCmakeDir)
 
+function Sync-CompileCommands {
+    $source = Join-Path $buildRoot 'compile_commands.json'
+    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { return }
+    $destination = Join-Path $sourceRoot 'build\compile_commands.json'
+    $sourceInfo = Get-Item -LiteralPath $source
+    if (Test-Path -LiteralPath $destination -PathType Leaf) {
+        $destInfo = Get-Item -LiteralPath $destination
+        if ($destInfo.LastWriteTimeUtc -eq $sourceInfo.LastWriteTimeUtc -and $destInfo.Length -eq $sourceInfo.Length) {
+            return
+        }
+    }
+    $temp = "$destination.tmp.$PID"
+    Copy-Item -LiteralPath $source -Destination $temp -Force
+    Move-Item -LiteralPath $temp -Destination $destination -Force
+}
+
 Push-Location $sourceRoot
 try {
-    if ($ConfigureOnly -or -not $configured -or $cachedHotReload -ne $hotReloadValue -or $sdkChanged) {
+    if ($ConfigureOnly -or -not $configured -or $cachedHotReload -ne $hotReloadValue -or $cachedCompileCommands -ne 'ON' -or $sdkChanged) {
         $toolchain = Join-Path $frameworkRoot 'cmake\toolchains\windows-llvm.cmake'
         $cmakeArch = if ($architectureName -eq 'x64') { 'x64' } else { 'ARM64' }
         $cfgArgs = @(
@@ -225,6 +245,7 @@ try {
             '-B', $buildRoot,
             '-G', 'Ninja Multi-Config',
             '-DCMAKE_CONFIGURATION_TYPES=Debug;Release',
+            '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
             "-DCMAKE_TOOLCHAIN_FILE=$toolchain",
             "-DLOOPUI_ARCH=$cmakeArch",
             "-DCMAKE_MAKE_PROGRAM=$ninja",
@@ -237,6 +258,7 @@ try {
         if ($Cli) { $cfgArgs += "-DLOOPUI_CLI=$Cli" }
         & $cmake @cfgArgs
         Stop-OnFailure 'CMake configure'
+        Sync-CompileCommands
     }
 
     if (-not $ConfigureOnly) {
@@ -244,6 +266,7 @@ try {
         if ($Target) { $buildArguments += @('--target') + $Target }
         if ($KeepGoing) { $buildArguments += @('--', '-k', '0') }
         & $cmake @buildArguments
+        Sync-CompileCommands
         Stop-OnFailure 'The build'
     }
 
