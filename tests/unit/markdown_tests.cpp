@@ -150,6 +150,7 @@ namespace UnitTests
     {
         ExpectReads(S("intro\na | b\n--|:-:\n1 | 2\nlast\n\nx"), S("p intro\nth a | b\n+t- --|:-:\n+td 1 | 2\n+td last\n\np x"));
         ExpectReads(S("a | b\n--|--|--"), S("p a | b\n+p --|--|--"));
+        ExpectReads(S("a\n- |"), S("p a\n-p |"));
         ExpectReads(S("| *a* |\n|-|\n# h"), S("th | <i>a</i> |\n+t- |-|\nh1 h"));
 
         const SChar* source = S("| a \\| b | | c");
@@ -357,6 +358,45 @@ namespace UnitTests
             z[len] = 0;
             return z;
         }
+
+        template <typename EditT>
+        void ExpectEdit(const SChar* source, u32 anchor, u32 focus, EditT&& edit, const SChar* expected)
+        {
+            Wysiwyg::Doc doc = {};
+            Wysiwyg::Init(&doc);
+            Wysiwyg::Parse(&doc, source, SStr_Length(source));
+            doc.Sel = { Wysiwyg::OffsetToPos(doc, anchor), Wysiwyg::OffsetToPos(doc, focus) };
+            edit(&doc);
+            const SChar* edited = SerializeToArena(&doc);
+            ExpectText(edited, expected);
+            Wysiwyg::Parse(&doc, edited, SStr_Length(edited));
+            ExpectText(SerializeToArena(&doc), expected);
+            Wysiwyg::Release(&doc);
+        }
+
+        const SChar* WithoutBlanks(const SChar* text)
+        {
+            SArray<SChar> out = SArray_Make<SChar>(g_arena);
+            u32 lineStart = 0;
+            bool empty = true;
+            for (; *text; ++text)
+            {
+                if (*text != u' ' && *text != u'\n') SArray_Push(&out, *text);
+                empty &= *text == u' ' || *text == u'>' || *text == u'\n';
+                if (*text != u'\n') continue;
+                if (empty) out.Count = lineStart;
+                lineStart = out.Count;
+                empty = true;
+            }
+            if (empty) out.Count = lineStart;
+            SArray_Push(&out, u'\0');
+            return out.Data;
+        }
+
+        void ExpectCodec(const SChar* source, const SChar* expected)
+        {
+            ExpectEdit(source, 0, 0, [](Wysiwyg::Doc*) {}, expected);
+        }
     }
 
     void Markdown_Excerpt_KeepsFormatsAndBlocks()
@@ -487,7 +527,7 @@ namespace UnitTests
         Wysiwyg::InsertText(&doc, S(" "), 1);
 
         Wysiwyg::ToggleMark(&doc, Wysiwyg::Mark::Bold);
-        Expect(doc.HasTypingMarks && (doc.TypingMarks & Wysiwyg::Mark::Bold), "collapsed toggle stores mark");
+        Expect(doc.HasTypingMarks && (doc.Typing.Marks & Wysiwyg::Mark::Bold), "collapsed toggle stores mark");
         Wysiwyg::InsertText(&doc, S("bold"), 4);
         ExpectText(SerializeToArena(&doc), S("hello **bold**"));
 
@@ -583,5 +623,192 @@ namespace UnitTests
         ExpectText(SerializeToArena(&doc), S("start a\n\nsecond"));
 
         Wysiwyg::Release(&doc);
+    }
+
+    void Markdown_WysiwygSource_StaysExactUntilEdited()
+    {
+        constexpr const SChar* c_sources[] = {
+            S("![logo](a.png) text"),
+            S("[a](b.md \"Title\")"),
+            S("[a](<my file.md>)"),
+            S("1. one\n   - two"),
+            S("&copy; __bold__\n***\ntext\n\n\n"),
+            S("\n\n"),
+        };
+        for (const SChar* source : c_sources)
+        {
+            Wysiwyg::Doc doc = {};
+            Wysiwyg::Init(&doc);
+            Wysiwyg::Parse(&doc, source, SStr_Length(source));
+            u32 length = 0;
+            ExpectText(Wysiwyg::CachedMarkdown(&doc, &length), source);
+            Expect(length == SStr_Length(source), "the length matches the source");
+            Wysiwyg::Release(&doc);
+        }
+
+        Wysiwyg::Doc doc = {};
+        Wysiwyg::Init(&doc);
+        Wysiwyg::Parse(&doc, S("**bo"), 4);
+        Wysiwyg::Append(&doc, S("ld** &amp;"), 10);
+        ExpectText(Wysiwyg::CachedMarkdown(&doc), S("**bold** &amp;"));
+        Expect(doc.Blocks.Count == 1 && doc.Blocks.Data[0].Content.Length == 6, "appended text completes the markup before it");
+        Wysiwyg::Release(&doc);
+    }
+
+    void Markdown_WysiwygCodec_KeepsMeaningOfAwkwardText()
+    {
+        ExpectCodec(S("**a\\*b**"), S("**a\\*b**"));
+        ExpectCodec(S("**a*b*c**"), S("**a*b*c**"));
+        ExpectCodec(S("**_a_&#98;_c_**"), S("**_a_&#98;_c_**"));
+        ExpectCodec(S("**bold!**&#116;wo"), S("**bold!**&#116;wo"));
+        ExpectCodec(S("[**a** b](u)"), S("[**a** b](u)"));
+        ExpectCodec(S("[a](<my file.md>)"), S("[a](<my file.md>)"));
+        ExpectCodec(S("a\\\nb"), S("a  \nb"));
+        ExpectCodec(S("> one\n> two"), S("> one two"));
+        ExpectCodec(S("1. a\n   - b\n2. c"), S("1. a\n   - b\n2. c"));
+        ExpectCodec(S("- a\n- \n- b"), S("- a\n- \n- b"));
+        ExpectCodec(S("-\n  a\n- "), S("- a\n- "));
+        ExpectCodec(S("- a\n\n  - \n- b"), S("- a\n\n  - \n- b"));
+        ExpectCodec(S("- \n  2. b"), S("- \n  2. b"));
+        ExpectCodec(S("- [ ] \n\n  2. b"), S("- [ ] \n\n  2. b"));
+        ExpectCodec(S("> - a\n>\n>   2. b"), S("> - a\n> \n>   2. b"));
+        ExpectCodec(S("| a |\n| --- |\n| `x\\|y` |"), S("| a |\n| --- |\n| `x\\|y` |"));
+        ExpectCodec(S("a\\\n\\| - |"), S("a  \n\\| - |"));
+        ExpectCodec(S("a` `b"), S("a` `b"));
+        ExpectCodec(S("# a \\#"), S("# a \\#"));
+        ExpectCodec(S("1\\. not a list"), S("1\\. not a list"));
+        ExpectCodec(S("&copy; &lt;b&gt;"), S("\u00a9 \\<b\\>"));
+    }
+
+    void Markdown_WysiwygCodec_KeepsTitlesAndInlineImages()
+    {
+        ExpectCodec(S("[a](b.md 'the \"T\"')"), S("[a](b.md \"the \\\"T\\\"\")"));
+        ExpectCodec(S("[a](<> (t))"), S("[a](<> \"t\")"));
+        ExpectCodec(S("[a][r] [b]\n\n[r]: x \"T\"\n[b]: y"), S("[a](x \"T\") [b](y)"));
+        ExpectCodec(S("![logo](a.png \"T\")"), S("![logo](a.png \"T\")"));
+        ExpectCodec(S("see ![a \\] b](a.png \"T\") now"), S("see ![a \\] b](a.png \"T\") now"));
+        ExpectCodec(S("[![build](b.svg)](ci) [![docs](d.svg)](site)"), S("[![build](b.svg)](ci) [![docs](d.svg)](site)"));
+        ExpectCodec(S("![](a)![](a) x"), S("![](a)![](a) x"));
+        ExpectCodec(S("- ![a](b)\n- **![a](b)**"), S("- ![a](b)\n- **![a](b)**"));
+        ExpectCodec(S("x ![a *b* `c`](d)"), S("x ![a b c](d)"));
+        ExpectCodec(S("| a |\n| --- |\n| ![x\\|y](z) |"), S("| a |\n| --- |\n| ![x\\|y](z) |"));
+    }
+
+    void Markdown_WysiwygCodec_KeepsBlocksInsideListItems()
+    {
+        ExpectCodec(S("1. a\n\n   b\n\n2. c"), S("1. a\n\n   b\n\n2. c"));
+        ExpectCodec(S("- a\n\n  ```c\n  x\n\n    y\n  ```\n- b"), S("- a\n\n  ```c\n  x\n\n    y\n  ```\n\n- b"));
+        ExpectCodec(S("- a\n\n  | b |\n  | --- |\n  | c |"), S("- a\n\n  | b |\n  | --- |\n  | c |"));
+        ExpectCodec(S("- a\n\n  ![b](c)\n\n  ---"), S("- a\n\n  ![b](c)\n\n  ---"));
+        ExpectCodec(S("- a\n  - b\n\n  c\n\nd"), S("- a\n  - b\n\n  c\n\nd"));
+        ExpectCodec(S("> 1. a\n>\n>    b\n> 2. c"), S("> 1. a\n> \n>    b\n> \n> 2. c"));
+        ExpectCodec(S("- # a\n- - b"), S("- \n  # a\n\n- \n  - b"));
+        ExpectCodec(S("- ` `\n\n  ---"), S("- ` `\n\n  ---"));
+        ExpectCodec(S("- &nbsp;\n\n  a"), S("- &nbsp;\n\n  a"));
+        ExpectCodec(S("1. a\n\n&nbsp;\n\n1. b"), S("1. a\n\n&nbsp;\n\n1. b"));
+    }
+
+    void Markdown_WysiwygEditing_KeepsFormatsAndSpaces()
+    {
+        using namespace Wysiwyg;
+        const auto bold = [](Doc* doc) { ToggleMark(doc, Mark::Bold); };
+        const auto paste = [](const SChar* text) { return [text](Doc* doc) { PasteText(doc, text, SStr_Length(text)); }; };
+        const auto link = [](Doc* doc) { SetLink(doc, S("new"), 3); };
+        const auto number = [](Doc* doc) { ToggleBlock(doc, NodeKind::OrderedItem); };
+
+        ExpectEdit(S("one two"), 0, 4, bold, S("**one** two"));
+        ExpectEdit(S("one *two*"), 0, 7, bold, S("**one *two***"));
+        ExpectEdit(S("[a **b** c](old)"), 1, 1, link, S("[a **b** c](new)"));
+        ExpectEdit(S("[a](old \"T\")"), 1, 1, link, S("[a](new \"T\")"));
+        ExpectEdit(S("- ac"), 1, 1, paste(S(" b ")), S("- a b c"));
+        ExpectEdit(S("a x"), 2, 3, paste(S("![b](c)![d](e \"T\")")), S("a ![b](c)![d](e \"T\")"));
+        ExpectEdit(S("a ![bc](d)"), 3, 3, paste(S("x")), S("a ![bxc](d)"));
+        ExpectEdit(S("a ![bc](d)"), 4, 4, paste(S("x")), S("a ![bc](d)x"));
+        ExpectEdit(S("a ![bc](d)"), 0, 3, bold, S("**a ![bc](d)**"));
+        ExpectEdit(S("a ![bc](d) e"), 3, 6, link, S("a [![bc](d) e](new)"));
+        ExpectEdit(S("- a"), 1, 1, paste(S("b\n\nc")), S("- ab\n\nc"));
+        ExpectEdit(S("bold!two"), 0, 5, bold, S("**bold!**&#116;wo"));
+        ExpectEdit(S("```c\nx\n```"), 0, 0, [](Doc* doc) { SetCodeLanguage(doc, 0, S("c++ x"), 5); }, S("```c++\nx\n```"));
+        ExpectEdit(S("a\n\n5. b"), 0, 0, number, S("1. a\n2. b"));
+        ExpectEdit(S("a\n\n5. b"), 0, 0, [&](Doc* doc) { number(doc); Undo(doc); }, S("a\n\n5. b"));
+        ExpectEdit(S("a\n\nb"), 0, 3, [](Doc* doc) { Expect(!RemoveLink(doc), "nothing to remove across blocks"); }, S("a\n\nb"));
+        const auto enter = [](Doc* doc) { InsertNewline(doc, false); };
+        ExpectEdit(S("1. a\n\n   bc\n\n2. d"), 3, 3, enter, S("1. a\n\n   b\n\n   c\n\n2. d"));
+        ExpectEdit(S("1. a\n\n   b\n\n2. c"), 3, 3, [&](Doc* doc) { enter(doc); enter(doc); }, S("1. a\n\n   b\n\n&nbsp;\n\n2. c"));
+        ExpectEdit(S("1. a\n2. b"), 1, 1, [&](Doc* doc) { enter(doc); enter(doc); }, S("1. a\n\n&nbsp;\n\n2. b"));
+        ExpectEdit(S("1. a\n2. b\n\n> 1. c"), 0, 0, [](Doc* doc) { InsertText(doc, S("x"), 1); }, S("1. xa\n2. b\n\n> 1. c"));
+        ExpectEdit(S("| a\\\\\\|b |\n| --- |"), 0, 4, [](Doc* doc) { ToggleMark(doc, Mark::Code); }, S("| a\\\\\\|b |\n| --- |\n|  |"));
+        ExpectEdit(S("- a\n\n  b"), 0, 1, [](Doc* doc) { Delete(doc, false); }, S("- &nbsp;\n\n  b"));
+        ExpectEdit(S("- a\n\n  b"), 2, 2, [](Doc* doc) { Delete(doc, false); }, S("- a\n\nb"));
+        ExpectEdit(S("a"), 0, 0, [](Doc* doc) { Expect(!Delete(doc, false) && !CanUndo(*doc), "deleting nothing leaves no undo step"); }, S("a"));
+    }
+
+    void Markdown_WysiwygRandomEdits_SurviveReloadAndUndo()
+    {
+        using namespace Wysiwyg;
+        constexpr const SChar* c_pieces[] = { S("word"), S("two words"), S(" "), S("*"), S("**"), S("`"), S("- "), S("1. "), S("# "), S("> "), S("|"), S("\\"),
+            S("["), S("](u)"), S("<b>"), S("&amp;"), S("~~"), S("_"), S("---"), S("+ "), S("="), S("!"), S("2) ") };
+        constexpr const SChar* c_pastes[] = { S("- a\n  - b\n- c"), S("a\n\n**b** c"), S("| a | b |\n| - | - |\n| 1 | 2 |"), S("> q\n>\n> r"), S("```c\nx\n```"), S(" x "), S("![p](q)![r](s \"T\") t"), S("1. a\n\n   b\n\n   | c |\n   | - |\n2. d") };
+        constexpr const SChar* c_start = S("# Title\n\nSome **bold *both*** [link](u \"T\") text ![pic](i.png \"T\").\n\n[![badge](b)](u) ![](e)\n\n- one\n  1. two\n- [ ] three\n\n1. first\n\n   more\n\n   ```c\n   y\n   ```\n2. second\n   - inner\n\n     > deep\n\n   last\n\n> 1. quote\n>\n>    more\n> 2. end\n\n| a | b |\n| --- | :---: |\n| `c` | d |\n\n```cpp\nint x;\n```");
+        u32 seed = 11;
+        const auto random = [&](u32 limit)
+        {
+            seed = seed * 1664525u + 1013904223u;
+            return (seed >> 8) % limit;
+        };
+
+        for (u32 round = 0; round < 100; ++round)
+        {
+            Doc doc = {};
+            Init(&doc);
+            Parse(&doc, c_start, SStr_Length(c_start));
+            const SChar* before = SerializeToArena(&doc);
+            for (u32 step = 0; step < 24; ++step)
+            {
+                if (random(3) == 0)
+                {
+                    const u32 length = VisibleLength(doc);
+                    const u32 at = random(length + 1);
+                    doc.Sel = { OffsetToPos(doc, at), OffsetToPos(doc, random(2) ? at : min(length, at + random(12))) };
+                }
+                const SChar* piece = c_pieces[random(LoopUI::ArrayCount(c_pieces))];
+                const SChar* paste = c_pastes[random(LoopUI::ArrayCount(c_pastes))];
+                const u32 op = random(20);
+                switch (op)
+                {
+                case 0: case 1: case 2: case 3: case 4: case 5: InsertText(&doc, piece, SStr_Length(piece)); break;
+                case 6: InsertNewline(&doc, random(3) == 0); break;
+                case 7: Delete(&doc, false, random(2) ? UI::Input::Unit::Char : UI::Input::Unit::Word); break;
+                case 8: Delete(&doc, true); break;
+                case 9: HandleTab(&doc, random(2) == 0); break;
+                case 10: ToggleMark(&doc, Mark::Bold); break;
+                case 11: ToggleMark(&doc, random(2) ? Mark::Italic : Mark::Code); break;
+                case 12: SetLink(&doc, S("a (b"), 4); break;
+                case 13: RemoveLink(&doc); break;
+                case 14: ToggleBlock(&doc, (NodeKind)random(6), random(4) == 0); break;
+                case 15: PasteText(&doc, paste, SStr_Length(paste)); break;
+                case 16: random(2) ? InsertTableRow(&doc, random(2) == 0) : InsertTableColumn(&doc, random(2) == 0); break;
+                case 17: random(2) ? DeleteTableRow(&doc) : DeleteTableColumn(&doc); break;
+                case 18: random(2) ? InsertRule(&doc) : InsertTable(&doc, 2, 2); break;
+                case 19: Indent(&doc, random(2) == 0); break;
+                }
+                const SChar* saved = SerializeToArena(&doc);
+                Doc reloaded = {};
+                Init(&reloaded);
+                Parse(&reloaded, saved, SStr_Length(saved));
+                const SChar* again = SerializeToArena(&reloaded);
+                const bool stable = SStr_Compare(WithoutBlanks(saved), WithoutBlanks(again)) == 0;
+                Release(&reloaded);
+                if (!stable)
+                {
+                    ExpectText(again, saved);
+                    Release(&doc);
+                    return;
+                }
+            }
+            while (Undo(&doc)) {}
+            ExpectText(SerializeToArena(&doc), before);
+            Release(&doc);
+        }
     }
 }

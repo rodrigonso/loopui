@@ -497,7 +497,8 @@ namespace UI::Overlay
         i32 spaceBelow = viewportB - belowEdge;
         i32 spaceAbove = aboveEdge - viewportT;
 
-        const i32 needed = params.Height ? max(1, (i32)*params.Height) : ClampPositiveI32(measured.Height);
+        i32 needed = params.Height ? max(1, (i32)*params.Height) : ClampPositiveI32(measured.Height);
+        if (params.MaxHeight && *params.MaxHeight > 0) needed = min(needed, (i32)*params.MaxHeight);
         const bool fitsBelow = spaceBelow >= needed;
         const bool fitsAbove = spaceAbove >= needed;
         bool openBelow;
@@ -590,6 +591,7 @@ namespace UI::Overlay
         if (const Element* surface = GetElement(state->SurfaceID))
         {
             measured = surface->Geometry.DesiredSize;
+            measured.Height += surface->Geometry.OverflowSize.Height;
         }
 
         Placement placement = ResolvePlacement(params, measured);

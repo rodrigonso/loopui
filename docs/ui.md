@@ -444,6 +444,8 @@ In `Mode::Wysiwyg` and `Mode::Source`, `Result::Changed` reports edits and `Text
 - `ToggleFormat`, `SetHeading`, `ToggleBlock`, `Indent`, `InsertRule`, `InsertTable`, `InsertImage`, table row/column
   commands, `Undo` and `Redo` edit the document programmatically.
 - `SetText` clears undo history. Switching `Mode` keeps the document text in sync across modes.
+- The source stays exactly as written until a WYSIWYG edit, which rewrites the document in one consistent style.
+  A quote inside a list item then ends the list, and HTML becomes plain text; use `Mode::Source` to keep them.
 
 Keyboard shortcuts are optional:
 

@@ -17,7 +17,7 @@
 #include "loopui/host/host_internal.h"
 #include "loopui/ui/components/composites/tabs/tabs.h"
 #include "loopui/ui/components/controls/calendar.h"
-#include "loopui/ui/components/controls/markdown.h"
+#include "loopui/ui/components/composites/fields/markdown.h"
 #include "loopui/ui/components/controls/segmented_button.h"
 #include "loopui/ui/components/controls/slider.h"
 #include "loopui/ui/components/controls/split_view.h"

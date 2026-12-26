@@ -14,6 +14,34 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 - Builds export `build/compile_commands.json` for `clangd` and other IDEs.
 
+### Changed
+
+- In `Markdown` WYSIWYG mode, Home, End and deleting to a line's edge follow the lines you see, and arrows and
+  Delete step over whole emoji.
+- The `Markdown` link and image forms are standard popovers. Escape closes only the form, and focus returns to
+  the document.
+- `Markdown` moved to `loopui/ui/components/composites/fields/markdown.h`. Apps that include `loopui.h` need no
+  change.
+
+### Fixed
+
+- `Markdown` keeps the source exactly as written until the document is edited in WYSIWYG mode, and `Append` works
+  there while markup is still incomplete.
+- `Markdown` WYSIWYG edits no longer change the meaning of escaped characters, nested formats, hard breaks, URLs
+  with spaces or lists under numbered items, or drop empty list items.
+- `Markdown` WYSIWYG edits keep images within a line, link and image titles, and paragraphs, code and tables inside
+  list items. Numbered lists separated by an empty line stay separate when saved.
+- Italic on `**bold**` text in `Markdown` source mode adds italic instead of breaking the bold, and removing a
+  format is one undo step.
+- `Markdown` WYSIWYG makes room for an image when its size arrives.
+- Editing a `Markdown` link's URL covers the whole link and keeps its formatting.
+- Pasting into `Markdown` in WYSIWYG mode keeps spaces at the ends and the list item it is pasted into.
+- `Markdown` WYSIWYG keeps bold, italic and strikethrough that end next to punctuation or start inside a word.
+- A `- ` line below text in `Markdown` starts a list item even when it contains `|`.
+- Undo restores `Markdown` list numbers, and updates the language shown above a code block.
+- Large `Markdown` tables paint only their visible rows in WYSIWYG mode.
+- Popovers near the window's bottom edge open above their anchor instead of shrinking.
+
 ## [0.8.1] - 2026-12-23
 
 ### Added

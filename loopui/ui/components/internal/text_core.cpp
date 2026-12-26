@@ -3587,15 +3587,11 @@ namespace UI::TextCore
                 if (!keepMark) selection->Mark = selection->Cursor;
             }
 
-            void MoveToLineEdge(Selection* selection, const SelectionText& text, i8 direction)
+            u32 LineEdge(const SelectionText& text, u32 index, bool forward)
             {
-                if (!text.Multiline || !text.Layout)
-                {
-                    selection->Cursor = direction > 0 ? text.Length : 0;
-                    return;
-                }
-                const u32 line = Geometry::LineIndexFromIndex(text.Layout, selection->Cursor);
-                selection->Cursor = direction > 0 ? Geometry::LineEnd(text.Layout, line) : Geometry::LineStart(text.Layout, line);
+                if (!text.Multiline || !text.Layout) return forward ? text.Length : 0;
+                const u32 line = Geometry::LineIndexFromIndex(text.Layout, index);
+                return forward ? Geometry::LineEnd(text.Layout, line) : Geometry::LineStart(text.Layout, line);
             }
 
             void SelectWordAt(Selection* selection, const SelectionText& text, u32 index)
@@ -3621,28 +3617,12 @@ namespace UI::TextCore
                 const bool keepMark = navigate.KeepMark;
                 const i8 dx = navigate.DeltaX;
                 const i8 dy = navigate.DeltaY;
-                const u32 length = text.Length;
 
                 if (dx != 0)
                 {
-                    switch (navigate.DeltaUnit)
-                    {
-                    case Input::Unit::Char:
-                        if (!keepMark && !selection->IsEmpty()) selection->Cursor = dx > 0 ? selection->High() : selection->Low();
-                        else selection->Cursor = Step(text, selection->Cursor, navigate.DeltaUnit, dx > 0);
-                        break;
-                    case Input::Unit::Word:
-                        selection->Cursor = Step(text, selection->Cursor, navigate.DeltaUnit, dx > 0);
-                        break;
-                    case Input::Unit::Line:
-                        MoveToLineEdge(selection, text, dx);
-                        break;
-                    case Input::Unit::Document:
-                        selection->Cursor = dx > 0 ? length : 0;
-                        break;
-                    default:
-                        break;
-                    }
+                    if (navigate.DeltaUnit == Input::Unit::Char && !keepMark && !selection->IsEmpty())
+                        selection->Cursor = dx > 0 ? selection->High() : selection->Low();
+                    else selection->Cursor = StepIndex(text, selection->Cursor, navigate.DeltaUnit, dx > 0);
 
                     selection->DesiredXValid = false;
                     if (!keepMark) selection->Mark = selection->Cursor;
@@ -3653,6 +3633,25 @@ namespace UI::TextCore
             }
         }
     }
+
+    u32 StepIndex(const SelectionText& text, u32 index, Input::Unit unit, bool forward)
+    {
+        switch (unit)
+        {
+        case Input::Unit::Char:
+        case Input::Unit::Word: return Navigation::Step(text, index, unit, forward);
+        case Input::Unit::Line: return Navigation::LineEdge(text, index, forward);
+        case Input::Unit::Document: return forward ? text.Length : 0;
+        default: return index;
+        }
+    }
+
+    bool IsWordAt(const SChar* text, u32 length, u32 index)
+    {
+        return index < length && Navigation::IsWordAt(text, length, index);
+    }
+
+    void SelectWordAt(Selection* selection, const SelectionText& text, u32 index) { Navigation::SelectWordAt(selection, text, index); }
 
     void Select(Selection* selection, u32 cursor, u32 mark, u32 length)
     {

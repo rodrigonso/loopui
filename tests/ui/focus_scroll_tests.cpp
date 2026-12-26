@@ -1,7 +1,7 @@
 #include "tests/ui/support.h"
 #include "loopui/runtime/event_queue_internal.h"
 #include "loopui/ui/components/controls/button.h"
-#include "loopui/ui/components/controls/markdown.h"
+#include "loopui/ui/components/composites/fields/markdown.h"
 #include "loopui/ui/components/controls/rich_text.h"
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/composites/fields/number_field.h"

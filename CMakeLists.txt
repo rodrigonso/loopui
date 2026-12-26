@@ -243,13 +243,13 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/components/controls/slider.cpp
     loopui/ui/components/controls/radio_group.cpp
     loopui/ui/components/composites/fields/number_field.cpp
+    loopui/ui/components/composites/fields/markdown.cpp
     loopui/ui/components/controls/split_view.cpp
     loopui/ui/components/controls/accordion.cpp
     loopui/ui/components/controls/card.cpp
     loopui/ui/components/controls/toolbar.cpp
     loopui/ui/components/controls/breadcrumb.cpp
     loopui/ui/components/controls/link.cpp
-    loopui/ui/components/controls/markdown.cpp
     loopui/ui/components/controls/rich_text.cpp
     loopui/ui/components/primitives/progress.cpp
     loopui/ui/components/controls/alert.cpp

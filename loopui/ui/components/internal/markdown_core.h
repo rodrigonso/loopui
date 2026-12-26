@@ -5,6 +5,8 @@
 #include "loopui/renderer/image.h"
 #include "loopui/ui/components/internal/text_core.h"
 
+#include <compare>
+
 namespace UI::MarkdownCore
 {
     inline constexpr u32 MaxDepth = 8;
@@ -105,6 +107,8 @@ namespace UI::MarkdownCore
         u32 End = 0;
         u32 UrlStart = 0;
         u32 UrlEnd = 0;
+        u32 TitleStart = 0;
+        u32 TitleEnd = 0;
     };
 
     struct InlineBlock
@@ -144,6 +148,7 @@ namespace UI::MarkdownCore
     LineRange ParagraphOf(const Document& document, u32 line);
     const InlineBlock& InlinesOf(Document* document, const SChar* text, u32 line);
     const SChar* UrlOf(const SChar* text, const Inline& link, SArena* arena);
+    const SChar* TitleOf(const SChar* text, const Inline& link, SArena* arena);
 
     u32 SplitCells(const SChar* text, const Line& line, TextRange (&cells)[MaxColumns]);
     const SChar* Excerpt(Document* document, const SChar* text, u32 start, u32 end, SArena* arena);
@@ -173,21 +178,28 @@ namespace UI::MarkdownCore
             inline constexpr u8 Strike = 1u << 2;
             inline constexpr u8 Code = 1u << 3;
             inline constexpr u8 Link = 1u << 4;
+            inline constexpr u8 Image = 1u << 5;
         }
+
+        struct TextStyle
+        {
+            u8 Marks = 0;
+            u32 LinkId = UINT32_MAX;
+            u32 ImageId = UINT32_MAX;
+
+            bool operator==(const TextStyle&) const = default;
+        };
 
         struct Span
         {
             u32 Start = 0;
             u32 End = 0;
-            u8 Marks = 0;
-            u32 UrlId = UINT32_MAX;
-
-            bool operator==(const Span&) const = default;
+            TextStyle Style = {};
         };
 
         struct RichText
         {
-            const SChar* Text = nullptr;
+            const SChar* Text = LOOPUI_S("");
             u32 Length = 0;
             const Span* Spans = nullptr;
             u32 SpanCount = 0;
@@ -205,8 +217,14 @@ namespace UI::MarkdownCore
 
         struct TextView
         {
-            const SChar* Data = nullptr;
+            const SChar* Data = LOOPUI_S("");
             u32 Length = 0;
+        };
+
+        struct Resource
+        {
+            TextView Url = {};
+            TextView Title = {};
         };
 
         struct Block
@@ -219,10 +237,11 @@ namespace UI::MarkdownCore
             u8 ListDepth = 0;
             u8 Checked : 1 = false;
             u8 Parenthesis : 1 = false;
+            u32 StartNumber = 1;
             u32 Number = 1;
             RichText Content = {};
             TextView Language = {};
-            TextView ImageUrl = {};
+            Resource Image = {};
             TextView ImageAlt = {};
             TableData Table = {};
         };
@@ -234,7 +253,7 @@ namespace UI::MarkdownCore
             u32 Col = 0;
             u32 Offset = 0;
 
-            bool operator==(const Pos&) const = default;
+            auto operator<=>(const Pos&) const = default;
         };
 
         struct Selection
@@ -264,8 +283,6 @@ namespace UI::MarkdownCore
         {
             u32 BlockId = 0;
             u64 ContentRevision = 0;
-            u32 WidthKey = 0;
-            u32 ThemeKey = 0;
             f32 Top = 0.0f;
             f32 Height = 0.0f;
             f32 ContentLeft = 0.0f;
@@ -287,13 +304,12 @@ namespace UI::MarkdownCore
             SArena* DataArena = nullptr;
             SArena* LayoutArena = nullptr;
             SArray<Block> Blocks = {};
-            SArray<TextView> Urls = {};
+            SArray<Resource> Resources = {};
             u32 NextBlockId = 1;
             u64 Revision = 0;
             size_t LiveDataBytes = 0;
             Selection Sel = {};
-            u8 TypingMarks = 0;
-            u32 TypingUrlId = UINT32_MAX;
+            TextStyle Typing = {};
             u8 HasTypingMarks : 1 = false;
             SArray<HistoryEntry> UndoStack = {};
             u32 UndoPos = 0;
@@ -386,7 +402,7 @@ namespace UI::MarkdownCore
             u8 QuoteDepth = 0;
             u8 ListDepth = 0;
             u8 Marks = 0;
-            u32 LinkUrlId = UINT32_MAX;
+            u32 LinkId = UINT32_MAX;
             bool TaskChecked = false;
             bool InTable = false;
         };
@@ -404,9 +420,10 @@ namespace UI::MarkdownCore
         void Init(Doc* doc);
         void Release(Doc* doc);
 
-        const SChar* UrlOf(const Doc& doc, u32 urlId);
+        const SChar* UrlOf(const Doc& doc, u32 linkId);
 
         void Parse(Doc* doc, const SChar* markdown, u32 length);
+        void Append(Doc* doc, const SChar* text, u32 length);
         SString Serialize(const Doc& doc, SArena* arena);
         const SChar* CachedMarkdown(Doc* doc, u32* outLength = nullptr);
 
@@ -427,7 +444,7 @@ namespace UI::MarkdownCore
 
         bool InsertText(Doc* doc, const SChar* text, u32 length, bool applyInputRules = true);
         bool InsertNewline(Doc* doc, bool shift = false);
-        bool Delete(Doc* doc, bool forward, Input::Unit unit = Input::Unit::Char);
+        bool Delete(Doc* doc, bool forward, Input::Unit unit = Input::Unit::Char, const Theme* theme = nullptr);
         bool HandleTab(Doc* doc, bool shift);
         bool ToggleMark(Doc* doc, u8 mark);
         bool SetLink(Doc* doc, const SChar* url, u32 urlLen, const SChar* text = nullptr, u32 textLen = 0);
@@ -454,7 +471,7 @@ namespace UI::MarkdownCore
         void VisibleBlockRange(const Doc& doc, f32 scrollY, f32 viewportHeight, u32* outFirst, u32* outLast);
         Rect32 BlockRect(const Doc& doc, u32 blockIndex, Rect32 contentOrigin, f32 scrollY);
         Rect32 CaretRect(Doc* doc, Pos pos, const Theme& theme, Rect32 contentOrigin, f32 scrollY);
-        HitResult HitTest(Doc* doc, Point32 point, const Theme& theme, const RenderCallbacks& callbacks, Rect32 contentOrigin, f32 scrollY);
+        HitResult HitTest(Doc* doc, Point32 point, const Theme& theme, Rect32 contentOrigin, f32 scrollY);
         void Navigate(Doc* doc, const Input::NavigateInfo& nav, const Theme& theme, f32 viewportHeight);
         void SelectWordAt(Doc* doc, Pos pos);
         void SelectBlockAt(Doc* doc, u32 blockIndex);

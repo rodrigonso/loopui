@@ -5,7 +5,7 @@
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/controls/text_editor.h"
 #include "loopui/ui/components/controls/calendar.h"
-#include "loopui/ui/components/controls/markdown.h"
+#include "loopui/ui/components/composites/fields/markdown.h"
 #include "loopui/ui/components/controls/radio_group.h"
 #include "loopui/ui/components/controls/slider.h"
 #include "loopui/ui/components/controls/split_view.h"
