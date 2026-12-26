@@ -208,10 +208,6 @@ $cachedHotReload = if (Test-Path -LiteralPath $cachePath -PathType Leaf) {
     $match = Select-String -LiteralPath $cachePath -Pattern '^LOOPUI_HOT_RELOAD:BOOL=(.*)$' | Select-Object -First 1
     if ($match) { $match.Matches[0].Groups[1].Value }
 }
-$cachedCompileCommands = if (Test-Path -LiteralPath $cachePath -PathType Leaf) {
-    $match = Select-String -LiteralPath $cachePath -Pattern '^CMAKE_EXPORT_COMPILE_COMMANDS:[^=]+=(.*)$' | Select-Object -First 1
-    if ($match) { $match.Matches[0].Groups[1].Value }
-}
 $cachedSdkDir = if (Test-Path -LiteralPath $cachePath -PathType Leaf) {
     $match = Select-String -LiteralPath $cachePath -Pattern '^LoopUI_DIR:[^=]+=(.*)$' | Select-Object -First 1
     if ($match) { $match.Matches[0].Groups[1].Value }
@@ -231,13 +227,18 @@ function Sync-CompileCommands {
         }
     }
     $temp = "$destination.tmp.$PID"
-    Copy-Item -LiteralPath $source -Destination $temp -Force
-    Move-Item -LiteralPath $temp -Destination $destination -Force
+    try {
+        Copy-Item -LiteralPath $source -Destination $temp -Force
+        Move-Item -LiteralPath $temp -Destination $destination -Force
+    } catch {
+        Write-Warning "Could not update $($destination): $($_.Exception.Message)"
+        Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
+    }
 }
 
 Push-Location $sourceRoot
 try {
-    if ($ConfigureOnly -or -not $configured -or $cachedHotReload -ne $hotReloadValue -or $cachedCompileCommands -ne 'ON' -or $sdkChanged) {
+    if ($ConfigureOnly -or -not $configured -or $cachedHotReload -ne $hotReloadValue -or $sdkChanged) {
         $toolchain = Join-Path $frameworkRoot 'cmake\toolchains\windows-llvm.cmake'
         $cmakeArch = if ($architectureName -eq 'x64') { 'x64' } else { 'ARM64' }
         $cfgArgs = @(
@@ -245,7 +246,6 @@ try {
             '-B', $buildRoot,
             '-G', 'Ninja Multi-Config',
             '-DCMAKE_CONFIGURATION_TYPES=Debug;Release',
-            '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
             "-DCMAKE_TOOLCHAIN_FILE=$toolchain",
             "-DLOOPUI_ARCH=$cmakeArch",
             "-DCMAKE_MAKE_PROGRAM=$ninja",
@@ -258,7 +258,6 @@ try {
         if ($Cli) { $cfgArgs += "-DLOOPUI_CLI=$Cli" }
         & $cmake @cfgArgs
         Stop-OnFailure 'CMake configure'
-        Sync-CompileCommands
     }
 
     if (-not $ConfigureOnly) {
@@ -266,7 +265,10 @@ try {
         if ($Target) { $buildArguments += @('--target') + $Target }
         if ($KeepGoing) { $buildArguments += @('--', '-k', '0') }
         & $cmake @buildArguments
-        Sync-CompileCommands
+    }
+
+    Sync-CompileCommands
+    if (-not $ConfigureOnly) {
         Stop-OnFailure 'The build'
     }
 
