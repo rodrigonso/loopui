@@ -79,6 +79,18 @@ sdk_changed=0
 if [ "$repo_root" != "$framework_root" ] && [ "$cached_sdk_dir" != "$sdk_cmake_dir" ]; then
     sdk_changed=1
 fi
+sync_compile_commands() {
+    src="$build_root/compile_commands.json"
+    dst="$repo_root/build/compile_commands.json"
+    [ -f "$src" ] || return 0
+    if [ ! -f "$dst" ] || ! cmp -s "$src" "$dst"; then
+        tmp="$dst.tmp.$$"
+        if ! { cp -p "$src" "$tmp" && mv -f "$tmp" "$dst"; }; then
+            echo "Warning: could not update $dst" >&2
+            rm -f "$tmp"
+        fi
+    fi
+}
 if [ "$configure_only" -eq 1 ] || [ ! -f "$build_root/build-$configuration.ninja" ] ||
     [ "$cached_hot_reload" != "$hot_reload" ] || [ "$sdk_changed" -eq 1 ]; then
     set -- -S "$repo_root" -B "$build_root" -G "Ninja Multi-Config" \
@@ -97,6 +109,7 @@ if [ "$configure_only" -eq 1 ] || [ ! -f "$build_root/build-$configuration.ninja
     fi
     cmake "$@"
 fi
+build_rc=0
 if [ "$configure_only" -eq 0 ]; then
     set -- --build "$build_root" --config "$configuration"
     if [ -n "$targets" ]; then
@@ -105,8 +118,10 @@ if [ "$configure_only" -eq 0 ]; then
     if [ "$keep_going" -eq 1 ]; then
         set -- "$@" -- -k 0
     fi
-    cmake "$@"
+    cmake "$@" || build_rc=$?
 fi
+sync_compile_commands
+[ "$build_rc" -eq 0 ] || exit "$build_rc"
 if [ "$run_tests" -eq 1 ]; then
     [ "$configure_only" -eq 0 ] || usage
     jobs=$(sysctl -n hw.ncpu 2>/dev/null || echo 4)

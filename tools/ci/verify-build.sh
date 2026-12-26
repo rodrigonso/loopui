@@ -36,7 +36,8 @@ fail() {
 }
 
 for output in "$library" "$executable" "$dsym_binary" "$plist" \
-    "$resources/app.icns" "$resources/assets/logo.png" "$metal_dir/LoopUI.metallib" "$metal_dir/loopui_metallib.h"; do
+    "$resources/app.icns" "$resources/assets/logo.png" "$metal_dir/LoopUI.metallib" "$metal_dir/loopui_metallib.h" \
+    "$repo_root/build/compile_commands.json"; do
     [ -s "$output" ] || fail "missing or empty output: $output"
 done
 [ -s "$cache" ] || fail "missing CMake cache: $cache"

@@ -215,6 +215,27 @@ $cachedSdkDir = if (Test-Path -LiteralPath $cachePath -PathType Leaf) {
 $sdkCmakeDir = (Join-Path $frameworkRoot 'cmake') -replace '\\', '/'
 $sdkChanged = ($sourceRoot -ne $frameworkRoot) -and ($cachedSdkDir -ne $sdkCmakeDir)
 
+function Sync-CompileCommands {
+    $source = Join-Path $buildRoot 'compile_commands.json'
+    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { return }
+    $destination = Join-Path $sourceRoot 'build\compile_commands.json'
+    $sourceInfo = Get-Item -LiteralPath $source
+    if (Test-Path -LiteralPath $destination -PathType Leaf) {
+        $destInfo = Get-Item -LiteralPath $destination
+        if ($destInfo.LastWriteTimeUtc -eq $sourceInfo.LastWriteTimeUtc -and $destInfo.Length -eq $sourceInfo.Length) {
+            return
+        }
+    }
+    $temp = "$destination.tmp.$PID"
+    try {
+        Copy-Item -LiteralPath $source -Destination $temp -Force
+        Move-Item -LiteralPath $temp -Destination $destination -Force
+    } catch {
+        Write-Warning "Could not update $($destination): $($_.Exception.Message)"
+        Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
+    }
+}
+
 Push-Location $sourceRoot
 try {
     if ($ConfigureOnly -or -not $configured -or $cachedHotReload -ne $hotReloadValue -or $sdkChanged) {
@@ -244,6 +265,10 @@ try {
         if ($Target) { $buildArguments += @('--target') + $Target }
         if ($KeepGoing) { $buildArguments += @('--', '-k', '0') }
         & $cmake @buildArguments
+    }
+
+    Sync-CompileCommands
+    if (-not $ConfigureOnly) {
         Stop-OnFailure 'The build'
     }
 

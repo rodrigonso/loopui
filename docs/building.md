@@ -47,6 +47,9 @@ don't unless you ask.
 You can also use the CMake presets, such as `cmake --preset windows-x64` then
 `cmake --build --preset windows-x64-debug`. On macOS they are `macos-arm64` and `macos-arm64-debug`.
 
+`build.ps1`, `build.sh` and `loopui build` export `build/compile_commands.json` for `clangd` and other
+IDEs. Preset builds only write it to `build/cmake/<preset>`.
+
 ## Shaders
 
 Shaders are written in WGSL and compiled by [LoopShader](../tools/loopshader/README.md) for both

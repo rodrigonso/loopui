@@ -10,6 +10,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Added
+
+- Builds export `build/compile_commands.json` for `clangd` and other IDEs.
+
 ## [0.8.1] - 2026-12-23
 
 ### Added
