@@ -47,7 +47,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - Undo restores `Markdown` list numbers, and updates the language shown above a code block.
 - Large `Markdown` tables paint only their visible rows in WYSIWYG mode.
 - `Markdown` WYSIWYG no longer draws a code block's language twice while you edit the block.
-- An agent driving an attached app is no longer interrupted when the app's window loses focus.
+- An agent driving an attached app is no longer interrupted when the app's window loses focus, or when a key or
+  button pressed in another window is released over it.
+- An agent driving an attached app no longer stays locked out after a key's release is lost, such as after Cmd+C on
+  macOS.
 - Popovers near the window's bottom edge open above their anchor instead of shrinking.
 
 ## [0.8.1] - 2026-12-23
