@@ -1,6 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/internal/markdown_core.h"
 #include "loopui/core/perf_internal.h"
+#include "loopui/ui/components/internal/component.h"
 
 namespace UI::MarkdownCore
 {
@@ -22,6 +23,13 @@ namespace UI::MarkdownCore
         {
             return IsAsciiPunctuation(c) || (c >= 0xA1 && c <= 0xBF && c != 0xAA && c != 0xB5 && c != 0xBA) || (c >= 0x2010 && c <= 0x205E)
                 || (c >= 0x20A0 && c <= 0x2BFF) || (c >= 0x3001 && c <= 0x3011) || (c >= 0xFF01 && c <= 0xFF0F);
+        }
+
+        bool Contains(const SChar* set, SChar c)
+        {
+            for (; *set; ++set)
+                if (*set == c) return true;
+            return false;
         }
 
         u32 RunLength(const SChar* text, u32 at, u32 end)
@@ -130,6 +138,116 @@ namespace UI::MarkdownCore
             return count;
         }
 
+        namespace HtmlSyntax
+        {
+            struct Section
+            {
+                const SChar* Open = nullptr;
+                const SChar* Close = nullptr;
+            };
+            constexpr Section c_sections[] = {
+                { S("<!--"), S("-->") }, { S("<?"), S("?>") }, { S("<![CDATA["), S("]]>") }, { S("<!"), S(">") },
+                { S("<script"), S("</script>") }, { S("<pre"), S("</pre>") }, { S("<style"), S("</style>") }, { S("<textarea"), S("</textarea>") },
+            };
+            constexpr u8 c_inlineSections = 4;
+            constexpr u8 c_element = (u8)LoopUI::ArrayCount(c_sections) + 1;
+            constexpr const SChar* c_elements[] = {
+                S("address"), S("article"), S("aside"), S("base"), S("basefont"), S("blockquote"), S("body"), S("caption"), S("center"), S("col"),
+                S("colgroup"), S("dd"), S("details"), S("dialog"), S("dir"), S("div"), S("dl"), S("dt"), S("fieldset"), S("figcaption"),
+                S("figure"), S("footer"), S("form"), S("frame"), S("frameset"), S("h1"), S("h2"), S("h3"), S("h4"), S("h5"), S("h6"), S("head"),
+                S("header"), S("hr"), S("html"), S("iframe"), S("legend"), S("li"), S("link"), S("main"), S("menu"), S("menuitem"), S("nav"),
+                S("noframes"), S("ol"), S("optgroup"), S("option"), S("p"), S("param"), S("search"), S("section"), S("summary"), S("table"),
+                S("tbody"), S("td"), S("tfoot"), S("th"), S("thead"), S("title"), S("tr"), S("track"), S("ul"),
+            };
+
+            bool IsNameChar(SChar c) { return SChar_IsLetterAscii(c) || SChar_IsDigitAscii(c); }
+
+            bool StartsWith(const SChar* text, u32 at, u32 end, const SChar* literal)
+            {
+                const u32 length = SStr_Length(literal);
+                return at + length <= end && SStr_EqualsCountedIgnoreCaseAscii(text + at, length, literal, length);
+            }
+
+            u32 CloseEnd(const SChar* text, u32 at, u32 end, u8 section)
+            {
+                const SChar* close = c_sections[section - 1].Close;
+                for (; at < end; ++at)
+                    if (StartsWith(text, at, end, close)) return at + SStr_Length(close);
+                return 0;
+            }
+
+            u8 SectionAt(const SChar* text, u32 at, u32 end)
+            {
+                for (u8 i = 0; i < LoopUI::ArrayCount(c_sections); ++i)
+                {
+                    const SChar* open = c_sections[i].Open;
+                    if (!StartsWith(text, at, end, open)) continue;
+                    const u32 next = at + SStr_Length(open);
+                    const SChar after = next < end ? text[next] : u'\n';
+                    const bool named = i >= c_inlineSections;
+                    const bool declaration = i + 1 == c_inlineSections;
+                    if (named ? IsSpace(after) || after == u'>' : !declaration || SChar_IsLetterAscii(after)) return i + 1;
+                }
+                return 0;
+            }
+
+            u8 BlockAt(const SChar* text, u32 at, u32 end)
+            {
+                if (at >= end || text[at] != u'<') return 0;
+                if (const u8 section = SectionAt(text, at, end)) return section;
+                const u32 name = at + 1 + StartsWith(text, at, end, S("</"));
+                u32 stop = name;
+                while (stop < end && IsNameChar(text[stop])) ++stop;
+                if (stop < end && !IsSpace(text[stop]) && text[stop] != u'>' && !StartsWith(text, stop, end, S("/>"))) return 0;
+                for (const SChar* element : c_elements)
+                    if (SStr_EqualsCountedIgnoreCaseAscii(text + name, stop - name, element, SStr_Length(element))) return c_element;
+                return 0;
+            }
+
+            u32 TagEnd(const SChar* text, u32 at, u32 end)
+            {
+                const u8 section = SectionAt(text, at, end);
+                if (section && section <= c_inlineSections) return max(at, CloseEnd(text, at + 2, end, section));
+                const bool closing = StartsWith(text, at, end, S("</"));
+                u32 next = at + 1 + closing;
+                if (text[at] != u'<' || next >= end || !SChar_IsLetterAscii(text[next])) return at;
+                while (next < end && (IsNameChar(text[next]) || text[next] == u'-')) ++next;
+                const auto skipSpace = [&]()
+                {
+                    const u32 from = next;
+                    while (next < end && IsSpace(text[next])) ++next;
+                    return next > from;
+                };
+                while (skipSpace() && !closing && next < end && (SChar_IsLetterAscii(text[next]) || Contains(S("_:"), text[next])))
+                {
+                    while (next < end && (IsNameChar(text[next]) || Contains(S("_:.-"), text[next]))) ++next;
+                    const u32 name = next;
+                    skipSpace();
+                    if (next == end || text[next] != u'=')
+                    {
+                        next = name;
+                        continue;
+                    }
+                    ++next;
+                    skipSpace();
+                    if (next == end) return at;
+                    const u32 value = next;
+                    const SChar quote = text[value];
+                    if (Contains(S("\"'"), quote))
+                    {
+                        do ++next; while (next < end && text[next] != quote);
+                        if (next == end) return at;
+                        ++next;
+                        continue;
+                    }
+                    while (next < end && !IsSpace(text[next]) && !Contains(S("\"'=<>`"), text[next])) ++next;
+                    if (next == value) return at;
+                }
+                if (!closing && next < end && text[next] == u'/') ++next;
+                return next < end && text[next] == u'>' ? next + 1 : at;
+            }
+        }
+
         namespace Blocks
         {
             struct Cursor
@@ -187,8 +305,11 @@ namespace UI::MarkdownCore
 
             bool IsOpenTable(const Line& line) { return line.Kind == BlockKind::TableDelimiter || line.Kind == BlockKind::TableRow; }
 
+            u8 OpenHtml(const Line& line) { return line.Kind == BlockKind::Html ? line.Level : 0; }
+
             bool SameState(const Line& a, const Line& b)
             {
+                if (OpenHtml(a) != OpenHtml(b)) return false;
                 if (a.Depth != b.Depth || a.EmptyItem != b.EmptyItem || IsOpenFence(a) != IsOpenFence(b) || IsOpenTable(a) != IsOpenTable(b)) return false;
                 if (IsParagraphText(a) || IsParagraphText(b) || (a.Kind == BlockKind::Code) != (b.Kind == BlockKind::Code)) return false;
                 if (IsOpenFence(a) && (a.FenceChar != b.FenceChar || a.Level != b.Level || a.FenceIndent != b.FenceIndent)) return false;
@@ -405,6 +526,15 @@ namespace UI::MarkdownCore
                 line->TextEnd = line->Length;
             }
 
+            void ReadHtml(Line* line, const Cursor& cursor, u8 section)
+            {
+                line->Kind = BlockKind::Html;
+                line->PrefixEnd = line->TextStart = cursor.Position;
+                line->TextEnd = line->Length;
+                const bool ends = section != HtmlSyntax::c_element && HtmlSyntax::CloseEnd(cursor.Text, cursor.Position, cursor.Length, section);
+                line->Level = ends ? 0 : section;
+            }
+
             void ReadTask(Line* line, Cursor* cursor)
             {
                 const SChar mark = cursor->Peek(1);
@@ -446,6 +576,12 @@ namespace UI::MarkdownCore
                 };
                 keepContainers(matched);
                 if (all && IsOpenFence(before)) return ReadFenced(before, &line, cursor, unfinished);
+                const u8 openHtml = all ? OpenHtml(before) : 0;
+                if (openHtml && (openHtml != HtmlSyntax::c_element || !cursor.IsBlankAhead()))
+                {
+                    line.Continues = true;
+                    return ReadHtml(&line, cursor, openHtml);
+                }
 
                 const bool paragraphOpen = before.Kind == BlockKind::Paragraph;
                 const auto finish = [&](BlockKind kind)
@@ -483,6 +619,7 @@ namespace UI::MarkdownCore
                         continue;
                     }
                     if (OpenHeading(&line, mark) || OpenFence(&line, mark, indent)) return;
+                    if (const u8 section = HtmlSyntax::BlockAt(mark.Text, mark.Position, mark.Length)) return ReadHtml(&line, cursor, section);
                     if (interrupts && all)
                     {
                         Line* previous = lines->Data + index - 1;
@@ -812,6 +949,7 @@ namespace UI::MarkdownCore
                 u32 LastDelimiter = c_none;
                 u32 InsideLink = 0;
                 u64 MissingCodeEnds = 0;
+                u32 MissingHtmlEnds = 0;
 
                 SChar At(u32 at) const { return at < Length ? Text[at] : (SChar)u'\n'; }
 
@@ -1051,9 +1189,21 @@ namespace UI::MarkdownCore
                         if (Text[end] == u':' && end > at + 2) scheme = scheme || SChar_IsLetterAscii(Text[at + 1]);
                         if (Text[end] == u'@' && end > at + 1) address = true;
                     }
-                    if (At(end) != u'>' || (!scheme && !address)) return at + 1;
-                    PushAutolink(at, at + 1, end, end + 1);
-                    return end + 1;
+                    if (At(end) == u'>' && (scheme || address))
+                    {
+                        PushAutolink(at, at + 1, end, end + 1);
+                        return end + 1;
+                    }
+                    const u8 section = HtmlSyntax::SectionAt(Text, at, Length);
+                    const u32 sectionBit = section <= HtmlSyntax::c_inlineSections ? 1u << section >> 1 : 0;
+                    const u32 tagEnd = MissingHtmlEnds & sectionBit ? at : HtmlSyntax::TagEnd(Text, at, Length);
+                    if (tagEnd == at)
+                    {
+                        MissingHtmlEnds |= sectionBit;
+                        return at + 1;
+                    }
+                    SArray_Push(&Items, { InlineKind::Html, 0, at, at, tagEnd, tagEnd });
+                    return tagEnd;
                 }
 
                 u32 ReadBareUrl(u32 at)
@@ -1283,7 +1433,7 @@ namespace UI::MarkdownCore
             {
                 const bool hidden = line.Kind == BlockKind::Heading && !line.Setext && line.TextStart > line.PrefixEnd + line.Level;
                 if (hidden || line.Task) return line.TextStart;
-                return line.Depth || line.Kind == BlockKind::Code ? line.PrefixEnd : 0;
+                return line.Depth || line.Kind == BlockKind::Code || line.Kind == BlockKind::Html ? line.PrefixEnd : 0;
             }
 
             bool IsSpan(const Inline& item) { return item.Kind != InlineKind::Escape && item.Kind != InlineKind::Entity; }
@@ -1304,7 +1454,7 @@ namespace UI::MarkdownCore
 
             bool IsHidden(const SChar* text, const InlineBlock& inlines, const Inline& item)
             {
-                return item.TextStart != item.TextEnd && !IsUnfinished(text, inlines, item);
+                return item.Kind != InlineKind::Html && item.TextStart != item.TextEnd && !IsUnfinished(text, inlines, item);
             }
 
             TextRange HiddenRun(const SChar* text, const InlineBlock& inlines, u32 offset)
@@ -1386,7 +1536,8 @@ namespace UI::MarkdownCore
 
             bool IsText(const Line& line)
             {
-                return line.Kind == BlockKind::Paragraph || line.Kind == BlockKind::Heading || line.Kind == BlockKind::Code;
+                return line.Kind == BlockKind::Paragraph || line.Kind == BlockKind::Heading || line.Kind == BlockKind::Code
+                    || line.Kind == BlockKind::Html;
             }
 
             bool IsPast(const Line& line, u32 offset)
@@ -1551,6 +1702,125 @@ namespace UI::MarkdownCore
         return out.Data;
     }
 
+    u16 Typography::CodeSizeAt(u16 fontSize) const
+    {
+        return max((u16)1, (u16)((f32)fontSize * (f32)CodeSize / (f32)max(Font.Size, (u16)1) + 0.5f));
+    }
+
+    namespace Style
+    {
+        f32 HeadingSize(u32 level)
+        {
+            constexpr f32 c_sizes[] = { 1.7f, 1.4f, 1.2f, 1.05f, 1.0f, 0.92f };
+            return c_sizes[clamp(level, 1u, 6u) - 1];
+        }
+
+        f32 SpaceAbove(bool heading, bool belowHeading, bool apart, bool nested)
+        {
+            if (heading) return 1.2f;
+            if (belowHeading) return 0.5f;
+            if (apart) return 0.8f;
+            return nested ? 0.25f : 0.5f;
+        }
+
+        void ApplyCode(TextSpan* span, const Typography& type, u16 fontSize)
+        {
+            span->FontFamily = type.CodeFont;
+            span->FontSize = type.CodeSizeAt(fontSize);
+            span->BackgroundColor = Theme::GetColor(Theme::ColorToken::SurfaceSubtle);
+            span->CornerRadius = Sp(Theme::Spacing::XS);
+            span->HorizontalPadding = Sp(Theme::Spacing::XXS);
+        }
+
+        void ApplyLink(TextSpan* span, bool active)
+        {
+            const Color accent = Theme::GetColor(Theme::ColorToken::Accent);
+            span->TextColor = accent;
+            span->Decorations = (u8)(span->Decorations.Or(0) | (u8)Renderer::TextDecoration_Underline);
+            span->DecorationColor = active ? accent : Theme::GetColor(Theme::ColorToken::TextMuted);
+        }
+
+        static i32 MarkerRight(const Rect32& indent, const Typography& type) { return indent.Right - type.Em(0.45f); }
+
+        Rect32 TaskBox(const Rect32& indent, const Typography& type)
+        {
+            const i32 size = type.Em(1.0f);
+            const i32 right = MarkerRight(indent, type);
+            const i32 top = (indent.Top + indent.Bottom - size) / 2;
+            return { right - size, top, right, top + size };
+        }
+
+        void DrawMarker(const Container& item, Opt<bool> checked, Rect32 indent, const Typography& type)
+        {
+            if (checked)
+            {
+                const Rect32 box = TaskBox(indent, type);
+                const u16 radius = Sp(3);
+                if (*checked)
+                {
+                    Renderer::FillRect(box, Theme::GetColor(Theme::ColorToken::Accent), radius, radius, radius, radius);
+                    Renderer::DrawIcon(Icons::Id::Checkmark, box, Theme::GetColor(Theme::ColorToken::AccentForeground), type.Em(0.8f));
+                }
+                else Renderer::DrawRect(box, Theme::GetColor(Theme::ColorToken::BorderStrong), 1, radius, radius, radius, radius);
+                return;
+            }
+            const Color color = Theme::GetColor(Theme::ColorToken::TextSecondary);
+            indent.Right = MarkerRight(indent, type);
+            if (item.Kind == ContainerKind::Bullet)
+            {
+                const f32 radius = (f32)type.Font.Size * 0.17f;
+                Renderer::FillEllipse((f32)indent.Right - radius * 2.0f, (f32)(indent.Top + indent.Bottom) * 0.5f, radius, radius, color);
+                return;
+            }
+            SChar number[16] = {};
+            SStr_Format(number, item.Parenthesis ? S("%u)") : S("%u."), (u32)item.Number);
+            Renderer::DrawString(SString_FromCStr(GetArena(), number), indent, color, type.Font, Renderer::TextAlign::MiddleRight);
+        }
+
+        void DrawQuoteBar(i32 left, i32 top, i32 bottom)
+        {
+            Renderer::FillRect({ left, top, left + Sp(3), bottom }, Theme::GetColor(Theme::ColorToken::BorderStrong));
+        }
+
+        void DrawRule(const Rect32& row)
+        {
+            const i32 middle = (row.Top + row.Bottom) / 2;
+            Renderer::FillRect({ row.Left, middle, row.Right, middle + 1 }, Theme::GetColor(Theme::ColorToken::BorderStrong));
+        }
+
+        void DrawCodePanel(const Rect32& rect, const Typography& type, const SChar* language, u32 length)
+        {
+            const u16 radius = ControlCornerRadius();
+            Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::SurfaceSunken), radius, radius, radius, radius);
+            Renderer::DrawRect(rect, Theme::GetColor(Theme::ColorToken::Border), 1, radius, radius, radius, radius);
+            if (!type.CodeHeader || !length) return;
+            const i32 padding = type.Em(CodePadding);
+            Renderer::FontSpec font = type.Font;
+            font.Size = Em(Theme::Type::Caption);
+            Renderer::DrawString(SString_Make(GetArena(), length + 1, language, length),
+                { rect.Left + padding, rect.Top, rect.Right - padding - type.CodeHeader, rect.Top + type.CodeHeader },
+                Theme::GetColor(Theme::ColorToken::TextSecondary), font, Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+        }
+
+        void DrawPicture(::Image::Handle image, const Rect32& rect, const Typography& type, const SChar* label, u32 length, bool selected)
+        {
+            const u16 radius = ControlCornerRadius();
+            if (::Image::GetInfo(image).Status == ::Image::Status::Ready)
+            {
+                Renderer::PushClipRect(rect, radius, radius, radius, radius);
+                Renderer::DrawImage(image, { (f32)rect.Left, (f32)rect.Top, (f32)rect.Right, (f32)rect.Bottom });
+                Renderer::PopClipRect();
+            }
+            else
+            {
+                Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::SurfaceSunken), radius, radius, radius, radius);
+                Renderer::DrawString(SString_Make(GetArena(), length + 1, label, length), rect, Theme::GetColor(Theme::ColorToken::TextSecondary),
+                    type.Font, Renderer::TextAlign::Center, Renderer::TextOverflow::Ellipsis);
+            }
+            if (selected) Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::Selection), radius, radius, radius, radius);
+        }
+    }
+
     namespace Wysiwyg
     {
         static u32 AddResource(Doc* doc, const Resource& resource);
@@ -1558,7 +1828,34 @@ namespace UI::MarkdownCore
         static const Resource& ResourceOf(const Doc& doc, u32 id);
         static Pos ClampPos(const Doc& doc, Pos pos);
         static void NormalizeSelection(Doc* doc);
-        static u32 StepOffset(Doc* doc, Pos pos, Input::Unit unit, bool forward, const Theme* theme);
+        static u32 StepOffset(Doc* doc, Pos pos, Input::Unit unit, bool forward, const Typography* type);
+
+        Nesting Nesting::OuterQuotes() const
+        {
+            u32 depth = Depth;
+            while (depth && IsList(depth - 1)) --depth;
+            return Outer(depth);
+        }
+
+        u32 Nesting::SharedDepth(const Nesting& other) const
+        {
+            const u32 limit = min(Depth, other.Depth);
+            u32 depth = 0;
+            while (depth < limit && IsList(depth) == other.IsList(depth)) ++depth;
+            return depth;
+        }
+
+        void Nesting::InsertQuote(u32 level)
+        {
+            ListBits = (u8)(Outer(level).ListBits | (ListBits >> level) << (level + 1));
+            ++Depth;
+        }
+
+        void Nesting::RemoveQuote(u32 level)
+        {
+            ListBits = (u8)(Outer(level).ListBits | (ListBits >> (level + 1)) << level);
+            --Depth;
+        }
 
         namespace
         {
@@ -1585,16 +1882,18 @@ namespace UI::MarkdownCore
 
             namespace DocOps
             {
-                constexpr size_t c_compactSlack = 512u * 1024u;
+                constexpr size_t c_dataSlack = 512u * 1024u;
+                constexpr size_t c_layoutSlack = 64u * 1024u;
 
                 bool IsListKind(NodeKind kind) { return kind == NodeKind::BulletItem || kind == NodeKind::OrderedItem || kind == NodeKind::TaskItem; }
                 bool IsAtomicKind(NodeKind kind) { return kind == NodeKind::Rule || kind == NodeKind::Image; }
                 bool HasRichContent(NodeKind kind) { return !IsAtomicKind(kind) && kind != NodeKind::Table; }
-                bool HoldsMarks(NodeKind kind) { return !IsAtomicKind(kind) && kind != NodeKind::CodeBlock; }
+                bool IsVerbatim(NodeKind kind) { return kind == NodeKind::CodeBlock || kind == NodeKind::Html; }
+                bool HoldsMarks(NodeKind kind) { return !IsAtomicKind(kind) && !IsVerbatim(kind); }
                 bool IsEmptyParagraph(const Block& b) { return b.Kind == NodeKind::Paragraph && !b.Content.Length; }
                 bool IsTightList(const Block& prev, const Block& cur)
                 {
-                    return IsListKind(prev.Kind) && IsListKind(cur.Kind) && prev.QuoteDepth == cur.QuoteDepth;
+                    return IsListKind(prev.Kind) && IsListKind(cur.Kind) && prev.Path.OuterQuotes() == cur.Path.OuterQuotes();
                 }
 
                 void EnsureArenas(Doc* doc)
@@ -1697,9 +1996,9 @@ namespace UI::MarkdownCore
                     for (u32 i = 0; i < count; ++i) out[i] = CloneBlock(arena, blocks[i]);
                     return out;
                 }
-                void MaybeCompact(Doc* doc)
+                void CompactData(Doc* doc)
                 {
-                    if (doc->DataArena->Used <= doc->LiveDataBytes * 2 + c_compactSlack) return;
+                    if (doc->DataArena->Used <= doc->LiveDataBytes * 2 + c_dataSlack) return;
                     SArena* next = SArena_Create({ .Name = "wysiwyg data", .Trim = SArenaTrim::Decommit });
                     for (u32 i = 0; i < doc->Resources.Count; ++i) doc->Resources.Data[i] = CopyResource(next, doc->Resources.Data[i]);
                     for (u32 i = 0; i < doc->Blocks.Count; ++i) doc->Blocks.Data[i] = CloneBlock(next, doc->Blocks.Data[i]);
@@ -1713,12 +2012,27 @@ namespace UI::MarkdownCore
                     SArena_Release(doc->DataArena);
                     doc->DataArena = next;
                 }
+                void CompactLayouts(Doc* doc)
+                {
+                    if (doc->LayoutArena->Used <= doc->LiveLayoutBytes * 2 + c_layoutSlack) return;
+                    SArena* next = SArena_Create({ .Name = "wysiwyg layout", .Trim = SArenaTrim::Decommit });
+                    for (u32 i = 0; i < doc->Layouts.Count; ++i)
+                    {
+                        BlockLayout& bl = doc->Layouts.Data[i];
+                        if (!bl.Cells) continue;
+                        bl.RowTops = SArena_PushCopy(next, bl.RowTops, bl.RowCount + 1);
+                        bl.ColLefts = SArena_PushCopy(next, bl.ColLefts, bl.ColCount + 1);
+                        bl.Cells = SArena_PushCopy(next, bl.Cells, (size_t)bl.RowCount * bl.ColCount);
+                    }
+                    doc->LiveLayoutBytes = next->Used;
+                    SArena_Release(doc->LayoutArena);
+                    doc->LayoutArena = next;
+                }
 
                 Block MakeEmptyBlock(Doc* doc, NodeKind kind = NodeKind::Paragraph) { return { .Id = doc->NextBlockId++, .Kind = kind }; }
                 Block Beside(const Block& neighbour, Block b)
                 {
-                    b.QuoteDepth = neighbour.QuoteDepth;
-                    b.ListDepth = IsListKind(neighbour.Kind) ? 0 : neighbour.ListDepth;
+                    b.Path = IsListKind(neighbour.Kind) ? neighbour.Path.OuterQuotes() : neighbour.Path;
                     return b;
                 }
                 RichText* EmptyCells(SArena* arena, u32 count)
@@ -1739,8 +2053,9 @@ namespace UI::MarkdownCore
                 TextStyle NormalizeStyle(TextStyle style)
                 {
                     if (!(style.Marks & Mark::Link)) style.LinkId = UINT32_MAX;
-                    if (style.Marks & Mark::Image) style.Marks &= ~Mark::Code;
+                    if (style.Marks & Mark::Image) style.Marks &= ~(Mark::Code | Mark::Html);
                     else style.ImageId = UINT32_MAX;
+                    if (style.Marks & Mark::Code) style.Marks &= ~Mark::Html;
                     return style;
                 }
                 RichText NormalizeSpans(SArena* arena, const SChar* text, u32 length, const SArray<Span>& raw)
@@ -1893,37 +2208,74 @@ namespace UI::MarkdownCore
                     }
                 }
 
-                u32 NestedDepth(const Block& b, u32 openLevels)
+                bool ContinuesNumbering(const Block* previous, const Block& b)
                 {
-                    return min(min((u32)b.ListDepth, openLevels), MaxDepth - (IsListKind(b.Kind) ? 1 : 0));
+                    return previous && previous->Kind == NodeKind::OrderedItem && b.Kind == NodeKind::OrderedItem && previous->Parenthesis == b.Parenthesis;
                 }
+
+                Nesting PathWithin(const Block& b, const Nesting& open)
+                {
+                    const u32 limit = MaxDepth - IsListKind(b.Kind);
+                    Nesting path = {};
+                    bool shared = true;
+                    for (u32 level = 0; level < b.Path.Depth && path.Depth < limit; ++level)
+                    {
+                        const bool list = b.Path.IsList(level);
+                        const bool continues = shared && path.Depth < open.Depth && open.IsList(path.Depth) == list;
+                        if (list && !continues) continue;
+                        shared = continues;
+                        path.Push(list);
+                    }
+                    return path;
+                }
+
+                struct ListWalk
+                {
+                    Nesting Open = {};
+                    const Block* Items[MaxDepth + 1] = {};
+
+                    Nesting Enter(const Block& b)
+                    {
+                        const Nesting path = PathWithin(b, Open);
+                        const u32 shared = path.SharedDepth(Open);
+                        const bool opensQuote = path.Depth > shared;
+                        for (u32 level = shared + !opensQuote; level <= MaxDepth; ++level) Items[level] = nullptr;
+                        return path;
+                    }
+                    void Leave(const Block& b, const Nesting& path, bool blank = false)
+                    {
+                        const bool item = IsListKind(b.Kind);
+                        if (item || !blank) Items[path.Depth] = item ? &b : nullptr;
+                        Open = path;
+                        if (!item) return;
+                        Open.Push(true);
+                        Items[Open.Depth] = nullptr;
+                    }
+                    bool Continues(const Block& b) const
+                    {
+                        ListWalk walk = *this;
+                        const Nesting path = walk.Enter(b);
+                        return ContinuesNumbering(walk.Items[path.Depth], b);
+                    }
+                };
 
                 void RenumberLists(Doc* doc, u32 firstBlock, u32 editedCount)
                 {
-                    const auto inList = [&](u32 i) { return IsListKind(doc->Blocks.Data[i].Kind) || doc->Blocks.Data[i].ListDepth; };
+                    const auto inList = [&](u32 i) { return IsListKind(doc->Blocks.Data[i].Kind) || doc->Blocks.Data[i].Path.ListBits; };
                     u32 start = min(firstBlock, doc->Blocks.Count - 1);
                     while (start && inList(start - 1)) --start;
                     u32 end = min(doc->Blocks.Count, firstBlock + max(1u, editedCount));
                     while (end < doc->Blocks.Count && inList(end)) ++end;
 
-                    u32 next[MaxDepth] = {};
-                    u32 openLevels = 0;
-                    u8 quoteDepth = 0;
+                    ListWalk walk = {};
                     for (u32 i = start; i < end; ++i)
                     {
                         Block& b = doc->Blocks.Data[i];
-                        if (b.QuoteDepth != quoteDepth)
-                        {
-                            openLevels = 0;
-                            next[0] = 0;
-                        }
-                        quoteDepth = b.QuoteDepth;
-                        const u32 depth = NestedDepth(b, openLevels);
-                        openLevels = depth + IsListKind(b.Kind);
-                        const u32 number = b.Kind != NodeKind::OrderedItem ? 0 : next[depth] ? next[depth] : max(1u, b.StartNumber);
-                        if (depth < MaxDepth) next[depth] = number ? number + 1 : 0;
-                        if (depth + 1 < MaxDepth) next[depth + 1] = 0;
-                        if (number) b.Number = number;
+                        const Nesting path = walk.Enter(b);
+                        const Block* previous = walk.Items[path.Depth];
+                        if (b.Kind == NodeKind::OrderedItem)
+                            b.Number = ContinuesNumbering(previous, b) ? previous->Number + 1 : max(1u, b.StartNumber);
+                        walk.Leave(b, path);
                     }
                 }
             }
@@ -1949,8 +2301,7 @@ namespace UI::MarkdownCore
                     for (u32 i = 0; i < newCount && !renumber; ++i)
                     {
                         const Block& prev = doc->Blocks.Data[first + i];
-                        renumber = prev.Kind != blocks[i].Kind || prev.QuoteDepth != blocks[i].QuoteDepth
-                            || prev.ListDepth != blocks[i].ListDepth || prev.StartNumber != blocks[i].StartNumber;
+                        renumber = prev.Kind != blocks[i].Kind || prev.Path != blocks[i].Path || prev.StartNumber != blocks[i].StartNumber;
                     }
                     if (oldCount != newCount && doc->Layouts.Count == doc->Blocks.Count)
                     {
@@ -1993,7 +2344,7 @@ namespace UI::MarkdownCore
                     entry->TimeUs = now;
                     ApplyBlocks(doc, first, oldCount, entry->After, newCount);
                     doc->Sel = after;
-                    DocOps::MaybeCompact(doc);
+                    DocOps::CompactData(doc);
                     return true;
                 }
             }
@@ -2003,12 +2354,6 @@ namespace UI::MarkdownCore
                 constexpr SChar c_unnamedImage = 0xFFFC;
                 constexpr const SChar* c_escaped = S("\\*_~`[]<>&");
 
-                bool Contains(const SChar* set, SChar c)
-                {
-                    for (; *set; ++set)
-                        if (*set == c) return true;
-                    return false;
-                }
                 void Write(SArray<SChar>* out, const SChar* chars, u32 count)
                 {
                     if (!count) return;
@@ -2049,6 +2394,7 @@ namespace UI::MarkdownCore
                     case InlineKind::Emphasis: style.Marks |= Mark::Italic; break;
                     case InlineKind::Strike: style.Marks |= Mark::Strike; break;
                     case InlineKind::Code: style.Marks |= Mark::Code; break;
+                    case InlineKind::Html: style.Marks |= Mark::Html; break;
                     case InlineKind::Link:
                         style.Marks |= Mark::Link;
                         style.LinkId = InternLink(doc, resource());
@@ -2153,11 +2499,7 @@ namespace UI::MarkdownCore
                 bool IsList(const Line& line, u32 depth) { return line.Containers[depth].Kind != ContainerKind::Quote; }
                 void Nest(Block* b, const Line& line, u32 depth)
                 {
-                    for (u32 i = 0; i < depth; ++i)
-                    {
-                        b->QuoteDepth += !IsList(line, i);
-                        b->ListDepth = IsList(line, i) ? b->ListDepth + 1 : 0;
-                    }
+                    for (u32 i = 0; i < depth; ++i) b->Path.Push(IsList(line, i));
                 }
                 Block MakeListItem(Doc* doc, const Line& line, u32 depth)
                 {
@@ -2175,6 +2517,23 @@ namespace UI::MarkdownCore
                     while (end < length && !Contains(S(" \t\n`"), text[end])) ++end;
                     return end;
                 }
+                RichText ReadVerbatim(Doc* doc, const Document& parsed, const SChar* source, u32* at)
+                {
+                    const Line* lines = parsed.Lines.Data;
+                    const SArenaTemp scratch = SArena_BeginScratch(doc->DataArena);
+                    SArray<SChar> text = SArray_Make<SChar>(scratch.Arena, 128);
+                    const BlockKind kind = lines[*at].Kind;
+                    for (const u32 first = *at; *at < parsed.Lines.Count && lines[*at].Kind == kind && (*at == first || lines[*at].Continues); ++*at)
+                    {
+                        const Line& line = lines[*at];
+                        if (*at > first) SArray_Push(&text, u'\n');
+                        Write(&text, source + line.Start + line.TextStart, line.TextEnd - line.TextStart);
+                    }
+                    const RichText out = DocOps::CopyRich(doc->DataArena, text.Data, text.Count);
+                    SArena_EndScratch(scratch);
+                    return out;
+                }
+
                 u32 ParseCodeBlock(Doc* doc, const Document& parsed, const SChar* source, u32 at)
                 {
                     const Line* lines = parsed.Lines.Data;
@@ -2187,16 +2546,18 @@ namespace UI::MarkdownCore
                         b.Language = DocOps::CopyView(doc->DataArena, info, LanguageLength(info, lines[at].TextEnd - lines[at].TextStart));
                         ++at;
                     }
-                    const SArenaTemp scratch = SArena_BeginScratch(doc->DataArena);
-                    SArray<SChar> code = SArray_Make<SChar>(scratch.Arena, 128);
-                    for (const u32 first = at; at < count && lines[at].Kind == BlockKind::Code; ++at)
-                    {
-                        if (at > first) SArray_Push(&code, u'\n');
-                        Write(&code, source + lines[at].Start + lines[at].TextStart, lines[at].TextEnd - lines[at].TextStart);
-                    }
+                    if (at < count && lines[at].Kind == BlockKind::Code) b.Content = ReadVerbatim(doc, parsed, source, &at);
                     if (at < count && lines[at].Kind == BlockKind::FenceClose) ++at;
-                    b.Content = DocOps::CopyRich(doc->DataArena, code.Data, code.Count);
-                    SArena_EndScratch(scratch);
+                    SArray_Push(&doc->Blocks, b);
+                    return at;
+                }
+
+                u32 ParseHtml(Doc* doc, const Document& parsed, const SChar* source, u32 at)
+                {
+                    const Line* lines = parsed.Lines.Data;
+                    Block b = DocOps::MakeEmptyBlock(doc, NodeKind::Html);
+                    Nest(&b, lines[at], lines[at].Depth);
+                    b.Content = ReadVerbatim(doc, parsed, source, &at);
                     SArray_Push(&doc->Blocks, b);
                     return at;
                 }
@@ -2283,6 +2644,7 @@ namespace UI::MarkdownCore
                             break;
                         case BlockKind::FenceOpen:
                         case BlockKind::Code: i = ParseCodeBlock(doc, parsed, source, i); break;
+                        case BlockKind::Html: i = ParseHtml(doc, parsed, source, i); break;
                         case BlockKind::TableHeader: i = ParseTable(doc, &parsed, source, i); break;
                         case BlockKind::Heading:
                         case BlockKind::Paragraph: i = ParseText(doc, &parsed, source, i); break;
@@ -2353,6 +2715,43 @@ namespace UI::MarkdownCore
                         const bool closing = c == u'#' && kind == NodeKind::Heading && EndsText(rich, i + 1);
                         if (leading || closing || Contains(c_escaped, c) || (cell && c == u'|')) SArray_Push(out, u'\\');
                         SArray_Push(out, c);
+                    }
+                }
+                bool EndsTag(const RichText& rich, u32 offset)
+                {
+                    for (u32 i = 0; i < rich.SpanCount; ++i)
+                    {
+                        const Span& s = rich.Spans[i];
+                        if (!(s.Style.Marks & Mark::Html) || s.Start >= offset || s.End < offset) continue;
+                        for (u32 at = s.Start; at < offset;)
+                        {
+                            const u32 next = HtmlSyntax::TagEnd(rich.Text, at, s.End);
+                            if (next == offset) return true;
+                            at = max(at + 1, next);
+                        }
+                    }
+                    return false;
+                }
+                void WriteHtml(const RichText& rich, u32 start, u32 end, NodeKind kind, SArray<SChar>* out)
+                {
+                    const bool cell = kind == NodeKind::Table;
+                    const bool alone = !start && end == rich.Length;
+                    while (start < end)
+                    {
+                        const u32 next = HtmlSyntax::TagEnd(rich.Text, start, end);
+                        const bool opensBlock = !cell && kind != NodeKind::Heading && !alone
+                            && StartsLine(rich.Text, start) && HtmlSyntax::BlockAt(rich.Text, start, end);
+                        if (next == start || opensBlock || (cell && !FitsCell(rich.Text + start, next - start)))
+                        {
+                            WriteEscaped(rich, start, start + 1, kind, out);
+                            ++start;
+                            continue;
+                        }
+                        for (; start < next; ++start)
+                        {
+                            if (cell && rich.Text[start] == u'|') SArray_Push(out, u'\\');
+                            SArray_Push(out, rich.Text[start] == u'\n' ? u' ' : rich.Text[start]);
+                        }
                     }
                 }
                 void WriteCode(const SChar* text, u32 length, bool cell, SArray<SChar>* out)
@@ -2557,6 +2956,7 @@ namespace UI::MarkdownCore
                         openMarks(style);
                         if (code) WriteCode(rich.Text + first, last - first, cell, out);
                         else if (image) WriteImage({ rich.Text + first, last - first }, ResourceOf(doc, style.ImageId), cell, out);
+                        else if (style.Marks & Mark::Html) WriteHtml(rich, first, last, kind, out);
                         else WriteEscaped(rich, first, last, kind, out);
                         written = last;
                     }
@@ -2577,17 +2977,27 @@ namespace UI::MarkdownCore
                         for (u32 n = max(1u, b.Number); n; n /= 10) ++width;
                     return width;
                 }
-                void WritePrefix(const Block& b, u32 indent, SArray<SChar>* out)
+                struct LinePrefix
                 {
-                    for (u8 q = 0; q < b.QuoteDepth; ++q) Write(out, S("> "));
-                    Repeat(out, u' ', indent);
-                }
-                void SerializeTable(const Doc& doc, const Block& b, u32 indent, SArray<SChar>* out)
+                    Nesting Path = {};
+                    const u32* ItemWidths = nullptr;
+
+                    void Write(SArray<SChar>* out, bool blank = false) const
+                    {
+                        const u32 depth = blank ? Path.OuterQuotes().Depth : Path.Depth;
+                        for (u32 level = 0; level < depth; ++level)
+                        {
+                            if (Path.IsList(level)) Repeat(out, u' ', ItemWidths[level]);
+                            else Codec::Write(out, S("> "));
+                        }
+                    }
+                };
+                void SerializeTable(const Doc& doc, const Block& b, const LinePrefix& prefix, SArray<SChar>* out)
                 {
                     const auto startRow = [&]()
                     {
                         SArray_Push(out, u'\n');
-                        WritePrefix(b, indent, out);
+                        prefix.Write(out);
                     };
                     for (u32 r = 0; r < b.Table.RowCount; ++r)
                     {
@@ -2610,33 +3020,50 @@ namespace UI::MarkdownCore
                         }
                     }
                 }
-                void SerializeCode(const Block& b, u32 indent, SArray<SChar>* out)
+                bool OpensHtml(const RichText& text)
+                {
+                    u32 at = 0;
+                    while (at < text.Length && text.Text[at] == u' ') ++at;
+                    return at < 4 && HtmlSyntax::BlockAt(text.Text, at, text.Length);
+                }
+                void WriteLines(const Block& b, const LinePrefix& prefix, SArray<SChar>* out)
+                {
+                    const TextView text = { b.Content.Text, b.Content.Length };
+                    for (u32 i = 0; i < text.Length; ++i)
+                    {
+                        SArray_Push(out, text.Data[i]);
+                        if (text.Data[i] != u'\n') continue;
+                        prefix.Write(out, i + 1 == text.Length || text.Data[i + 1] == u'\n');
+                    }
+                }
+                void SerializeCode(const Block& b, const LinePrefix& prefix, SArray<SChar>* out)
                 {
                     const u32 fence = max(3u, LongestRun(b.Content.Text, b.Content.Length, u'`') + 1);
                     Repeat(out, u'`', fence);
                     Write(out, b.Language);
                     SArray_Push(out, u'\n');
-                    for (u32 start = 0; b.Content.Length && start <= b.Content.Length;)
+                    if (b.Content.Length)
                     {
-                        u32 end = start;
-                        while (end < b.Content.Length && b.Content.Text[end] != u'\n') ++end;
-                        WritePrefix(b, start < end ? indent : 0, out);
-                        Write(out, b.Content.Text + start, end - start);
+                        prefix.Write(out, b.Content.Text[0] == u'\n');
+                        WriteLines(b, prefix, out);
                         SArray_Push(out, u'\n');
-                        start = end + 1;
                     }
-                    WritePrefix(b, indent, out);
+                    prefix.Write(out);
                     Repeat(out, u'`', fence);
                 }
-                void SerializeBlock(const Doc& doc, const Block& b, u32 indent, bool holdsPlace, SArray<SChar>* out)
+                void SerializeBlock(const Doc& doc, const Block& b, const LinePrefix& prefix, bool holdsPlace, SArray<SChar>* out)
                 {
-                    WritePrefix(b, DocOps::IsEmptyParagraph(b) && !holdsPlace ? 0 : indent, out);
+                    prefix.Write(out, DocOps::IsEmptyParagraph(b) && !holdsPlace);
                     switch (b.Kind)
                     {
                     case NodeKind::Rule: Write(out, S("---")); return;
-                    case NodeKind::Table: SerializeTable(doc, b, indent, out); return;
+                    case NodeKind::Table: SerializeTable(doc, b, prefix, out); return;
                     case NodeKind::Image: WriteImage(b.ImageAlt, b.Image, false, out); return;
-                    case NodeKind::CodeBlock: SerializeCode(b, indent, out); return;
+                    case NodeKind::CodeBlock: SerializeCode(b, prefix, out); return;
+                    case NodeKind::Html:
+                        if (!OpensHtml(b.Content)) break;
+                        WriteLines(b, prefix, out);
+                        return;
                     case NodeKind::Heading:
                         Repeat(out, u'#', max((u8)1, min(b.Level, (u8)6)));
                         SArray_Push(out, u' ');
@@ -2655,7 +3082,7 @@ namespace UI::MarkdownCore
                     if (holdsPlace) Write(out, S("&nbsp;"));
                     else SerializeRich(doc, b.Content, b.Kind, out);
                 }
-                bool HoldsPlace(const Block* blocks, u32 count, u32 index, u32 depth, const Block* list)
+                bool HoldsPlace(const Block* blocks, u32 count, u32 index, const DocOps::ListWalk& walk)
                 {
                     const Block& b = blocks[index];
                     if (b.Content.Length == 1 && b.Content.Text[0] == 0xA0) return true;
@@ -2664,46 +3091,50 @@ namespace UI::MarkdownCore
                     if ((!paragraph && !item) || !IsBlank(b.Content)) return false;
                     u32 next = index + 1;
                     while (paragraph && next < count && DocOps::IsEmptyParagraph(blocks[next])) ++next;
-                    const Block* before = item ? &b : list;
-                    if (next == count || !before || blocks[next].QuoteDepth != before->QuoteDepth) return false;
+                    if (next == count) return false;
                     const Block& after = blocks[next];
-                    if (item) return (after.Kind == NodeKind::Paragraph || after.Kind == NodeKind::Image) && after.ListDepth > depth;
-                    return before->Kind == NodeKind::OrderedItem && after.Kind == NodeKind::OrderedItem
-                        && before->Parenthesis == after.Parenthesis && after.ListDepth >= depth;
+                    DocOps::ListWalk kept = walk;
+                    kept.Leave(b, kept.Enter(b));
+                    if (paragraph) return walk.Continues(after) && !kept.Continues(after);
+                    return (after.Kind == NodeKind::Paragraph || after.Kind == NodeKind::Image) && DocOps::PathWithin(after, kept.Open) == kept.Open;
+                }
+                void WriteSeparator(const LinePrefix& prefix, const Nesting& open, bool item, SArray<SChar>* out)
+                {
+                    const Nesting& path = prefix.Path;
+                    u32 kept = path.SharedDepth(open);
+                    const bool continuesList = item && kept == path.Depth && kept < open.Depth && open.IsList(kept);
+                    while (!continuesList && kept && !path.IsList(kept - 1)) --kept;
+                    LinePrefix{ path.Outer(kept), prefix.ItemWidths }.Write(out, true);
+                    SArray_Push(out, u'\n');
                 }
                 void SerializeBlocks(const Doc& doc, const Block* blocks, u32 count, SArray<SChar>* out)
                 {
-                    const Block* lists[MaxDepth + 1] = {};
-                    u32 columns[MaxDepth + 1] = {};
-                    u32 openLevels = 0;
+                    DocOps::ListWalk walk = {};
+                    u32 itemWidths[MaxDepth] = {};
                     bool previousHasText = false;
                     for (u32 i = 0; i < count; ++i)
                     {
                         const Block& b = blocks[i];
-                        if (i && blocks[i - 1].QuoteDepth != b.QuoteDepth) openLevels = 0;
                         const bool item = DocOps::IsListKind(b.Kind);
                         const bool empty = DocOps::HasRichContent(b.Kind) && IsBlank(b.Content);
-                        const u32 depth = DocOps::NestedDepth(b, openLevels);
-                        const bool holdsPlace = HoldsPlace(blocks, count, i, depth, lists[depth]);
+                        const Nesting open = walk.Open;
+                        const bool holdsPlace = HoldsPlace(blocks, count, i, walk);
+                        const LinePrefix prefix = { walk.Enter(b), itemWidths };
+                        const Nesting& path = prefix.Path;
                         if (i)
                         {
-                            const bool afterItem = openLevels && DocOps::IsListKind(blocks[i - 1].Kind);
-                            const bool nested = afterItem && depth == openLevels;
+                            const bool afterItem = DocOps::IsListKind(blocks[i - 1].Kind);
+                            const bool nested = afterItem && path.SharedDepth(open) == open.Depth;
                             const bool interrupts = item && !empty && (b.Kind != NodeKind::OrderedItem || b.Number == 1);
-                            const bool tight = nested ? !previousHasText || interrupts : afterItem && item;
+                            const bool tight = nested ? !previousHasText || interrupts
+                                : afterItem && item && path.OuterQuotes() == open.OuterQuotes();
                             SArray_Push(out, u'\n');
-                            if (!tight && openLevels && (depth || item)) WritePrefix(b, 0, out);
-                            if (!tight) SArray_Push(out, u'\n');
+                            if (!tight) WriteSeparator(prefix, open, item, out);
                         }
-                        SerializeBlock(doc, b, columns[depth], holdsPlace, out);
+                        SerializeBlock(doc, b, prefix, holdsPlace, out);
                         previousHasText = holdsPlace || !empty || b.Kind == NodeKind::TaskItem;
-                        if (item || previousHasText) lists[depth] = item ? &b : nullptr;
-                        if (item)
-                        {
-                            lists[depth + 1] = nullptr;
-                            columns[depth + 1] = columns[depth] + MarkerWidth(b);
-                        }
-                        openLevels = depth + item;
+                        if (item) itemWidths[path.Depth] = MarkerWidth(b);
+                        walk.Leave(b, path, !previousHasText);
                     }
                 }
             }
@@ -2719,7 +3150,7 @@ namespace UI::MarkdownCore
                 }
                 void SetTyping(Doc* doc, TextStyle style)
                 {
-                    style.Marks &= ~Mark::Image;
+                    style.Marks &= ~(Mark::Image | Mark::Html);
                     doc->Typing = DocOps::NormalizeStyle(style);
                     doc->HasTypingMarks = true;
                 }
@@ -2802,6 +3233,7 @@ namespace UI::MarkdownCore
                     const TextStyle next = DocOps::MarksAt(rich, offset, false);
                     if (first == u' ') style.Marks &= ~(Mark::Code | Mark::Link) | next.Marks;
                     if (style.ImageId != next.ImageId) style.Marks &= ~Mark::Image;
+                    if (Codec::EndsTag(rich, offset)) style.Marks &= ~Mark::Html;
                     return style;
                 }
                 bool TypeText(Doc* doc, const SChar* text, u32 length)
@@ -2815,7 +3247,7 @@ namespace UI::MarkdownCore
                     const RichText& rich = DocOps::CellAt(b, at);
                     const TextStyle around = StyleForTyping(rich, at.Offset, text[0]);
                     if (!DocOps::HoldsMarks(b.Kind)) style = {};
-                    else if (!typing || around.Marks & Mark::Image) style = around;
+                    else if (!typing || around.Marks & (Mark::Image | Mark::Html)) style = around;
                     const Span span = { 0, length, style };
                     const RichText typed = DocOps::SpliceRich(doc->DataArena, rich, at.Offset, at.Offset, { text, length, &span, 1 });
                     CommitCell(doc, at, typed, at.Offset + length, length == 1 && text[0] != u'\n');
@@ -2823,19 +3255,25 @@ namespace UI::MarkdownCore
                     return true;
                 }
 
+                bool Outdent(Block* b, bool leavesQuotes)
+                {
+                    if (!b->Path.Depth) return false;
+                    const u32 innermost = b->Path.Depth - 1u;
+                    if (!leavesQuotes && !(DocOps::IsListKind(b->Kind) && b->Path.IsList(innermost))) return false;
+                    b->Path = b->Path.Outer(innermost);
+                    return true;
+                }
                 bool LiftBlock(Doc* doc, u32 index)
                 {
                     Block b = DocOps::Edited(doc->Blocks.Data[index]);
                     const bool paragraph = b.Kind == NodeKind::Paragraph;
-                    if (b.ListDepth && (paragraph || DocOps::IsListKind(b.Kind))) --b.ListDepth;
-                    else if (!paragraph)
+                    if (!Outdent(&b, paragraph))
                     {
+                        if (paragraph) return false;
                         b.Kind = NodeKind::Paragraph;
                         b.Level = 0;
                         b.Language = {};
                     }
-                    else if (b.QuoteDepth) --b.QuoteDepth;
-                    else return false;
                     return ReplaceBlock(doc, index, b, History::Caret({ .Block = index }));
                 }
                 bool MergeWithNext(Doc* doc, u32 index)
@@ -2939,7 +3377,7 @@ namespace UI::MarkdownCore
                     for (u32 i = 0; i < DocOps::CellCountOf(src); ++i) cells[i] = ImportRich(doc, from, cells[i]);
                     return DocOps::WithCells(out, cells);
                 }
-                bool PasteCode(Doc* doc, const SChar* text, u32 length)
+                bool PasteVerbatim(Doc* doc, const SChar* text, u32 length)
                 {
                     const SArenaTemp scratch = SArena_BeginScratch(doc->DataArena);
                     SArray<SChar> code = SArray_Make<SChar>(scratch.Arena, length);
@@ -2963,11 +3401,11 @@ namespace UI::MarkdownCore
                     Doc pasted = {};
                     Parse(&pasted, text + start, end - start);
                     const Block& line = pasted.Blocks.Data[0];
-                    const bool plain = pasted.Blocks.Count == 1 && line.Kind == NodeKind::Paragraph && !line.QuoteDepth;
+                    const bool plain = pasted.Blocks.Count == 1 && line.Kind == NodeKind::Paragraph && !line.Path.Depth;
                     if (plain) DeleteSelection(doc);
                     const Pos at = doc->Sel.Focus;
                     const Block& b = doc->Blocks.Data[at.Block];
-                    const bool styled = plain && DocOps::HasRichContent(b.Kind) && !(StyleForTyping(b.Content, at.Offset, text[0]).Marks & Mark::Image);
+                    const bool styled = plain && DocOps::HasRichContent(b.Kind) && !(StyleForTyping(b.Content, at.Offset, text[0]).Marks & (Mark::Image | Mark::Html));
                     if (styled)
                     {
                         SArena* arena = doc->DataArena;
@@ -3027,7 +3465,7 @@ namespace UI::MarkdownCore
 
             namespace InputRules
             {
-                bool IsTrigger(SChar c) { return Codec::Contains(S(" *~`"), c); }
+                bool IsTrigger(SChar c) { return Contains(S(" *~`"), c); }
 
                 bool ReadTaskBox(const SChar* text, u32 length, Block* next)
                 {
@@ -3071,9 +3509,8 @@ namespace UI::MarkdownCore
                         next->Language = DocOps::CopyView(arena, text + run, length - run);
                         return true;
                     case u'>':
-                        if (length != 1 || next->QuoteDepth + 1u >= MaxDepth) return false;
-                        ++next->QuoteDepth;
-                        next->ListDepth = 0;
+                        if (length != 1 || next->Path.Depth >= MaxDepth) return false;
+                        next->Path.Push(false);
                         return true;
                     case u'-':
                     case u'*':
@@ -3089,7 +3526,7 @@ namespace UI::MarkdownCore
                 bool IsRuleText(const Block& b)
                 {
                     const RichText& c = b.Content;
-                    return b.Kind == NodeKind::Paragraph && c.Length >= 3 && c.Length <= 4 && Codec::Contains(S("-*_"), c.Text[0])
+                    return b.Kind == NodeKind::Paragraph && c.Length >= 3 && c.Length <= 4 && Contains(S("-*_"), c.Text[0])
                         && RunLength(c.Text, 0, 3) == 3 && (c.Length == 3 || c.Text[3] == u' ');
                 }
                 bool CommitRule(Doc* doc, u32 index, bool replaces)
@@ -3118,7 +3555,7 @@ namespace UI::MarkdownCore
                     if (!DocOps::HoldsMarks(b.Kind) || at.Offset < 3) return false;
                     const RichText& rich = DocOps::CellAt(b, at);
                     const TextStyle style = DocOps::MarksAt(rich, at.Offset, true);
-                    if (style.Marks & (Mark::Code | Mark::Image)) return false;
+                    if (style.Marks & (Mark::Code | Mark::Image | Mark::Html)) return false;
                     const SChar ch = rich.Text[at.Offset - 1];
                     const bool twice = rich.Text[at.Offset - 2] == ch;
                     const u8 mark = ch == u'`' ? Mark::Code : ch == u'*' ? (twice ? Mark::Bold : Mark::Italic) : ch == u'~' && twice ? Mark::Strike : Mark::None;
@@ -3176,6 +3613,7 @@ namespace UI::MarkdownCore
             SArray_Clear(&doc->UndoStack);
             doc->UndoPos = 0;
             doc->LiveDataBytes = 0;
+            doc->LiveLayoutBytes = 0;
             doc->TotalHeight = 0.0f;
             doc->NextBlockId = 1;
             doc->LayoutRevision = UINT64_MAX;
@@ -3425,8 +3863,8 @@ namespace UI::MarkdownCore
             const Block& b = doc.Blocks.Data[focus.Block];
             info.Block = b.Kind;
             info.HeadingLevel = b.Kind == NodeKind::Heading ? b.Level : 0;
-            info.QuoteDepth = b.QuoteDepth;
-            info.ListDepth = DocOps::IsListKind(b.Kind) ? b.ListDepth : 0;
+            info.QuoteDepth = (u8)b.Path.QuoteDepth();
+            info.ListDepth = DocOps::IsListKind(b.Kind) ? (u8)b.Path.ListDepth() : 0;
             info.TaskChecked = b.Kind == NodeKind::TaskItem && b.Checked;
             info.InTable = b.Kind == NodeKind::Table;
 
@@ -3468,7 +3906,7 @@ namespace UI::MarkdownCore
             const Block& b = doc->Blocks.Data[at.Block];
             SArena* arena = doc->DataArena;
             if (DocOps::IsAtomicKind(b.Kind)) return Editing::InsertBesideAtomic(doc, {});
-            if (shift || b.Kind == NodeKind::CodeBlock)
+            if (shift || DocOps::IsVerbatim(b.Kind))
                 return Editing::CommitCell(doc, at, DocOps::SpliceRich(arena, DocOps::CellAt(b, at), at.Offset, at.Offset, { S("\n"), 1 }), at.Offset + 1);
             if (b.Kind == NodeKind::Table)
             {
@@ -3491,7 +3929,7 @@ namespace UI::MarkdownCore
             if (DocOps::IsListKind(b.Kind))
             {
                 pair[1].Kind = b.Kind;
-                pair[1].ListDepth = b.ListDepth;
+                pair[1].Path = b.Path;
                 pair[1].Parenthesis = b.Parenthesis;
                 pair[1].StartNumber = b.Number + 1;
             }
@@ -3500,7 +3938,7 @@ namespace UI::MarkdownCore
             return History::Commit(doc, at.Block, 1, pair, 2, History::Caret({ .Block = at.Block + 1 }));
         }
 
-        bool Delete(Doc* doc, bool forward, Input::Unit unit, const Theme* theme)
+        bool Delete(Doc* doc, bool forward, Input::Unit unit, const Typography* type)
         {
             if (!Editing::BeginEdit(doc)) return false;
             if (Editing::DeleteSelection(doc)) return true;
@@ -3514,7 +3952,7 @@ namespace UI::MarkdownCore
                 if (forward) return at.Block + 1 < doc->Blocks.Count && Editing::MergeWithNext(doc, at.Block);
                 return Editing::LiftBlock(doc, at.Block) || (at.Block && Editing::MergeWithNext(doc, at.Block - 1));
             }
-            const u32 to = StepOffset(doc, at, unit, forward, theme);
+            const u32 to = StepOffset(doc, at, unit, forward, type);
             const u32 low = min(at.Offset, to);
             const u32 high = max(at.Offset, to);
             return low < high && Editing::CommitCell(doc, at, DocOps::SpliceRich(doc->DataArena, rich, low, high), low);
@@ -3526,7 +3964,7 @@ namespace UI::MarkdownCore
             const Pos at = doc->Sel.Focus;
             const Block& b = doc->Blocks.Data[at.Block];
             if (DocOps::IsListKind(b.Kind)) return Indent(doc, !shift);
-            if (b.Kind == NodeKind::CodeBlock) return !shift && InsertText(doc, S("  "), 2, false);
+            if (DocOps::IsVerbatim(b.Kind)) return !shift && InsertText(doc, S("  "), 2, false);
             if (b.Kind != NodeKind::Table) return false;
 
             const u32 cell = DocOps::CellIndex(b, at);
@@ -3632,7 +4070,7 @@ namespace UI::MarkdownCore
             return Editing::EditBlocks(doc, SelectionBounds(*doc), [&](Block* b, u32)
             {
                 if (!DocOps::HasRichContent(b->Kind) || (b->Kind == kind && b->Level == target)) return false;
-                if (DocOps::IsListKind(b->Kind)) b->ListDepth = 0;
+                if (DocOps::IsListKind(b->Kind)) b->Path = b->Path.OuterQuotes();
                 b->Kind = kind;
                 b->Level = target;
                 b->Language = {};
@@ -3644,19 +4082,21 @@ namespace UI::MarkdownCore
         {
             if (!Editing::BeginEdit(doc)) return false;
             const PosRange range = SelectionBounds(*doc);
+            Nesting shared = doc->Blocks.Data[range.Low.Block].Path;
             bool add = false;
             for (u32 i = range.Low.Block; i <= range.High.Block; ++i)
             {
                 const Block& b = doc->Blocks.Data[i];
-                add |= toggleQuote ? !b.QuoteDepth : DocOps::HasRichContent(b.Kind) && b.Kind != kind;
+                shared = shared.Outer(shared.SharedDepth(b.Path));
+                add |= toggleQuote ? !b.Path.QuoteDepth() : DocOps::HasRichContent(b.Kind) && b.Kind != kind;
             }
             if (toggleQuote)
             {
                 return Editing::EditBlocks(doc, range, [&](Block* b, u32)
                 {
-                    const u8 depth = (u8)(add ? min(b->QuoteDepth + 1u, MaxDepth - 1) : b->QuoteDepth - 1u);
-                    if (depth == b->QuoteDepth) return false;
-                    b->QuoteDepth = depth;
+                    if (add && b->Path.Depth + DocOps::IsListKind(b->Kind) >= MaxDepth) return false;
+                    if (add) b->Path.InsertQuote(shared.Depth);
+                    else b->Path.RemoveQuote((shared.QuoteDepth() ? shared : b->Path).OuterQuotes().Depth - 1u);
                     return true;
                 });
             }
@@ -3664,7 +4104,8 @@ namespace UI::MarkdownCore
             return Editing::EditBlocks(doc, range, [&](Block* b, u32)
             {
                 if (!DocOps::HasRichContent(b->Kind) || b->Kind == target) return false;
-                if (DocOps::IsListKind(b->Kind) && !DocOps::IsListKind(target)) b->ListDepth = 0;
+                if (DocOps::IsListKind(target) && b->Path.Depth >= MaxDepth) return false;
+                if (DocOps::IsListKind(b->Kind) && !DocOps::IsListKind(target)) b->Path = b->Path.OuterQuotes();
                 b->Kind = target;
                 b->Level = 0;
                 b->Language = {};
@@ -3679,9 +4120,9 @@ namespace UI::MarkdownCore
             return Editing::EditBlocks(doc, SelectionBounds(*doc), [&](Block* b, u32)
             {
                 const bool list = DocOps::IsListKind(b->Kind);
-                u8& depth = list || b->ListDepth ? b->ListDepth : b->QuoteDepth;
-                if (inward ? !list || depth + 1u >= MaxDepth : !depth) return false;
-                depth = (u8)(inward ? depth + 1 : depth - 1);
+                if (!inward) return Editing::Outdent(b, !list);
+                if (!list || b->Path.Depth + 1u >= MaxDepth) return false;
+                b->Path.Push(true);
                 return true;
             });
         }
@@ -3791,7 +4232,7 @@ namespace UI::MarkdownCore
         {
             if (!text || !length || !Editing::BeginEdit(doc)) return false;
             const NodeKind kind = doc->Blocks.Data[doc->Sel.Focus.Block].Kind;
-            if (kind == NodeKind::CodeBlock) return Editing::PasteCode(doc, text, length);
+            if (DocOps::IsVerbatim(kind)) return Editing::PasteVerbatim(doc, text, length);
             for (u32 i = 0; i < length; ++i)
                 if (text[i] == u'\n' || text[i] == u'\r') return Editing::PasteBlocks(doc, text, length);
             return kind == NodeKind::Table ? InsertText(doc, text, length, false) : Editing::PasteLine(doc, text, length);
@@ -3801,34 +4242,35 @@ namespace UI::MarkdownCore
         {
             namespace LayoutImpl
             {
-                constexpr f32 c_headingSizes[] = { 1.7f, 1.4f, 1.2f, 1.05f, 1.0f, 0.92f };
-                constexpr f32 c_headingLineHeight = 1.3f;
-                constexpr f32 c_ruleHeight = 16.0f;
-                constexpr f32 c_minImageHeight = 64.0f;
+                constexpr f32 c_cellPadX = 0.55f;
+                constexpr f32 c_cellPadY = 0.35f;
                 constexpr f32 c_defaultImageHeight = 160.0f;
                 constexpr f32 c_minColWidth = 56.0f;
                 constexpr f32 c_minTextWidth = 16.0f;
+                constexpr u32 c_maxLayoutPasses = 4;
                 constexpr f32 c_heightTolerance = 0.001f;
 
-                struct TextFont
+                Renderer::FontSpec FontOf(const Block& b, const Typography& type)
                 {
-                    Renderer::FontSpec Spec = {};
-                    f32 LineHeight = 0.0f;
-                };
-
-                TextFont FontOf(const Block& b, const Theme& theme)
-                {
-                    TextFont font = { theme.BodyFont, theme.LineHeight };
+                    Renderer::FontSpec font = type.Font;
                     if (b.Kind == NodeKind::Heading)
                     {
-                        const f32 scale = c_headingSizes[min(max(b.Level, (u8)1), (u8)6) - 1];
-                        font.Spec.Size = max((u16)8, (u16)roundf((f32)theme.BodyFont.Size * scale));
-                        font.Spec.Weight = Renderer::FontWeight::SemiBold;
-                        font.LineHeight = max(theme.LineHeight, ceilf((f32)font.Spec.Size * c_headingLineHeight));
+                        font.Size = type.Em(Style::HeadingSize(b.Level));
+                        font.Weight = Renderer::FontWeight::SemiBold;
                     }
-                    else if (b.Kind == NodeKind::CodeBlock) font = { theme.CodeFont, theme.CodeLineHeight };
-                    font.LineHeight = max(1.0f, font.LineHeight);
+                    else if (b.Kind == NodeKind::CodeBlock)
+                    {
+                        font.Family = type.CodeFont;
+                        font.Size = type.CodeSize;
+                    }
                     return font;
+                }
+
+                f32 LineHeightOf(const Block& b, const Typography& type)
+                {
+                    const f32 height = b.Kind == NodeKind::Heading ? (f32)type.Em(Style::HeadingSize(b.Level) * Style::HeadingLineHeight) : type.LineHeight();
+                    const Renderer::FontSpec font = FontOf(b, type);
+                    return font == type.Font ? height : max(height, ceilf(Renderer::MeasureFontMetrics(font).LineHeight));
                 }
 
                 Renderer::TextAlign ToTextAlign(Align align)
@@ -3841,34 +4283,51 @@ namespace UI::MarkdownCore
                     }
                 }
 
-                f32 ContentLeftOf(const Block& b, const Theme& theme)
+                f32 IndentOf(const Nesting& path, const Typography& type)
                 {
-                    return (f32)b.QuoteDepth * theme.QuoteGap + (f32)(b.ListDepth + DocOps::IsListKind(b.Kind)) * theme.IndentStep;
+                    return (f32)(path.QuoteDepth() * type.Em(Style::QuoteIndent) + path.ListDepth() * type.Em(Style::ListIndent));
                 }
 
-                f32 TextWidthOf(const Block& b, const BlockLayout& bl, const Theme& theme)
+                f32 ContentLeftOf(const Block& b, const Typography& type)
                 {
-                    if (b.Kind == NodeKind::CodeBlock) return max(32.0f, bl.ContentWidth - theme.CodePadX * 2.0f);
+                    return IndentOf(b.Path, type) + (DocOps::IsListKind(b.Kind) ? (f32)type.Em(Style::ListIndent) : 0.0f);
+                }
+
+                f32 TextWidthOf(const Block& b, const BlockLayout& bl, const Typography& type)
+                {
+                    if (b.Kind == NodeKind::CodeBlock) return max(32.0f, bl.ContentWidth - (f32)type.Em(Style::CodePadding) * 2.0f);
                     return max(c_minTextWidth, bl.ContentWidth);
                 }
 
-                f32 CellWidthOf(const BlockLayout& bl, u32 col, const Theme& theme)
+                f32 CellWidthOf(const BlockLayout& bl, u32 col, const Typography& type)
                 {
-                    return max(c_minTextWidth, bl.ColLefts[col + 1] - bl.ColLefts[col] - theme.TableCellPadX * 2.0f);
+                    return max(c_minTextWidth, bl.ColLefts[col + 1] - bl.ColLefts[col] - (f32)type.Em(c_cellPadX) * 2.0f);
                 }
 
-                f32 GapBetween(const Block& prev, const Block& cur, const Theme& theme)
+                f32 RowHeightOf(f32 lines, const Typography& type) { return lines * type.LineHeight() + (f32)type.Em(c_cellPadY) * 2.0f; }
+
+                f32 GapBetween(const Block& prev, const Block& cur, const Typography& type)
                 {
-                    return DocOps::IsTightList(prev, cur) ? theme.ListGap : theme.BlockGap;
+                    const bool tight = DocOps::IsTightList(prev, cur);
+                    return type.Em(Style::SpaceAbove(cur.Kind == NodeKind::Heading, prev.Kind == NodeKind::Heading, !tight, tight));
                 }
 
-                void CollectSpans(const Block& b, u32 row, const RichText& rich, const Theme& theme, SArray<TextCore::SpanInput>* out)
+                void CollectSpans(const Block& b, u32 row, const RichText& rich, const Typography& type, SArray<TextCore::SpanInput>* out)
                 {
+                    const Renderer::FontSpec font = FontOf(b, type);
+                    const Color muted = Theme::GetColor(Theme::ColorToken::TextSecondary);
+                    const bool done = b.Kind == NodeKind::TaskItem && b.Checked;
                     TextCore::SpanInput base = { .Start = 0, .Length = rich.Length };
-                    const bool bold = b.Kind == NodeKind::Heading || (b.Kind == NodeKind::Table && row == 0);
-                    if (bold) base.FontWeight = Renderer::FontWeight::SemiBold;
-                    if (b.QuoteDepth) base.TextColor = theme.MutedColor;
-                    if (bold || b.QuoteDepth) SArray_Push(out, base);
+                    if (font != type.Font)
+                    {
+                        base.FontFamily = font.Family;
+                        base.FontSize = font.Size;
+                        base.FontWeight = font.Weight;
+                    }
+                    if (b.Kind == NodeKind::Table && row == 0) base.FontWeight = Renderer::FontWeight::SemiBold;
+                    if (done || b.Path.QuoteDepth()) base.TextColor = muted;
+                    if (done) base.Decorations = (u8)Renderer::TextDecoration_Strikethrough;
+                    SArray_Push(out, base);
 
                     for (u32 i = 0; i < rich.SpanCount; ++i)
                     {
@@ -3878,67 +4337,60 @@ namespace UI::MarkdownCore
                         if (marks & Mark::Bold) span.FontWeight = Renderer::FontWeight::Bold;
                         if (marks & Mark::Italic) span.FontStyle = (u8)Renderer::FontStyle_Italic;
                         if (marks & Mark::Strike) span.Decorations = (u8)Renderer::TextDecoration_Strikethrough;
-                        if (marks & Mark::Code)
-                        {
-                            span.FontFamily = theme.CodeFont.Family;
-                            span.FontSize = theme.CodeFont.Size;
-                            span.TextColor = theme.CodeText;
-                            span.BackgroundColor = theme.InlineCodeBg;
-                            span.CornerRadius = theme.InlineCodeRadius;
-                            span.HorizontalPadding = theme.InlineCodePadX;
-                        }
-                        if (marks & Mark::Image) span.TextColor = theme.MutedColor;
+                        if (marks & Mark::Code) Style::ApplyCode(&span, type, font.Size);
+                        if (marks & Mark::Image) span.TextColor = muted;
                         if (marks & Mark::Link)
                         {
-                            span.TextColor = theme.AccentColor;
-                            span.Decorations = (u8)(span.Decorations.Or(0) | (u8)Renderer::TextDecoration_Underline);
-                            span.DecorationColor = theme.LinkUnderlineColor;
+                            Style::ApplyLink(&span);
                             span.LinkId = i + 1;
                         }
                         SArray_Push(out, span);
                     }
                 }
 
-                TextCore::CachedLayout* AcquireTextLayout(const Block& b, u32 row, const RichText& rich, f32 width, const Theme& theme, u32* epoch)
+                TextLayout AcquireTextLayout(const Block& b, u32 row, const RichText& rich, f32 width, const Typography& type)
                 {
                     const SArenaTemp scratch = SArena_BeginScratch();
-                    const Renderer::FontSpec font = FontOf(b, theme).Spec;
                     TextCore::FlattenedSpans flat = {};
-                    if (b.Kind != NodeKind::CodeBlock && rich.Length)
+                    if (rich.Length)
                     {
                         SArray<TextCore::SpanInput> spans = SArray_Make<TextCore::SpanInput>(scratch.Arena, rich.SpanCount + 1);
-                        CollectSpans(b, row, rich, theme, &spans);
-                        if (spans.Count) TextCore::FlattenSpans(scratch.Arena, 0, rich.Length, font, theme.AccentColor, spans.Data, spans.Count, true, &flat);
+                        CollectSpans(b, row, rich, type, &spans);
+                        TextCore::FlattenSpans(scratch.Arena, 0, rich.Length, type.Font, {}, spans.Data, spans.Count, true, &flat);
                     }
                     const TextCore::LayoutRequest request = {
                         .Text = rich.Text,
                         .Length = rich.Length,
-                        .Font = font,
+                        .Font = type.Font,
                         .WrapWidth = width,
                         .Spans = flat.Styles,
                         .SpanCount = flat.StyleCount,
                     };
-                    TextCore::CachedLayout* cached = TextCore::AcquireLayout(request, scratch.Arena, epoch);
+                    TextLayout text = {};
+                    text.Cached = TextCore::AcquireLayout(request, scratch.Arena, &text.Epoch);
                     SArena_EndScratch(scratch);
-                    return cached;
+                    return text;
                 }
 
-                f32 LinesOf(const TextCore::CachedLayout* cached)
+                f32 LinesOf(const TextLayout& text)
                 {
-                    const TextCore::Layout* layout = TextCore::LayoutOf(cached);
+                    const TextCore::Layout* layout = TextCore::LayoutOf(text.Cached);
                     return (f32)(layout ? max(1u, layout->LineCount) : 1u);
                 }
 
-                f32 MeasureImage(const Block& b, f32 width, const Theme& theme, const RenderCallbacks& callbacks)
+                ImageInfo ImageOf(const Block& b, const RenderCallbacks& callbacks)
                 {
-                    if (!callbacks.ResolveImage || !b.Image.Url.Length) return c_defaultImageHeight;
-                    const ImageInfo image = callbacks.ResolveImage(callbacks.ImageUserData, b.Image.Url.Data);
-                    if (!image.Width || !image.Height) return c_defaultImageHeight;
-                    const f32 scale = min(1.0f, width / (f32)image.Width);
-                    return max(c_minImageHeight, min(theme.ImageMaxHeight, (f32)image.Height * scale));
+                    return callbacks.ResolveImage && b.Image.Url.Length ? callbacks.ResolveImage(callbacks.ImageUserData, b.Image.Url.Data) : ImageInfo{};
                 }
 
-                void MeasureTable(SArena* arena, const Block& b, const Theme& theme, BlockLayout* bl)
+                f32 MeasureImage(const Block& b, f32 width, const RenderCallbacks& callbacks)
+                {
+                    const ImageInfo image = ImageOf(b, callbacks);
+                    if (!image.Width || !image.Height) return c_defaultImageHeight;
+                    return max(1.0f, roundf((f32)image.Height * min(1.0f, width / (f32)image.Width)));
+                }
+
+                void MeasureTable(SArena* arena, const Block& b, const Typography& type, BlockLayout* bl)
                 {
                     const u32 cols = b.Table.ColumnCount;
                     const u32 rows = b.Table.RowCount;
@@ -3948,8 +4400,8 @@ namespace UI::MarkdownCore
                     bl->ColCount = cols;
                     bl->RowTops = rowTops;
                     bl->RowCount = rows;
-                    bl->CellLayouts = SArena_PushArray<TextCore::CachedLayout*>(arena, rows * cols);
-                    bl->CellEpochs = SArena_PushArray<u32>(arena, rows * cols);
+                    TextLayout* cells = SArena_PushArray<TextLayout>(arena, (size_t)rows * cols);
+                    bl->Cells = cells;
 
                     const f32 colWidth = max(c_minColWidth, bl->ContentWidth / (f32)cols);
                     for (u32 c = 1; c < cols; ++c) colLefts[c] = min(bl->ContentWidth, (f32)c * colWidth);
@@ -3961,19 +4413,19 @@ namespace UI::MarkdownCore
                         for (u32 c = 0; c < cols; ++c)
                         {
                             const u32 cell = r * cols + c;
-                            bl->CellLayouts[cell] = AcquireTextLayout(b, r, b.Table.Cells[cell], CellWidthOf(*bl, c, theme), theme, &bl->CellEpochs[cell]);
-                            lines = max(lines, LinesOf(bl->CellLayouts[cell]));
+                            cells[cell] = AcquireTextLayout(b, r, b.Table.Cells[cell], CellWidthOf(*bl, c, type), type);
+                            lines = max(lines, LinesOf(cells[cell]));
                         }
-                        rowTops[r + 1] = rowTops[r] + ceilf(lines * theme.LineHeight + theme.TableCellPadY * 2.0f);
+                        rowTops[r + 1] = rowTops[r] + RowHeightOf(lines, type);
                     }
                     bl->Height = rowTops[rows];
                 }
 
-                void MeasureBlock(Doc* doc, u32 index, const Theme& theme, const RenderCallbacks& callbacks)
+                void MeasureBlock(Doc* doc, u32 index, const Typography& type, const RenderCallbacks& callbacks)
                 {
                     const Block& b = doc->Blocks.Data[index];
                     BlockLayout& bl = doc->Layouts.Data[index];
-                    const f32 left = ContentLeftOf(b, theme);
+                    const f32 left = ContentLeftOf(b, type);
                     bl = {
                         .BlockId = b.Id,
                         .ContentRevision = b.ContentRevision,
@@ -3984,38 +4436,38 @@ namespace UI::MarkdownCore
                     };
                     switch (b.Kind)
                     {
-                    case NodeKind::Rule: bl.Height = c_ruleHeight; return;
-                    case NodeKind::Image: bl.Height = MeasureImage(b, bl.ContentWidth, theme, callbacks); return;
-                    case NodeKind::Table: MeasureTable(doc->LayoutArena, b, theme, &bl); return;
+                    case NodeKind::Rule: bl.Height = type.Em(1.0f); return;
+                    case NodeKind::Image: bl.Height = MeasureImage(b, bl.ContentWidth, callbacks); return;
+                    case NodeKind::Table: MeasureTable(doc->LayoutArena, b, type, &bl); return;
                     default: break;
                     }
 
-                    bl.Cached = AcquireTextLayout(b, 0, b.Content, TextWidthOf(b, bl, theme), theme, &bl.CachedEpoch);
-                    bl.Height = LinesOf(bl.Cached) * FontOf(b, theme).LineHeight;
+                    bl.Text = AcquireTextLayout(b, 0, b.Content, TextWidthOf(b, bl, type), type);
+                    bl.Height = LinesOf(bl.Text) * LineHeightOf(b, type);
                     if (b.Kind == NodeKind::CodeBlock)
                     {
-                        const f32 header = theme.ShowCodeHeaders ? theme.CodeHeaderHeight : 0.0f;
-                        bl.ContentTop = header + theme.CodePadY;
-                        bl.Height += header + theme.CodePadY * 2.0f;
+                        const u16 padding = type.Em(Style::CodePadding);
+                        bl.ContentTop = type.CodeHeader ? type.CodeHeader : padding;
+                        bl.Height += bl.ContentTop + padding;
                     }
                 }
 
-                f32 EstimateHeight(const Block& b, f32 width, const Theme& theme)
+                f32 EstimateHeight(const Block& b, f32 width, const Typography& type)
                 {
-                    if (b.Kind == NodeKind::Rule) return c_ruleHeight;
+                    if (b.Kind == NodeKind::Rule) return type.Em(1.0f);
                     if (b.Kind == NodeKind::Image) return c_defaultImageHeight;
-                    if (b.Kind == NodeKind::Table) return (f32)b.Table.RowCount * (theme.LineHeight + theme.TableCellPadY * 2.0f);
-                    const u32 charsPerLine = max(1u, (u32)(width / max(6.0f, (f32)theme.BodyFont.Size * 0.55f)));
-                    return (f32)(b.Content.Length / charsPerLine + 1) * theme.LineHeight;
+                    if (b.Kind == NodeKind::Table) return (f32)b.Table.RowCount * RowHeightOf(1.0f, type);
+                    const u32 charsPerLine = max(1u, (u32)(width / max(6.0f, (f32)type.Font.Size * 0.55f)));
+                    return (f32)(b.Content.Length / charsPerLine + 1) * type.LineHeight();
                 }
 
-                void EstimateBlock(Doc* doc, u32 index, const Theme& theme)
+                void EstimateBlock(Doc* doc, u32 index, const Typography& type)
                 {
                     const Block& b = doc->Blocks.Data[index];
-                    const f32 left = ContentLeftOf(b, theme);
+                    const f32 left = ContentLeftOf(b, type);
                     doc->Layouts.Data[index] = {
                         .BlockId = b.Id,
-                        .Height = EstimateHeight(b, doc->LayoutWidth, theme),
+                        .Height = EstimateHeight(b, doc->LayoutWidth, type),
                         .ContentLeft = left,
                         .ContentWidth = max(32.0f, doc->LayoutWidth - left),
                     };
@@ -4028,33 +4480,34 @@ namespace UI::MarkdownCore
                     return bl.Measured && bl.BlockId == b.Id && bl.ContentRevision == b.ContentRevision;
                 }
 
-                bool CanReuseLayout(const Doc& doc, Pos pos, const Theme& theme)
+                const TextLayout& TextAt(const BlockLayout& bl, Pos pos) { return bl.Cells ? bl.Cells[pos.Row * bl.ColCount + pos.Col] : bl.Text; }
+
+                bool CanReuseLayout(const Doc& doc, Pos pos, const Typography& type)
                 {
                     if (!IsLayoutFresh(doc, pos.Block)) return false;
                     const Block& b = doc.Blocks.Data[pos.Block];
                     const BlockLayout& bl = doc.Layouts.Data[pos.Block];
-                    if (b.Kind != NodeKind::Table) return TextCore::TryReuseLayoutWidth(bl.Cached, bl.CachedEpoch, TextWidthOf(b, bl, theme));
-                    const u32 cell = pos.Row * bl.ColCount + pos.Col;
-                    return TextCore::TryReuseLayoutWidth(bl.CellLayouts[cell], bl.CellEpochs[cell], CellWidthOf(bl, pos.Col, theme));
+                    const TextLayout& text = TextAt(bl, pos);
+                    return TextCore::TryReuseLayoutWidth(text.Cached, text.Epoch, bl.Cells ? CellWidthOf(bl, pos.Col, type) : TextWidthOf(b, bl, type));
                 }
 
-                const TextCore::Layout* EnsureLayout(Doc* doc, Pos pos, const Theme& theme)
+                const TextCore::Layout* EnsureLayout(Doc* doc, Pos pos, const Typography& type)
                 {
                     if (pos.Block >= min(doc->Blocks.Count, doc->Layouts.Count)) return nullptr;
                     const Block& b = doc->Blocks.Data[pos.Block];
                     if (DocOps::IsAtomicKind(b.Kind)) return nullptr;
                     BlockLayout& bl = doc->Layouts.Data[pos.Block];
-                    if (!CanReuseLayout(*doc, pos, theme))
+                    if (!CanReuseLayout(*doc, pos, type))
                     {
                         const f32 oldHeight = bl.Height;
-                        MeasureBlock(doc, pos.Block, theme, {});
+                        MeasureBlock(doc, pos.Block, type, {});
                         if (fabsf(bl.Height - oldHeight) >= c_heightTolerance)
                         {
                             doc->LayoutDirtyFrom = min(doc->LayoutDirtyFrom, pos.Block);
                             doc->LayoutDirtyTo = max(doc->LayoutDirtyTo, pos.Block);
                         }
                     }
-                    return TextCore::LayoutOf(b.Kind == NodeKind::Table ? bl.CellLayouts[pos.Row * bl.ColCount + pos.Col] : bl.Cached);
+                    return TextCore::LayoutOf(TextAt(bl, pos).Cached);
                 }
 
                 struct Viewpoint
@@ -4066,24 +4519,26 @@ namespace UI::MarkdownCore
                     i32 Y(f32 y) const { return Origin.Top + (i32)roundf(y - ScrollY); }
                 };
 
-                Rect32 TextRectOf(const Block& b, const BlockLayout& bl, Pos pos, const Theme& theme, const Viewpoint& view)
+                Rect32 TextRectOf(const Block& b, const BlockLayout& bl, Pos pos, const Typography& type, const Viewpoint& view)
                 {
                     const i32 x = view.X(bl.ContentLeft);
                     const i32 y = view.Y(bl.Top);
                     Rect32 rect = { x, y, x + (i32)roundf(bl.ContentWidth), y + (i32)roundf(bl.Height) };
                     if (b.Kind == NodeKind::Table)
                     {
+                        const i32 padX = type.Em(c_cellPadX);
+                        const i32 padY = type.Em(c_cellPadY);
                         rect = {
-                            x + (i32)roundf(bl.ColLefts[pos.Col] + theme.TableCellPadX),
-                            y + (i32)roundf(bl.RowTops[pos.Row] + theme.TableCellPadY),
-                            x + (i32)roundf(bl.ColLefts[pos.Col + 1] - theme.TableCellPadX),
-                            y + (i32)roundf(bl.RowTops[pos.Row + 1] - theme.TableCellPadY),
+                            x + (i32)roundf(bl.ColLefts[pos.Col]) + padX,
+                            y + (i32)roundf(bl.RowTops[pos.Row]) + padY,
+                            x + (i32)roundf(bl.ColLefts[pos.Col + 1]) - padX,
+                            y + (i32)roundf(bl.RowTops[pos.Row + 1]) - padY,
                         };
                     }
                     else if (b.Kind == NodeKind::CodeBlock)
                     {
-                        const i32 pad = (i32)roundf(theme.CodePadX);
-                        rect = { rect.Left + pad, y + (i32)roundf(bl.ContentTop), rect.Right - pad, y + (i32)roundf(bl.Height - theme.CodePadY) };
+                        const i32 padding = type.Em(Style::CodePadding);
+                        rect = { rect.Left + padding, y + (i32)roundf(bl.ContentTop), rect.Right - padding, rect.Bottom - padding };
                     }
                     rect.Right = max(rect.Left + 1, rect.Right);
                     rect.Bottom = max(rect.Top + 1, rect.Bottom);
@@ -4094,18 +4549,18 @@ namespace UI::MarkdownCore
                 {
                     TextCore::Block Text = {};
                     Rect32 Rect = {};
-                    TextFont Font = {};
+                    f32 LineHeight = 0.0f;
 
                     explicit operator bool() const { return Text.Layout != nullptr; }
                 };
 
-                PlacedText PlaceText(Doc* doc, Pos pos, const Theme& theme, const Viewpoint& view, const Rect32* clip = nullptr)
+                PlacedText PlaceText(Doc* doc, Pos pos, const Typography& type, const Viewpoint& view, const Rect32* clip = nullptr)
                 {
-                    const TextCore::Layout* layout = EnsureLayout(doc, pos, theme);
+                    const TextCore::Layout* layout = EnsureLayout(doc, pos, type);
                     const Block& b = doc->Blocks.Data[pos.Block];
-                    PlacedText placed = { .Rect = TextRectOf(b, doc->Layouts.Data[pos.Block], pos, theme, view), .Font = FontOf(b, theme) };
+                    PlacedText placed = { .Rect = TextRectOf(b, doc->Layouts.Data[pos.Block], pos, type, view), .LineHeight = LineHeightOf(b, type) };
                     const Renderer::TextAlign align = b.Kind == NodeKind::Table ? ToTextAlign(b.Table.Aligns[pos.Col]) : Renderer::TextAlign::TopLeft;
-                    if (layout) placed.Text = TextCore::PlaceBlock(layout, placed.Rect, placed.Font.LineHeight, align, clip);
+                    if (layout) placed.Text = TextCore::PlaceBlock(layout, placed.Rect, placed.LineHeight, align, clip);
                     return placed;
                 }
 
@@ -4115,12 +4570,11 @@ namespace UI::MarkdownCore
                     return TextCore::IndexAt(placed.Text, { (i32)roundf(x), (rect.Top + rect.Bottom) / 2 });
                 }
 
-                Rect32 TaskCheckboxRect(const BlockLayout& bl, const Theme& theme, const Viewpoint& view)
+                Rect32 MarkerRect(const BlockLayout& bl, const Typography& type, const Viewpoint& view)
                 {
-                    const i32 size = max(12, (i32)roundf(theme.BodyFont.Size * 0.95f));
-                    const i32 right = view.X(bl.ContentLeft) - max(4, (i32)roundf(theme.IndentStep * 0.25f));
-                    const i32 top = view.Y(bl.Top + (theme.LineHeight - (f32)size) * 0.5f);
-                    return { right - size, top, right, top + size };
+                    const i32 right = view.X(bl.ContentLeft);
+                    const i32 top = view.Y(bl.Top);
+                    return { right - type.Em(Style::ListIndent), top, right, top + (i32)type.LineHeight() };
                 }
 
                 const SChar* LinkUrlAtPoint(const Doc& doc, const RichText& rich, const TextCore::Block& block, Point32 point)
@@ -4159,7 +4613,17 @@ namespace UI::MarkdownCore
             *outLast = count ? min(count - 1, LayoutImpl::BlockAtY(doc, scrollY + max(0.0f, viewportHeight)) + 1) : 0;
         }
 
-        void ResizeImages(Doc* doc, const Theme& theme, const RenderCallbacks& callbacks, f32 top, f32 bottom)
+        static u32 AnchorBlock(const Doc& doc, f32 scrollY, f32 viewportHeight)
+        {
+            u32 first = 0;
+            u32 last = 0;
+            VisibleBlockRange(doc, scrollY, viewportHeight, &first, &last);
+            for (u32 i = first; i <= last; ++i)
+                if (LayoutImpl::IsLayoutFresh(doc, i)) return i;
+            return first;
+        }
+
+        static void ResizeImages(Doc* doc, const RenderCallbacks& callbacks, f32 top, f32 bottom)
         {
             u32 first = 0;
             u32 last = 0;
@@ -4169,41 +4633,53 @@ namespace UI::MarkdownCore
                 const Block& b = doc->Blocks.Data[i];
                 BlockLayout& bl = doc->Layouts.Data[i];
                 if (b.Kind != NodeKind::Image || !LayoutImpl::IsLayoutFresh(*doc, i)) continue;
-                if (fabsf(LayoutImpl::MeasureImage(b, bl.ContentWidth, theme, callbacks) - bl.Height) < LayoutImpl::c_heightTolerance) continue;
+                if (fabsf(LayoutImpl::MeasureImage(b, bl.ContentWidth, callbacks) - bl.Height) < LayoutImpl::c_heightTolerance) continue;
                 bl.Measured = false;
                 doc->LayoutDirtyFrom = min(doc->LayoutDirtyFrom, i);
                 doc->LayoutDirtyTo = max(doc->LayoutDirtyTo, i);
             }
         }
 
-        void LayoutDocument(Doc* doc, f32 width, const Theme& theme, const RenderCallbacks& callbacks, f32 scrollY, f32 viewportHeight)
+        f32 LayoutDocument(Doc* doc, f32 width, const Typography& type, const RenderCallbacks& callbacks, f32 scrollY, f32 viewportHeight)
         {
-            if (!doc) return;
+            if (!doc) return 0.0f;
             if (!doc->Blocks.Count) Init(doc);
 
             const u32 count = doc->Blocks.Count;
+            const f32 startY = scrollY;
             width = max(64.0f, width);
             const u32 fontGen = Renderer::GetDefaultFontGeneration();
             const u32 metricsGen = Renderer::GetFontMetricsGeneration();
-            const f32 overscan = theme.LineHeight * 6.0f;
-            const f32 visTop = max(0.0f, scrollY - overscan);
-            const f32 visBottom = scrollY + max(viewportHeight, theme.LineHeight * 24.0f) + overscan;
+            const f32 overscan = type.LineHeight() * 6.0f;
+            const f32 span = max(viewportHeight, type.LineHeight() * 24.0f) + overscan;
+            const auto visTop = [&]() { return max(0.0f, scrollY - overscan); };
+            const auto visBottom = [&]() { return scrollY + span; };
             const u32 focusBlock = min(doc->Sel.Focus.Block, count - 1);
 
-            const bool reset = doc->LayoutWidth != width || doc->LayoutThemeKey != theme.Key
+            const bool reset = doc->LayoutWidth != width || doc->LayoutType != type
                 || doc->FontGen != fontGen || doc->MetricsGen != metricsGen || doc->Layouts.Count != count;
-            if (!reset) ResizeImages(doc, theme, callbacks, visTop, visBottom);
+            if (!reset) ResizeImages(doc, callbacks, visTop(), visBottom());
             const bool edited = reset || doc->LayoutDirtyFrom < count || doc->LayoutRevision != doc->Revision;
-            if (!edited && visTop >= doc->LayoutVisTop && visBottom <= doc->LayoutVisBottom && LayoutImpl::IsLayoutFresh(*doc, focusBlock)) return;
+            if (!edited && visTop() >= doc->LayoutVisTop && visBottom() <= doc->LayoutVisBottom && LayoutImpl::IsLayoutFresh(*doc, focusBlock)) return 0.0f;
 
-            if (reset)
+            const bool anchored = scrollY > 0.0f && doc->LayoutRevision == doc->Revision && doc->Layouts.Count == count;
+            const u32 anchor = anchored ? AnchorBlock(*doc, scrollY, viewportHeight) : 0;
+            const f32 anchorTop = anchored ? doc->Layouts.Data[anchor].Top : 0.0f;
+            const auto followAnchor = [&]()
+            {
+                if (anchored) scrollY = max(0.0f, startY + doc->Layouts.Data[anchor].Top - anchorTop);
+            };
+
+            if (!reset) DocOps::CompactLayouts(doc);
+            else
             {
                 SArena_Reset(doc->LayoutArena);
+                doc->LiveLayoutBytes = 0;
                 SArray_Reserve(&doc->Layouts, count);
                 doc->Layouts.Count = count;
                 for (u32 i = 0; i < count; ++i) doc->Layouts.Data[i] = {};
                 doc->LayoutWidth = width;
-                doc->LayoutThemeKey = theme.Key;
+                doc->LayoutType = type;
                 doc->FontGen = fontGen;
                 doc->MetricsGen = metricsGen;
                 doc->LayoutDirtyFrom = 0;
@@ -4214,12 +4690,12 @@ namespace UI::MarkdownCore
             {
                 if (!index) return 0.0f;
                 const BlockLayout& prev = doc->Layouts.Data[index - 1];
-                return prev.Top + prev.Height + LayoutImpl::GapBetween(doc->Blocks.Data[index - 1], doc->Blocks.Data[index], theme);
+                return prev.Top + prev.Height + LayoutImpl::GapBetween(doc->Blocks.Data[index - 1], doc->Blocks.Data[index], type);
             };
             const auto totalHeight = [&]()
             {
                 const BlockLayout& last = doc->Layouts.Data[count - 1];
-                return max(theme.LineHeight, last.Top + last.Height);
+                return max(type.LineHeight(), last.Top + last.Height);
             };
 
             if (edited)
@@ -4231,9 +4707,9 @@ namespace UI::MarkdownCore
                     const f32 top = topOf(i);
                     if (!LayoutImpl::IsLayoutFresh(*doc, i))
                     {
-                        const bool visible = top <= visBottom && top + LayoutImpl::EstimateHeight(doc->Blocks.Data[i], width, theme) >= visTop;
-                        if (visible || i == focusBlock) LayoutImpl::MeasureBlock(doc, i, theme, callbacks);
-                        else LayoutImpl::EstimateBlock(doc, i, theme);
+                        const bool visible = top <= visBottom() && top + LayoutImpl::EstimateHeight(doc->Blocks.Data[i], width, type) >= visTop();
+                        if (visible || i == focusBlock) LayoutImpl::MeasureBlock(doc, i, type, callbacks);
+                        else LayoutImpl::EstimateBlock(doc, i, type);
                     }
                     doc->Layouts.Data[i].Top = top;
                     if (i >= dirtyTo && i + 1 < count && fabsf(topOf(i + 1) - doc->Layouts.Data[i + 1].Top) < LayoutImpl::c_heightTolerance) break;
@@ -4242,19 +4718,20 @@ namespace UI::MarkdownCore
                 doc->LayoutRevision = doc->Revision;
                 doc->LayoutDirtyFrom = UINT32_MAX;
                 doc->LayoutDirtyTo = 0;
+                followAnchor();
             }
 
-            for (u32 pass = 0; pass < 2; ++pass)
+            for (u32 pass = 0; pass < LayoutImpl::c_maxLayoutPasses; ++pass)
             {
                 u32 first = 0;
                 u32 last = 0;
-                VisibleBlockRange(*doc, visTop, visBottom - visTop, &first, &last);
+                VisibleBlockRange(*doc, visTop(), visBottom() - visTop(), &first, &last);
                 u32 moved = count;
                 const auto measure = [&](u32 index)
                 {
                     if (LayoutImpl::IsLayoutFresh(*doc, index)) return;
                     const f32 oldHeight = doc->Layouts.Data[index].Height;
-                    LayoutImpl::MeasureBlock(doc, index, theme, callbacks);
+                    LayoutImpl::MeasureBlock(doc, index, type, callbacks);
                     if (fabsf(doc->Layouts.Data[index].Height - oldHeight) >= LayoutImpl::c_heightTolerance) moved = min(moved, index);
                 };
                 for (u32 i = first; i <= last; ++i) measure(i);
@@ -4262,9 +4739,11 @@ namespace UI::MarkdownCore
                 if (moved == count) break;
                 for (u32 i = moved + 1; i < count; ++i) doc->Layouts.Data[i].Top = topOf(i);
                 doc->TotalHeight = totalHeight();
+                followAnchor();
             }
-            doc->LayoutVisTop = visTop;
-            doc->LayoutVisBottom = visBottom;
+            doc->LayoutVisTop = visTop();
+            doc->LayoutVisBottom = visBottom();
+            return scrollY - startY;
         }
 
         Rect32 BlockRect(const Doc& doc, u32 blockIndex, Rect32 contentOrigin, f32 scrollY)
@@ -4277,10 +4756,10 @@ namespace UI::MarkdownCore
             return { left, top, left + (i32)roundf(bl.ContentWidth), top + (i32)roundf(bl.Height) };
         }
 
-        Rect32 CaretRect(Doc* doc, Pos pos, const Theme& theme, Rect32 contentOrigin, f32 scrollY)
+        Rect32 CaretRect(Doc* doc, Pos pos, const Typography& type, Rect32 contentOrigin, f32 scrollY)
         {
             const auto caretAt = [](Rect32 rect, f32 height) { return Rect32{ rect.Left, rect.Top, rect.Left + 2, rect.Top + (i32)ceilf(height) }; };
-            if (!doc || !doc->Blocks.Count || doc->Layouts.Count != doc->Blocks.Count) return caretAt(contentOrigin, theme.LineHeight);
+            if (!doc || !doc->Blocks.Count || doc->Layouts.Count != doc->Blocks.Count) return caretAt(contentOrigin, type.LineHeight());
             pos = ClampPos(*doc, pos);
             if (DocOps::IsAtomicKind(doc->Blocks.Data[pos.Block].Kind))
             {
@@ -4288,11 +4767,11 @@ namespace UI::MarkdownCore
                 const i32 x = pos.Offset ? rect.Right - 2 : rect.Left;
                 return { x, rect.Top, x + 2, rect.Bottom };
             }
-            const LayoutImpl::PlacedText placed = LayoutImpl::PlaceText(doc, pos, theme, { contentOrigin, scrollY });
-            return placed ? TextCore::CaretRect(placed.Text, pos.Offset) : caretAt(placed.Rect, placed.Font.LineHeight);
+            const LayoutImpl::PlacedText placed = LayoutImpl::PlaceText(doc, pos, type, { contentOrigin, scrollY });
+            return placed ? TextCore::CaretRect(placed.Text, pos.Offset) : caretAt(placed.Rect, placed.LineHeight);
         }
 
-        HitResult HitTest(Doc* doc, Point32 point, const Theme& theme, Rect32 contentOrigin, f32 scrollY)
+        HitResult HitTest(Doc* doc, Point32 point, const Typography& type, Rect32 contentOrigin, f32 scrollY)
         {
             HitResult hit = {};
             if (!doc || !doc->Blocks.Count || doc->Layouts.Count != doc->Blocks.Count) return hit;
@@ -4307,7 +4786,7 @@ namespace UI::MarkdownCore
             if (b.Kind == NodeKind::TaskItem)
             {
                 constexpr i32 c_slop = 3;
-                const Rect32 box = LayoutImpl::TaskCheckboxRect(bl, theme, view);
+                const Rect32 box = Style::TaskBox(LayoutImpl::MarkerRect(bl, type, view), type);
                 if (PointInRect(point, { box.Left - c_slop, box.Top - c_slop, box.Right + c_slop + 1, box.Bottom + c_slop + 1 }))
                 {
                     hit.HitTaskCheckbox = true;
@@ -4330,26 +4809,26 @@ namespace UI::MarkdownCore
 
             if (b.Kind == NodeKind::Table)
             {
-                LayoutImpl::EnsureLayout(doc, hit.Position, theme);
+                LayoutImpl::EnsureLayout(doc, hit.Position, type);
                 const f32 localX = (f32)(point.X - contentOrigin.Left) - bl.ContentLeft;
                 const f32 localY = y - bl.Top;
                 while (hit.Position.Row + 1 < bl.RowCount && localY >= bl.RowTops[hit.Position.Row + 1]) ++hit.Position.Row;
                 while (hit.Position.Col + 1 < bl.ColCount && localX >= bl.ColLefts[hit.Position.Col + 1]) ++hit.Position.Col;
             }
 
-            const LayoutImpl::PlacedText placed = LayoutImpl::PlaceText(doc, hit.Position, theme, view);
+            const LayoutImpl::PlacedText placed = LayoutImpl::PlaceText(doc, hit.Position, type, view);
             if (!placed) return hit;
             hit.Position.Offset = TextCore::IndexAt(placed.Text, point);
             hit.LinkUrl = LayoutImpl::LinkUrlAtPoint(*doc, DocOps::CellAt(b, hit.Position), placed.Text, point);
             return hit;
         }
 
-        static u32 StepOffset(Doc* doc, Pos pos, Input::Unit unit, bool forward, const Theme* theme)
+        static u32 StepOffset(Doc* doc, Pos pos, Input::Unit unit, bool forward, const Typography* type)
         {
             const Block& b = doc->Blocks.Data[pos.Block];
             if (DocOps::IsAtomicKind(b.Kind)) return forward;
             const RichText& rich = DocOps::CellAt(b, pos);
-            const TextCore::Layout* layout = theme ? LayoutImpl::EnsureLayout(doc, pos, *theme) : nullptr;
+            const TextCore::Layout* layout = type ? LayoutImpl::EnsureLayout(doc, pos, *type) : nullptr;
             const TextCore::SelectionText text = {
                 .Text = layout ? layout->Text : rich.Text,
                 .Length = rich.Length,
@@ -4373,22 +4852,22 @@ namespace UI::MarkdownCore
                     return pos.Block ? DocOps::BlockEndPos(doc, pos.Block - 1) : pos;
                 }
 
-                Pos MoveHorizontal(Doc* doc, Pos pos, Input::Unit unit, bool forward, const Theme& theme)
+                Pos MoveHorizontal(Doc* doc, Pos pos, Input::Unit unit, bool forward, const Typography& type)
                 {
                     if (unit == Input::Unit::Document) return DocOps::DocumentEdge(*doc, forward);
                     const Block& b = doc->Blocks.Data[pos.Block];
                     const u32 length = DocOps::IsAtomicKind(b.Kind) ? 1 : DocOps::CellAt(b, pos).Length;
                     if (pos.Offset == (forward ? length : 0)) return unit == Input::Unit::Line ? pos : NextCell(*doc, pos, forward);
-                    pos.Offset = StepOffset(doc, pos, unit, forward, &theme);
+                    pos.Offset = StepOffset(doc, pos, unit, forward, &type);
                     return pos;
                 }
 
-                Pos MoveVertical(Doc* doc, Pos pos, Input::Unit unit, bool down, const Theme& theme, f32 viewportHeight)
+                Pos MoveVertical(Doc* doc, Pos pos, Input::Unit unit, bool down, const Typography& type, f32 viewportHeight)
                 {
                     if (unit == Input::Unit::Document || doc->Layouts.Count != doc->Blocks.Count) return DocOps::DocumentEdge(*doc, down);
 
                     const LayoutImpl::Viewpoint view = { { 0, 0, (i32)roundf(doc->LayoutWidth), 0 }, 0.0f };
-                    const Rect32 caret = CaretRect(doc, pos, theme, view.Origin, view.ScrollY);
+                    const Rect32 caret = CaretRect(doc, pos, type, view.Origin, view.ScrollY);
                     if (!doc->Sel.DesiredXValid)
                     {
                         doc->Sel.DesiredX = (f32)caret.Left;
@@ -4398,41 +4877,41 @@ namespace UI::MarkdownCore
                     const auto hit = [&](f32 y)
                     {
                         const i32 probe = (i32)roundf(max(0.0f, min(doc->TotalHeight - 1.0f, y)));
-                        return HitTest(doc, { (i32)roundf(x), probe }, theme, view.Origin, view.ScrollY).Position;
+                        return HitTest(doc, { (i32)roundf(x), probe }, type, view.Origin, view.ScrollY).Position;
                     };
                     if (unit == Input::Unit::Page)
                     {
-                        const f32 page = max(theme.LineHeight * 4.0f, viewportHeight * 0.85f);
+                        const f32 page = max(type.LineHeight() * 4.0f, viewportHeight * 0.85f);
                         return hit((f32)caret.Top + (down ? page : -page));
                     }
 
                     const Block& b = doc->Blocks.Data[pos.Block];
-                    if (const TextCore::Layout* layout = LayoutImpl::EnsureLayout(doc, pos, theme))
+                    if (const TextCore::Layout* layout = LayoutImpl::EnsureLayout(doc, pos, type))
                     {
                         const u32 line = TextCore::CaretFromIndex(layout, pos.Offset).LineIndex;
                         if (down ? line + 1 < layout->LineCount : line > 0)
                         {
-                            pos.Offset = LayoutImpl::IndexOnLine(LayoutImpl::PlaceText(doc, pos, theme, view), down ? line + 1 : line - 1, x);
+                            pos.Offset = LayoutImpl::IndexOnLine(LayoutImpl::PlaceText(doc, pos, type, view), down ? line + 1 : line - 1, x);
                             return pos;
                         }
                     }
                     if (b.Kind == NodeKind::Table && (down ? pos.Row + 1 < b.Table.RowCount : pos.Row > 0))
                     {
                         pos = { pos.Block, down ? pos.Row + 1 : pos.Row - 1, pos.Col, 0 };
-                        const LayoutImpl::PlacedText placed = LayoutImpl::PlaceText(doc, pos, theme, view);
+                        const LayoutImpl::PlacedText placed = LayoutImpl::PlaceText(doc, pos, type, view);
                         if (placed) pos.Offset = LayoutImpl::IndexOnLine(placed, down ? 0 : placed.Text.Layout->LineCount - 1, x);
                         return pos;
                     }
 
                     if (down ? pos.Block + 1 == doc->Blocks.Count : pos.Block == 0) return DocOps::DocumentEdge(*doc, down);
                     const BlockLayout& next = doc->Layouts.Data[down ? pos.Block + 1 : pos.Block - 1];
-                    const f32 inset = theme.LineHeight * 0.4f;
+                    const f32 inset = type.LineHeight() * 0.4f;
                     return hit(down ? ceilf(next.Top + inset) : floorf(next.Top + next.Height - inset));
                 }
             }
         }
 
-        void Navigate(Doc* doc, const Input::NavigateInfo& nav, const Theme& theme, f32 viewportHeight)
+        void Navigate(Doc* doc, const Input::NavigateInfo& nav, const Typography& type, f32 viewportHeight)
         {
             if (!doc || !doc->Blocks.Count || (!nav.DeltaX && !nav.DeltaY)) return;
             NormalizeSelection(doc);
@@ -4448,9 +4927,9 @@ namespace UI::MarkdownCore
                     const PosRange range = SelectionBounds(*doc);
                     focus = forward ? range.High : range.Low;
                 }
-                else focus = Navigation::MoveHorizontal(doc, focus, nav.DeltaUnit, forward, theme);
+                else focus = Navigation::MoveHorizontal(doc, focus, nav.DeltaUnit, forward, type);
             }
-            else focus = Navigation::MoveVertical(doc, focus, nav.DeltaUnit, nav.DeltaY > 0, theme, viewportHeight);
+            else focus = Navigation::MoveVertical(doc, focus, nav.DeltaUnit, nav.DeltaY > 0, type, viewportHeight);
 
             doc->Sel.Focus = ClampPos(*doc, focus);
             if (!nav.KeepMark) doc->Sel.Anchor = doc->Sel.Focus;
@@ -4481,11 +4960,11 @@ namespace UI::MarkdownCore
             struct Painter
             {
                 Doc* Target = nullptr;
-                const Theme& Style;
+                const Typography& Type;
+                const PaintOptions& Options;
                 const RenderCallbacks& Callbacks;
                 LayoutImpl::Viewpoint View = {};
                 Rect32 Clip = {};
-                bool Focused = false;
                 PosRange Selected = {};
                 SArray<TextCore::SpanInput> Highlights = {};
 
@@ -4541,21 +5020,20 @@ namespace UI::MarkdownCore
 
                 void PaintText(Pos at, u32 textStart)
                 {
-                    const LayoutImpl::PlacedText placed = LayoutImpl::PlaceText(Target, at, Style, View, &Clip);
+                    const LayoutImpl::PlacedText placed = LayoutImpl::PlaceText(Target, at, Type, View, &Clip);
                     if (!placed) return;
                     const Block& b = Target->Blocks.Data[at.Block];
                     const RichText& rich = DocOps::CellAt(b, at);
-                    const bool code = b.Kind == NodeKind::CodeBlock;
 
                     const SArenaTemp scratch = SArena_BeginScratch();
                     SArray<TextCore::SpanInput> spans = SArray_Make<TextCore::SpanInput>(scratch.Arena, rich.SpanCount + 8);
-                    if (code) AddCodeHighlights(b, scratch.Arena, &spans);
-                    else LayoutImpl::CollectSpans(b, at.Row, rich, Style, &spans);
+                    LayoutImpl::CollectSpans(b, at.Row, rich, Type, &spans);
+                    if (b.Kind == NodeKind::CodeBlock) AddCodeHighlights(b, scratch.Arena, &spans);
                     AddHighlights(textStart, rich.Length, &spans);
 
                     TextCore::FlattenedSpans flat = {};
-                    if (spans.Count && rich.Length)
-                        TextCore::FlattenSpans(scratch.Arena, 0, rich.Length, placed.Font.Spec, Style.AccentColor, spans.Data, spans.Count, false, &flat);
+                    if (rich.Length)
+                        TextCore::FlattenSpans(scratch.Arena, 0, rich.Length, Type.Font, {}, spans.Data, spans.Count, false, &flat);
                     TextCore::PaintLayers layers = {};
                     flat.PaintInto(&layers);
 
@@ -4565,102 +5043,66 @@ namespace UI::MarkdownCore
                     {
                         layers.SelectionStart = SameCell(at, Selected.Low) ? Selected.Low.Offset : 0;
                         layers.SelectionEnd = SameCell(at, Selected.High) ? Selected.High.Offset : rich.Length;
-                        layers.SelectionColor = Style.SelectionColor;
+                        layers.SelectionColor = Theme::GetColor(Theme::ColorToken::Selection);
                         layers.MarkSelectionNewline = Selected.High > end;
                     }
 
-                    const bool done = b.Kind == NodeKind::TaskItem && b.Checked;
-                    const Color color = code ? Style.CodeText : done || b.QuoteDepth ? Style.MutedColor : Style.TextColor;
-                    const u8 decorations = done ? (u8)Renderer::TextDecoration_Strikethrough : (u8)Renderer::TextDecoration_None;
                     u32 firstLine = 0;
                     u32 lastLine = 0;
                     TextCore::VisibleLines(placed.Text, &firstLine, &lastLine);
                     TextCore::PreparedLines prepared = {};
                     TextCore::PrepareLines(placed.Text.Layout, firstLine, lastLine, &prepared, scratch.Arena);
-                    TextCore::DrawLines(placed.Text, prepared, color, Renderer::TextOverflow::Visible, layers, decorations);
+                    TextCore::DrawLines(placed.Text, prepared, Options.TextColor, Renderer::TextOverflow::Visible, layers);
                     TextCore::ReleasePreparedLines(&prepared);
                     SArena_EndScratch(scratch);
                 }
 
                 void PaintMarker(const Block& b, const BlockLayout& bl) const
                 {
-                    const i32 top = View.Y(bl.Top);
-                    if (b.Kind == NodeKind::BulletItem)
+                    if (!DocOps::IsListKind(b.Kind)) return;
+                    const Container item = {
+                        .Kind = b.Kind == NodeKind::OrderedItem ? ContainerKind::Ordered : ContainerKind::Bullet,
+                        .Parenthesis = b.Parenthesis,
+                        .Number = b.Number,
+                    };
+                    const Opt<bool> checked = b.Kind == NodeKind::TaskItem ? Opt<bool>(b.Checked) : Opt<bool>{};
+                    Style::DrawMarker(item, checked, LayoutImpl::MarkerRect(bl, Type, View), Type);
+                }
+
+                void PaintQuoteBars(u32 index, const Rect32& rect) const
+                {
+                    const Nesting& path = Target->Blocks.Data[index].Path;
+                    const u32 continued = index ? path.SharedDepth(Target->Blocks.Data[index - 1].Path) : 0;
+                    for (u32 level = 0; level < path.Depth; ++level)
                     {
-                        const f32 radius = max(2.0f, Style.BodyFont.Size * 0.18f);
-                        const f32 x = (f32)View.Origin.Left + bl.ContentLeft - Style.IndentStep * 0.45f;
-                        Renderer::FillEllipse(x, (f32)top + Style.LineHeight * 0.5f, radius, radius, Style.MutedColor);
-                    }
-                    else if (b.Kind == NodeKind::OrderedItem)
-                    {
-                        SChar number[20] = {};
-                        SStr_Format(number, b.Parenthesis ? S("%u)") : S("%u."), b.Number);
-                        const Rect32 rect = {
-                            View.X((f32)b.QuoteDepth * Style.QuoteGap),
-                            top,
-                            View.X(bl.ContentLeft) - max(4, (i32)roundf(Style.IndentStep * 0.2f)),
-                            top + (i32)ceilf(Style.LineHeight),
-                        };
-                        Renderer::DrawString(SString_FromCStr(GetArena(), number), rect, Style.MutedColor, Style.BodyFont,
-                            Renderer::TextAlign::MiddleRight, Renderer::TextOverflow::Visible);
-                    }
-                    else if (b.Kind == NodeKind::TaskItem)
-                    {
-                        const Rect32 box = LayoutImpl::TaskCheckboxRect(bl, Style, View);
-                        const f32 radius = max(2.0f, Style.Radius * 0.45f);
-                        if (b.Checked)
-                        {
-                            const u16 iconSize = max((u16)8, (u16)roundf((f32)(box.Right - box.Left) * 0.72f));
-                            Renderer::FillRect(box, Style.CheckboxFill, radius, radius, radius, radius);
-                            Renderer::DrawIcon(Icons::Id::Checkmark, box, Style.CheckboxMark, iconSize);
-                        }
-                        else Renderer::DrawRect(box, Style.CheckboxBorder, 1, radius, radius, radius, radius);
+                        if (path.IsList(level)) continue;
+                        const i32 top = level < continued ? BlockRect(*Target, index - 1, View.Origin, View.ScrollY).Bottom : rect.Top;
+                        Style::DrawQuoteBar(View.X(LayoutImpl::IndentOf(path.Outer(level), Type)), top, rect.Bottom);
                     }
                 }
 
                 void PaintImage(const Block& b, Rect32 rect, bool selected) const
                 {
-                    const f32 radius = Style.Radius;
-                    ImageInfo image = {};
-                    if (Callbacks.ResolveImage && b.Image.Url.Length) image = Callbacks.ResolveImage(Callbacks.ImageUserData, b.Image.Url.Data);
-                    if (Image::IsValid(image.Handle) && image.Width && image.Height)
-                    {
-                        const f32 scale = min(min(1.0f, (f32)(rect.Right - rect.Left) / (f32)image.Width), (f32)(rect.Bottom - rect.Top) / (f32)image.Height);
-                        rect.Right = rect.Left + max(1, (i32)roundf((f32)image.Width * scale));
-                        rect.Bottom = rect.Top + max(1, (i32)roundf((f32)image.Height * scale));
-                        Renderer::PushClipRect(rect, radius, radius, radius, radius);
-                        Renderer::DrawImage(image.Handle, { (f32)rect.Left, (f32)rect.Top, (f32)rect.Right, (f32)rect.Bottom });
-                        Renderer::PopClipRect();
-                        if (selected) Renderer::FillRect(rect, Style.SelectionColor, radius, radius, radius, radius);
-                        return;
-                    }
-                    Renderer::FillRect(rect, Style.CodeBg, radius, radius, radius, radius);
-                    Renderer::DrawRect(rect, selected ? Style.AccentColor : Style.CodeBorder, 1, radius, radius, radius, radius);
+                    const ImageInfo image = LayoutImpl::ImageOf(b, Callbacks);
+                    if (image.Width && image.Height) rect.Right = min(rect.Right, rect.Left + (i32)image.Width);
                     const TextView label = b.ImageAlt.Length ? b.ImageAlt : b.Image.Url.Length ? b.Image.Url : TextView{ S("Image"), 5 };
-                    Renderer::DrawString(SString_Make(GetArena(), label.Length + 1, label.Data, label.Length), rect, Style.MutedColor, Style.BodyFont,
-                        Renderer::TextAlign::Center, Renderer::TextOverflow::Ellipsis);
+                    Style::DrawPicture(image.Handle, rect, Type, label.Data, label.Length, selected);
                 }
 
-                void PaintCodeFrame(const Block& b, Rect32 rect) const
+                void PaintCodePanel(u32 index, const Rect32& rect) const
                 {
-                    const f32 radius = Style.Radius;
-                    Renderer::FillRect(rect, Style.CodeBg, radius, radius, radius, radius);
-                    Renderer::DrawRect(rect, Style.CodeBorder, 1, radius, radius, radius, radius);
-                    if (!Style.ShowCodeHeaders) return;
-                    const i32 bottom = rect.Top + (i32)roundf(Style.CodeHeaderHeight);
-                    Renderer::FillRect({ rect.Left + 1, bottom - 1, rect.Right - 1, bottom }, Style.CodeBorder);
-                    if (!b.Language.Length) return;
-                    const i32 left = rect.Left + (i32)roundf(Style.CodePadX);
-                    const i32 right = max(left, rect.Right - (i32)roundf(Style.CodePadX + Style.CodeHeaderReserve));
-                    Renderer::DrawString(SString_Make(GetArena(), b.Language.Length + 1, b.Language.Data, b.Language.Length), { left, rect.Top, right, bottom },
-                        Style.MutedColor, Style.CodeHeaderFont, Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+                    const bool renaming = Options.Editable && Target->Sel.Focus.Block == index;
+                    const TextView language = renaming ? TextView{} : Target->Blocks.Data[index].Language;
+                    Style::DrawCodePanel(rect, Type, language.Data, language.Length);
                 }
 
                 void PaintTable(u32 index, Rect32 rect)
                 {
                     const Block& b = Target->Blocks.Data[index];
                     const BlockLayout& bl = Target->Layouts.Data[index];
-                    const f32 radius = max(2.0f, Style.Radius * 0.75f);
+                    using Token = Theme::ColorToken;
+                    const f32 radius = max(2.0f, (f32)ControlCornerRadius() * 0.75f);
+                    const Color border = Theme::GetColor(Token::Border);
                     const auto rowTop = [&](u32 row) { return rect.Top + (i32)roundf(bl.RowTops[row]); };
                     const auto colLeft = [&](u32 col) { return rect.Left + (i32)roundf(bl.ColLefts[col]); };
 
@@ -4669,15 +5111,15 @@ namespace UI::MarkdownCore
                     u32 end = first;
                     while (end < bl.RowCount && rowTop(end) <= Clip.Bottom) ++end;
 
-                    Renderer::FillRect({ rect.Left, rect.Top, rect.Right, rowTop(1) }, Style.TableHeaderBg, radius, radius, 0.0f, 0.0f);
+                    Renderer::FillRect({ rect.Left, rect.Top, rect.Right, rowTop(1) }, Theme::GetColor(Token::SurfaceSubtle), radius, radius, 0.0f, 0.0f);
                     const Pos focus = Target->Sel.Focus;
-                    if (Focused && focus.Block == index && focus.Row < bl.RowCount && focus.Col < bl.ColCount)
-                        Renderer::FillRect({ colLeft(focus.Col), rowTop(focus.Row), colLeft(focus.Col + 1), rowTop(focus.Row + 1) }, Style.TableActiveCellBg);
+                    if (Options.Focused && focus.Block == index && focus.Row < bl.RowCount && focus.Col < bl.ColCount)
+                        Renderer::FillRect({ colLeft(focus.Col), rowTop(focus.Row), colLeft(focus.Col + 1), rowTop(focus.Row + 1) }, Theme::GetColor(Token::AccentSubtle));
                     for (u32 r = max(1u, first); r < end; ++r)
-                        Renderer::FillRect({ rect.Left, rowTop(r), rect.Right, rowTop(r) + 1 }, r == 1 ? Style.TableHeaderBorder : Style.TableBorder);
+                        Renderer::FillRect({ rect.Left, rowTop(r), rect.Right, rowTop(r) + 1 }, r == 1 ? Theme::GetColor(Token::BorderStrong) : border);
                     for (u32 c = 1; c < bl.ColCount; ++c)
-                        Renderer::FillRect({ colLeft(c), rect.Top, colLeft(c) + 1, rect.Bottom }, Style.TableBorder);
-                    Renderer::DrawRect(rect, Style.TableBorder, 1, radius, radius, radius, radius);
+                        Renderer::FillRect({ colLeft(c), rect.Top, colLeft(c) + 1, rect.Bottom }, border);
+                    Renderer::DrawRect(rect, border, 1, radius, radius, radius, radius);
 
                     u32 textStart = Highlights.Count ? PosToOffset(*Target, { .Block = index, .Row = first }) : 0;
                     for (u32 r = first; r < end; ++r)
@@ -4694,30 +5136,23 @@ namespace UI::MarkdownCore
                 {
                     const Pos start = { .Block = index };
                     const Block& b = Target->Blocks.Data[index];
-                    LayoutImpl::EnsureLayout(Target, start, Style);
+                    LayoutImpl::EnsureLayout(Target, start, Type);
                     const Rect32 rect = BlockRect(*Target, index, View.Origin, View.ScrollY);
                     if (rect.Bottom < Clip.Top || rect.Top > Clip.Bottom) return;
 
-                    for (u8 q = 0; q < b.QuoteDepth; ++q)
-                    {
-                        const i32 x = View.X((f32)q * Style.QuoteGap + Style.QuoteBarInset);
-                        Renderer::FillRect({ x, rect.Top, x + max(2, (i32)roundf(Style.QuoteBarWidth)), rect.Bottom }, Style.QuoteBarColor);
-                    }
+                    PaintQuoteBars(index, rect);
                     PaintMarker(b, Target->Layouts.Data[index]);
 
                     const bool selected = Selected.Low <= start && Selected.High > start;
                     switch (b.Kind)
                     {
                     case NodeKind::Rule:
-                    {
-                        const i32 y = (rect.Top + rect.Bottom) / 2;
-                        if (selected) Renderer::FillRect(rect, Style.SelectionColor);
-                        Renderer::FillRect({ rect.Left, y, rect.Right, y + 1 }, Style.RuleColor);
+                        if (selected) Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::Selection));
+                        Style::DrawRule(rect);
                         return;
-                    }
                     case NodeKind::Image: PaintImage(b, rect, selected); return;
                     case NodeKind::Table: PaintTable(index, rect); return;
-                    case NodeKind::CodeBlock: PaintCodeFrame(b, rect); break;
+                    case NodeKind::CodeBlock: PaintCodePanel(index, rect); break;
                     default: break;
                     }
                     PaintText(start, Highlights.Count ? PosToOffset(*Target, start) : 0);
@@ -4725,43 +5160,43 @@ namespace UI::MarkdownCore
             };
         }
 
-        void Paint(Doc* doc, const Theme& theme, const RenderCallbacks& callbacks, Rect32 contentOrigin, Rect32 clipRect, f32 scrollY,
-            bool focused, bool showCaret, const SChar* placeholder)
+        void Paint(Doc* doc, const Typography& type, const PaintOptions& options, const RenderCallbacks& callbacks,
+            Rect32 contentOrigin, Rect32 clipRect, f32 scrollY)
         {
             if (!doc || !doc->Blocks.Count || doc->Layouts.Count != doc->Blocks.Count) return;
 
             const LayoutImpl::Viewpoint view = { contentOrigin, scrollY };
-            const f32 visTop = max(0.0f, scrollY + (f32)(clipRect.Top - contentOrigin.Top) - theme.LineHeight);
-            const f32 visBottom = scrollY + (f32)(clipRect.Bottom - contentOrigin.Top) + theme.LineHeight;
+            const f32 visTop = max(0.0f, scrollY + (f32)(clipRect.Top - contentOrigin.Top) - type.LineHeight());
+            const f32 visBottom = scrollY + (f32)(clipRect.Bottom - contentOrigin.Top) + type.LineHeight();
             u32 first = 0;
             u32 last = 0;
             VisibleBlockRange(*doc, visTop, visBottom - visTop, &first, &last);
 
-            if (placeholder && placeholder[0] && doc->Blocks.Count == 1 && DocOps::IsEmptyParagraph(doc->Blocks.Data[0]))
+            if (options.Placeholder && options.Placeholder[0] && doc->Blocks.Count == 1 && DocOps::IsEmptyParagraph(doc->Blocks.Data[0]))
             {
-                const LayoutImpl::PlacedText placed = LayoutImpl::PlaceText(doc, {}, theme, view);
-                Renderer::DrawString(SString_FromCStr(GetArena(), placeholder), placed.Rect, theme.PlaceholderColor, placed.Font.Spec,
+                const LayoutImpl::PlacedText placed = LayoutImpl::PlaceText(doc, {}, type, view);
+                Renderer::DrawString(SString_FromCStr(GetArena(), options.Placeholder), placed.Rect, Theme::GetColor(Theme::ColorToken::TextMuted), type.Font,
                     Renderer::TextAlign::TopLeft, Renderer::TextOverflow::Ellipsis);
             }
 
             const SArenaTemp scratch = SArena_BeginScratch(GetArena());
             Painter painter = {
                 .Target = doc,
-                .Style = theme,
+                .Type = type,
+                .Options = options,
                 .Callbacks = callbacks,
                 .View = view,
                 .Clip = clipRect,
-                .Focused = focused,
                 .Selected = SelectionBounds(*doc),
             };
             painter.CollectHighlights(first, last, scratch.Arena);
             for (u32 i = first; i <= last; ++i) painter.PaintBlock(i);
             SArena_EndScratch(scratch);
 
-            if (!focused || !showCaret) return;
-            const Rect32 caret = CaretRect(doc, doc->Sel.Focus, theme, contentOrigin, scrollY);
+            if (!options.Focused || !options.ShowCaret) return;
+            const Rect32 caret = CaretRect(doc, doc->Sel.Focus, type, contentOrigin, scrollY);
             if (caret.Bottom >= clipRect.Top && caret.Top <= clipRect.Bottom)
-                Renderer::FillRect({ caret.Left, caret.Top, max(caret.Left + 2, caret.Right), caret.Bottom }, theme.CaretColor);
+                Renderer::FillRect({ caret.Left, caret.Top, max(caret.Left + 2, caret.Right), caret.Bottom }, Theme::GetColor(Theme::ColorToken::Text));
         }
     }
 }

@@ -205,6 +205,24 @@ namespace UiTests
         Close(app);
     }
 
+    void Automation_WindowLosesFocus_InterruptsOnlyHeldInput()
+    {
+        bool losesFocus = false;
+        auto* app = OpenAttachedFor<HarnessInteractionApp<0>>([](void* user) {
+            if (*static_cast<bool*>(user) && UI::IsMouseButtonDown(Input::PointerButton::Left))
+                EventQueue::Sink(EventQueue::Current()).InputReset();
+        }, &losesFocus);
+        DO(app->Engine, "click name");
+        EventQueue::Sink(Host::GetEvents(app->Host)).InputReset();
+        DO(app->Engine, "type x");
+        DO(app->Engine, "assert name value == x");
+        losesFocus = true;
+        FAILS(app->Engine, "click increment", "interrupted");
+        CHECK(!UI::IsMouseButtonDown(Input::PointerButton::Left));
+        DO(app->Engine, "assert count text == 0");
+        Close(app);
+    }
+
     void Automation_LivePointer_TracksOnlyDriverInputUntilGrantExpires()
     {
         Host::AutomationState press;

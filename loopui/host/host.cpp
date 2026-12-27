@@ -172,7 +172,12 @@ namespace Host
         case EventKind::DropEnter: Dropping = true; break;
         case EventKind::DropLeave:
         case EventKind::Drop: Dropping = false; break;
-        case EventKind::InputReset: *this = {}; break;
+        case EventKind::InputReset:
+        {
+            const bool held = Held();
+            *this = {};
+            return held;
+        }
         case EventKind::TouchMove:
         case EventKind::Text:
         case EventKind::DropMove: break;
@@ -297,7 +302,8 @@ namespace Host
                 return;
             }
 
-            if (context->NativeGestures.Track(input))
+            const bool byUser = context->NativeGestures.Track(input);
+            if (byUser || (kind == EventKind::InputReset && context->SyntheticGestures.Held()))
             {
                 ++context->InputRevision;
                 context->UserQuietAtUs = EventQueue::Now(context->Runtime.Events) + c_userQuietUs;

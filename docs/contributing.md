@@ -14,7 +14,7 @@ or `--test-filter` to pick tests by name.
 |---|---|
 | `LoopUIUnitTests` | Core, runtime and platform services, the headless host and HTTP |
 | `LoopUIUiTests` | Offscreen interaction, layout and rendering, the harness and the [option matrix](ui.md#options-do-something). `--only RandomInput --seed N` replays a seed. |
-| `LoopUIAttachTests` | Driving a real window. Needs a desktop; don't touch the mouse or keyboard while it runs. |
+| `LoopUIAttachTests` | Windows, CLI sessions and command help. Needs a desktop. |
 | `LoopUIBackdropTests` | Window materials on a real window. Needs a desktop. |
 | `LoopUIAppBarTests` | macOS title bar geometry. Needs a desktop. |
 | `LoopUICrashTests` | Crash reports |

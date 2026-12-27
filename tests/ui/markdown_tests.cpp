@@ -587,6 +587,40 @@ namespace UiTests
         Close(app);
     }
 
+    void Markdown_Wysiwyg_LooksLikeTheReader()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 420, 860 });
+        MarkdownApp::CodeHeaders = true;
+        MarkdownApp::Loader = MarkdownApp::FindPicture;
+        MarkdownApp::Picture = { MarkdownApp::MakePicture(), 40, 20 };
+        const SChar* text = S(
+            "# Heading `code`\n\n"
+            "Some **bold**, *slanted* and ~~struck~~ words with [a link](u) and `code` that wrap onto a second line.\n\n"
+            "### Third\n\n"
+            "- one\n  - nested\n- two\n\n  > quoted `code`\n  >\n  > again\n\n"
+            "1. first\n2. second\n\n"
+            "Tasks\n\n"
+            "- [ ] open\n- [x] done\n\n"
+            "> quote\n>\n> - item\n>\n> ```\n> quoted\n> ```\n\n"
+            "```cpp\nint x;\n\nint y;\n```\n\n"
+            "---\n\n"
+            "![picture](p)\n\n"
+            "End");
+
+        const SArenaTemp scratch = SArena_BeginScratch();
+        Image::Pixels shots[2] = {};
+        for (const UI::Markdown::Mode mode : { UI::Markdown::Mode::ReadOnly, UI::Markdown::Mode::Wysiwyg })
+        {
+            MarkdownApp::ViewMode = mode;
+            MarkdownApp::Load(app, text);
+            shots[mode == UI::Markdown::Mode::Wysiwyg] = Host::ReadFrame(app->Host, { 0, 0, 420, 860 }, scratch.Arena);
+        }
+        CHECK(shots[0].Height && shots[0].Height == shots[1].Height && shots[0].Stride == shots[1].Stride);
+        CHECK(memcmp(shots[0].Data, shots[1].Data, (size_t)shots[0].Height * shots[0].Stride) == 0);
+        SArena_EndScratch(scratch);
+        Close(app);
+    }
+
     void Markdown_WysiwygCodeBlock_EditsLanguageAndCopiesCode()
     {
         Session* app = OpenFor<MarkdownApp>({ 400, 300 });
@@ -715,6 +749,31 @@ namespace UiTests
         CHECK(UI::Modal::IsOpen(MarkdownDialogApp::Dialog));
         DO(engine, "type \"s\"");
         CHECK(MarkdownApp::TextIs(S("words")));
+        Close(app);
+    }
+
+    void Markdown_Html_ShowsAsTextAndSurvivesEdits()
+    {
+        using App = MarkdownApp;
+        Session* app = OpenFor<App>();
+        constexpr const SChar* c_html = S("<pre>\n  a\n\n  b\n</pre>\n\nx<br>y");
+        App::Load(app, c_html);
+        DO(app->Engine, "click doc");
+        DO(app->Engine, "key --action edit.selectAll");
+        CHECK(App::Copies(app, c_html));
+
+        App::EditWysiwyg(app, c_html);
+        DO(app->Engine, "key --action edit.selectAll");
+        CHECK(App::Copies(app, c_html));
+        DO(app->Engine, "key --action edit.moveDocumentEnd");
+        DO(app->Engine, "type *");
+        CHECK(App::TextIs(S("<pre>\n  a\n\n  b\n</pre>\n\nx<br>y\\*")));
+        DO(app->Engine, "key --action edit.moveDocumentStart");
+        CHECK(UI::Markdown::Active(App::View).Block == UI::Markdown::BlockKind::Html);
+        DO(app->Engine, "key down");
+        DO(app->Engine, "key tab");
+        CHECK(App::TextIs(S("<pre>\n    a\n\n  b\n</pre>\n\nx<br>y\\*")));
+        CHECK(App::LooksFresh(app));
         Close(app);
     }
 
@@ -1251,6 +1310,55 @@ namespace UiTests
         DO(engine, "assert __md_canvas layout.overflow == hidden");
         DO(engine, "scroll page --by 0,120 --wait");
         DO(engine, "assert page scroll.y == 120");
+        Close(app);
+    }
+
+    void Markdown_WysiwygScrollUp_MovesTextByTheScrolledDistance()
+    {
+        using App = WysiwygScrollApp;
+        Session* app = OpenFor<App>({ 360, 260 });
+        SChar body[4096] = {};
+        for (u32 i = 0; i < 40; ++i) SStr_Append(body, S("```\na\nb\nc\nd\ne\nf\n```\n\n# A long heading that wraps\n\n"));
+        const u32 length = SStr_Length(body);
+        UI::Markdown::SetText(App::View, body, length);
+        DO(app->Engine, "step 2");
+        UI::Markdown::ScrollToOffset(App::View, length, UI::ScrollAlignment::End);
+        DO(app->Engine, "step 3");
+
+        i32 top = UI::Markdown::OffsetRect(App::View, length)->Top;
+        for (u32 i = 0; i < 20; ++i)
+        {
+            DO(app->Engine, "scroll doc --by 0,-100 --wait");
+            const i32 moved = UI::Markdown::OffsetRect(App::View, length)->Top;
+            CHECK(abs(moved - top - 100) <= 1);
+            top = moved;
+        }
+
+        DO(app->Engine, "scroll doc --by 0,-10000 --wait");
+        CHECK(UI::Markdown::OffsetRect(App::View, 0)->Top >= QueryBorderBox(app->Engine, S("doc")).Top);
+        Close(app);
+    }
+
+    void Markdown_WysiwygTableEdits_KeepLayoutMemoryBounded()
+    {
+        using App = MarkdownApp;
+        Session* app = OpenFor<App>();
+        const auto layoutBytes = []()
+        {
+            size_t bytes = 0;
+            SArena_ForEachLive([](const SArenaStats& stats, void* total)
+            {
+                if (stats.Name && strcmp(stats.Name, "wysiwyg layout") == 0) *(size_t*)total += stats.Used;
+            }, &bytes);
+            return bytes;
+        };
+        SChar table[4096] = S("|a|b|c|d|e|f|g|h|\n|-|-|-|-|-|-|-|-|\n");
+        for (u32 i = 0; i < 60; ++i) SStr_Append(table, S("|1|2|3|4|5|6|7|8|\n"));
+        App::EditWysiwyg(app, table);
+        const size_t before = layoutBytes();
+        for (u32 i = 0; i < 40; ++i) DO(app->Engine, "type x");
+        CHECK(before && layoutBytes() < before * 2 + 80 * 1024);
+        CHECK(App::LooksFresh(app));
         Close(app);
     }
 

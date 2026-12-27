@@ -434,9 +434,9 @@ size as soon as you know it, so that nothing moves when the image arrives.
 
 In `Mode::Wysiwyg` and `Mode::Source`, `Result::Changed` reports edits and `Text` returns Markdown source.
 
-- `Mode::Wysiwyg` edits a block document directly without syntax markers. Typing `# `, `- `, `1. `, `- [ ] `, `> `,
-  ```` ``` ```` or `---` converts the block; Enter continues lists and quotes; Tab and Shift+Tab nest list items or
-  step through table cells; clicking a task's box checks it.
+- `Mode::Wysiwyg` looks like `Mode::ReadOnly` and edits the document without syntax markers. Typing `# `, `- `,
+  `1. `, `- [ ] `, `> `, ```` ``` ```` or `---` converts the block; Enter continues lists and quotes; Tab and
+  Shift+Tab nest list items or step through table cells; clicking a task's box checks it.
 - `Mode::Source` edits raw Markdown in a syntax-highlighted `UI::TextEditor`, returned by `Editor`.
 - Ctrl+click (Cmd+click on macOS) reports a link or image. Link and image popovers open from `ToggleFormat(..., Link)`,
   `EditLink`, `EditImage`, or double-clicking an image.
@@ -445,7 +445,8 @@ In `Mode::Wysiwyg` and `Mode::Source`, `Result::Changed` reports edits and `Text
   commands, `Undo` and `Redo` edit the document programmatically.
 - `SetText` clears undo history. Switching `Mode` keeps the document text in sync across modes.
 - The source stays exactly as written until a WYSIWYG edit, which rewrites the document in one consistent style.
-  A quote inside a list item then ends the list, and HTML becomes plain text; use `Mode::Source` to keep them.
+- HTML shows as text while editing too, and edits keep it as HTML. HTML you type in `Mode::Wysiwyg` is plain text;
+  paste it or use `Mode::Source` to add HTML.
 
 Keyboard shortcuts are optional:
 

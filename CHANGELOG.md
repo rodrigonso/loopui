@@ -13,11 +13,14 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 ### Added
 
 - Builds export `build/compile_commands.json` for `clangd` and other IDEs.
+- `UI::Markdown::BlockKind::Html` reports HTML blocks.
 
 ### Changed
 
 - In `Markdown` WYSIWYG mode, Home, End and deleting to a line's edge follow the lines you see, and arrows and
   Delete step over whole emoji.
+- `Markdown` WYSIWYG mode looks like the reader: same fonts, spacing, markers and code blocks. Tables keep their
+  editing grid.
 - The `Markdown` link and image forms are standard popovers. Escape closes only the form, and focus returns to
   the document.
 - `Markdown` moved to `loopui/ui/components/composites/fields/markdown.h`. Apps that include `loopui.h` need no
@@ -29,10 +32,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   there while markup is still incomplete.
 - `Markdown` WYSIWYG edits no longer change the meaning of escaped characters, nested formats, hard breaks, URLs
   with spaces or lists under numbered items, or drop empty list items.
-- `Markdown` WYSIWYG edits keep images within a line, link and image titles, and paragraphs, code and tables inside
-  list items. Numbered lists separated by an empty line stay separate when saved.
+- `Markdown` WYSIWYG edits keep images within a line, link and image titles, and paragraphs, quotes, code and tables
+  inside list items. Numbered lists separated by an empty line stay separate when saved.
 - Italic on `**bold**` text in `Markdown` source mode adds italic instead of breaking the bold, and removing a
   format is one undo step.
+- `Markdown` WYSIWYG edits keep HTML tags, blocks and comments instead of turning them into plain text.
+- Scrolling up through a long `Markdown` document in WYSIWYG mode no longer jumps.
+- Editing `Markdown` tables in WYSIWYG mode no longer uses more and more memory.
 - `Markdown` WYSIWYG makes room for an image when its size arrives.
 - Editing a `Markdown` link's URL covers the whole link and keeps its formatting.
 - Pasting into `Markdown` in WYSIWYG mode keeps spaces at the ends and the list item it is pasted into.
@@ -40,6 +46,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - A `- ` line below text in `Markdown` starts a list item even when it contains `|`.
 - Undo restores `Markdown` list numbers, and updates the language shown above a code block.
 - Large `Markdown` tables paint only their visible rows in WYSIWYG mode.
+- `Markdown` WYSIWYG no longer draws a code block's language twice while you edit the block.
+- An agent driving an attached app is no longer interrupted when the app's window loses focus.
 - Popovers near the window's bottom edge open above their anchor instead of shrinking.
 
 ## [0.8.1] - 2026-12-23
