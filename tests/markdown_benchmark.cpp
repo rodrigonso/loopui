@@ -4,7 +4,7 @@
 #include "loopui/core/time.h"
 #include "loopui/core/types/arena_internal.h"
 #include "loopui/ui/components/composites/collections/chat_view.h"
-#include "loopui/ui/components/controls/markdown.h"
+#include "loopui/ui/components/composites/fields/markdown.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
 #include <algorithm>

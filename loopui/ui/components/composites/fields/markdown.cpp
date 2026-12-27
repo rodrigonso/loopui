@@ -1,6 +1,7 @@
 #include "loopui/pch.h"
-#include "loopui/ui/components/controls/markdown_internal.h"
+#include "loopui/ui/components/composites/fields/markdown_internal.h"
 #include "loopui/ui/components/component.h"
+#include "loopui/ui/components/composites/overlays/popover.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/text_editor_internal.h"
 #include "loopui/ui/components/controls/text_input.h"
@@ -21,6 +22,7 @@ namespace UI::Markdown
 {
     namespace Core = MarkdownCore;
     namespace W = MarkdownCore::Wysiwyg;
+    namespace Style = Core::Style;
     using CoreKind = Core::BlockKind;
     using Core::Container;
     using Core::ContainerKind;
@@ -38,6 +40,7 @@ namespace UI::Markdown
     using Core::MaxColumns;
     using Core::SplitCells;
     using Core::TextRange;
+    using Core::Typography;
 
     struct Embed
     {
@@ -72,10 +75,33 @@ namespace UI::Markdown
         Opt<u32> Clicked = {};
     };
 
+    enum class FormKind : u8
+    {
+        Link,
+        Image
+    };
+
+    struct WysiwygForm
+    {
+        Popover::State* Popup = nullptr;
+        TextInput::State* Url = nullptr;
+        TextInput::State* Label = nullptr;
+        FormKind Kind = FormKind::Link;
+        bool HasLink = false;
+        u32 ImageBlock = UINT32_MAX;
+        Opt<Rect32> Anchor = {};
+    };
+
+    struct WysiwygOffsets
+    {
+        u64 Revision = UINT64_MAX;
+        W::Selection Of = {};
+        TextCore::Selection Selection = {};
+    };
+
     struct WysiwygState
     {
         W::Doc Doc = {};
-        bool Ready = false;
         ElementID Canvas = {};
         ScrollCore::LinearState ScrollY = {};
         f32 ViewportWidth = 0.0f;
@@ -92,29 +118,9 @@ namespace UI::Markdown
         const SChar* ClickedImage = nullptr;
         u32 CopiedBlockId = 0;
         u64 CopiedUntilUs = 0;
-        u64 CachedSelRevision = UINT64_MAX;
-        W::Pos CachedSelAnchor = {};
-        W::Pos CachedSelFocus = {};
-        u32 CachedSelAnchorOff = 0;
-        u32 CachedSelFocusOff = 0;
-
-        TextInput::State* LangInput = nullptr;
-        u32 LangBlockId = 0;
-        u64 LangInputRevision = 0;
-
-        bool LinkPopoverOpen = false;
-        TextInput::State* LinkUrlInput = nullptr;
-        TextInput::State* LinkTextInput = nullptr;
-        Rect32 LinkAnchor = {};
-        bool LinkHadExisting = false;
-        bool LinkFocusPending = false;
-
-        bool ImagePopoverOpen = false;
-        TextInput::State* ImageUrlInput = nullptr;
-        TextInput::State* ImageAltInput = nullptr;
-        Rect32 ImageAnchor = {};
-        u32 ImageEditBlock = UINT32_MAX;
-        bool ImageFocusPending = false;
+        WysiwygOffsets Offsets = {};
+        TextInput::State* Language = nullptr;
+        WysiwygForm Form = {};
     };
 
     struct State : Interaction
@@ -150,10 +156,7 @@ namespace UI::Markdown
 
         bool CopyMarkdown = false;
         bool FocusRequested = false;
-        u16 CodeHeader = 0;
-        u16 CodeFontSize = 0;
-        Renderer::FontSpec Font = {};
-        Font::Family CodeFont = {};
+        Typography Type = {};
         u64 FontGeneration = 0;
         Color TextColor = {};
         TextHighlightCallback Highlights = nullptr;
@@ -170,7 +173,11 @@ namespace UI::Markdown
         TextCore::State* Shown() const { return IsSource() ? TextEditor::EditState(Editor) : Display; }
         const SChar* Text() const { return Markdown::Text(this).Data; }
         u32 Length() const { return Markdown::Text(this).Length; }
-        u16 Em(f32 multiplier) const { return (u16)(Font.Size * multiplier + 0.5f); }
+        void TextChanged()
+        {
+            ++TextRevision;
+            ++ContentVersion;
+        }
     };
 
     struct Result::Data
@@ -187,10 +194,7 @@ namespace UI::Markdown
         struct Data
         {
             State* View = nullptr;
-            W::Theme Theme = {};
-            const SChar* Placeholder = nullptr;
-            bool Focused = false;
-            bool ShowCaret = false;
+            W::PaintOptions Paint = {};
         };
         static Json::Value CaptureData(const Data&, SArena* arena) { return Json::MakeObject(arena, 0); }
     };
@@ -201,15 +205,14 @@ namespace UI::Markdown
         constexpr u64 c_copiedUs = 1'600'000;
         constexpr u64 c_caretBlinkUs = 530'000;
         constexpr u16 c_minThumbDesign = 28;
+        constexpr f32 c_codeSize = 0.92f;
+
+        Button::Options CopyButton() { return Button::Options{}.Ghost().Small(); }
+
+        u16 CodeHeaderHeight() { return Button::IconExtent(Icons::Id::Copy, CopyButton()) + Sp(c_codeHeaderPadding) * 2; }
 
         namespace Look
         {
-            constexpr f32 c_headingSizes[] = { 1.7f, 1.4f, 1.2f, 1.05f, 1.0f, 0.92f };
-            constexpr f32 c_headingLineHeight = 1.3f;
-            constexpr f32 c_codeSize = 0.92f;
-            constexpr f32 c_codePadding = 0.75f;
-            constexpr f32 c_markerGap = 0.45f;
-
             bool IsCollapsed(const State& state, const Line& line)
             {
                 if (state.IsSource()) return false;
@@ -267,10 +270,7 @@ namespace UI::Markdown
                 u32 above = line;
                 while (above && IsCollapsed(state, lines[above - 1])) apart |= lines[--above].Kind == CoreKind::Blank;
                 if (!above) return 0.0f;
-                if (lines[line].Kind == CoreKind::Heading) return 1.2f;
-                if (lines[above - 1].Kind == CoreKind::Heading) return 0.5f;
-                if (apart) return 0.8f;
-                return lines[line].Depth ? 0.25f : 0.5f;
+                return Style::SpaceAbove(lines[line].Kind == CoreKind::Heading, lines[above - 1].Kind == CoreKind::Heading, apart, lines[line].Depth);
             }
 
             u16 Inset(const State& state, const Line& line, u32 depth)
@@ -278,9 +278,9 @@ namespace UI::Markdown
                 u16 inset = 0;
                 for (u32 i = 0; i < depth; ++i)
                 {
-                    f32 width = line.Containers[i].Kind == ContainerKind::Quote ? 1.0f : 1.75f;
+                    f32 width = line.Containers[i].Kind == ContainerKind::Quote ? Style::QuoteIndent : Style::ListIndent;
                     for (u32 number = line.Containers[i].Number; number >= 100; number /= 10) width += 0.6f;
-                    inset += state.Em(width);
+                    inset += state.Type.Em(width);
                 }
                 return inset;
             }
@@ -323,20 +323,13 @@ namespace UI::Markdown
                             continue;
                         }
                         out.Add(item.Start, item.TextStart);
-                        if (item.Kind == InlineKind::Code && IsTable(line))
+                        if ((item.Kind == InlineKind::Code || item.Kind == InlineKind::Html) && IsTable(line))
                             for (u32 at = item.TextStart; at + 1 < item.TextEnd; ++at)
                                 if (text[at] == u'\\' && text[at + 1] == u'|') out.Add(at, at + 1);
                         out.Add(item.TextEnd, item.End);
                     }
                 }
                 return out;
-            }
-
-            u16 CodeSize(const State& state, u16 fontSize)
-            {
-                if (!state.CodeFontSize) return max((u16)1, (u16)(fontSize * c_codeSize + 0.5f));
-                if (fontSize == state.Font.Size) return state.CodeFontSize;
-                return max((u16)1, (u16)((f32)fontSize * (f32)state.CodeFontSize / (f32)max(state.Font.Size, (u16)1) + 0.5f));
             }
 
             TextSpan SpanOf(const State& state, const Inline& item, u16 fontSize)
@@ -347,25 +340,16 @@ namespace UI::Markdown
                 case InlineKind::Emphasis: span.FontStyle = (u8)Renderer::FontStyle_Italic; break;
                 case InlineKind::Strong: span.FontWeight = Renderer::FontWeight::Bold; break;
                 case InlineKind::Strike: span.Decorations = (u8)Renderer::TextDecoration_Strikethrough; break;
-                case InlineKind::Code:
-                    span.FontFamily = state.CodeFont;
-                    span.FontSize = CodeSize(state, fontSize);
-                    span.BackgroundColor = Theme::GetColor(Theme::ColorToken::SurfaceSubtle);
-                    span.CornerRadius = Sp(Theme::Spacing::XS);
-                    span.HorizontalPadding = Sp(Theme::Spacing::XXS);
-                    break;
+                case InlineKind::Code: Style::ApplyCode(&span, state.Type, fontSize); break;
                 case InlineKind::Link:
                 {
                     const bool focused = state.FocusedLink && state.FocusedLink.Value == item.Start;
-                    const bool active = focused || (state.Hovered && state.Hovered.Value == item.Start);
-                    const Color accent = Theme::GetColor(Theme::ColorToken::Accent);
-                    span.TextColor = accent;
-                    span.Decorations = (u8)Renderer::TextDecoration_Underline;
-                    span.DecorationColor = active ? accent : Theme::GetColor(Theme::ColorToken::TextMuted);
+                    Style::ApplyLink(&span, focused || (state.Hovered && state.Hovered.Value == item.Start));
                     if (focused) span.BackgroundColor = Theme::GetColor(Theme::ColorToken::AccentSubtle);
                     break;
                 }
                 case InlineKind::Image: span.TextColor = Theme::GetColor(Theme::ColorToken::TextSecondary); break;
+                case InlineKind::Html:
                 case InlineKind::Escape:
                 case InlineKind::Entity: return {};
                 }
@@ -391,7 +375,7 @@ namespace UI::Markdown
                 for (u32 i = lines.First; i < lines.End; ++i)
                 {
                     const Line& line = state.Doc.Lines.Data[i];
-                    u16 fontSize = state.Font.Size;
+                    u16 fontSize = state.Type.Font.Size;
                     TextSpan span = { .Start = line.Start + line.TextStart, .Length = line.TextEnd - line.TextStart };
                     if (source) span = { .Start = line.Start, .Length = line.Length };
                     for (u32 j = 0; j < line.Depth; ++j)
@@ -403,7 +387,7 @@ namespace UI::Markdown
                     }
                     if (line.Kind == CoreKind::Heading)
                     {
-                        fontSize = state.Em(c_headingSizes[line.Level - 1]);
+                        fontSize = state.Type.Em(Style::HeadingSize(line.Level));
                         span.FontSize = fontSize;
                         span.FontWeight = Renderer::FontWeight::SemiBold;
                     }
@@ -411,8 +395,8 @@ namespace UI::Markdown
                     if (line.Kind == CoreKind::TableHeader && !tableSource) span.FontWeight = Renderer::FontWeight::SemiBold;
                     if (IsCode(line) || tableSource)
                     {
-                        span.FontFamily = state.CodeFont;
-                        span.FontSize = CodeSize(state, state.Font.Size);
+                        span.FontFamily = state.Type.CodeFont;
+                        span.FontSize = state.Type.CodeSize;
                     }
                     if (source && IsMarkup(line)) span.TextColor = Theme::GetColor(Theme::ColorToken::TextMuted);
                     SArray_Push(out, span);
@@ -458,7 +442,7 @@ namespace UI::Markdown
                 SArray<TextSpan> spans = SArray_Make<TextSpan>(scratch.Arena);
                 AddSpans(state, text, lines, &spans);
                 TextCore::FlattenedSpans flat = {};
-                TextCore::FlattenSpans(arena, start, end, state.Font, {}, spans.Data, spans.Count, true, &flat);
+                TextCore::FlattenSpans(arena, start, end, state.Type.Font, {}, spans.Data, spans.Count, true, &flat);
                 SArena_EndScratch(scratch);
                 for (u32 i = 0; i < flat.StyleCount; ++i) flat.Styles[i].Start -= start;
                 return { flat.Styles, flat.StyleCount, replacements.Data, replacements.Count };
@@ -469,9 +453,9 @@ namespace UI::Markdown
         {
             constexpr u32 c_measuredRows = 64;
 
-            u16 ColumnGap(const State& state) { return state.Em(1.5f); }
-            u16 RowPadding(const State& state) { return state.Em(0.4f); }
-            u16 ImageGap(const State& state) { return state.Em(0.5f); }
+            u16 ColumnGap(const State& state) { return state.Type.Em(1.5f); }
+            u16 RowPadding(const State& state) { return state.Type.Em(0.4f); }
+            u16 ImageGap(const State& state) { return state.Type.Em(0.5f); }
             u16 Clamp(f32 pixels) { return (u16)min(pixels, (f32)UINT16_MAX); }
 
             u32 WidthOf(const State& state, const Embed& embed, const u16* widths)
@@ -494,7 +478,7 @@ namespace UI::Markdown
                 SChar* shown = SArena_PushCopy(scratch.Arena, text + cell.Start, length);
                 TextCore::ApplyReplacements(shown, length, style.Replacements, style.ReplacementCount);
                 const TextCore::Layout* layout = TextCore::LayoutOf(TextCore::AcquireLayout(
-                    { shown, length, state.Font, width, style.Spans, style.SpanCount }, scratch.Arena));
+                    { shown, length, state.Type.Font, width, style.Spans, style.SpanCount }, scratch.Arena));
                 SArena_EndScratch(scratch);
                 return layout;
             }
@@ -514,7 +498,7 @@ namespace UI::Markdown
                     const bool left = text[cells[i].Start] == u':';
                     const bool right = text[cells[i].End - 1] == u':';
                     table->Aligns[i] = !right ? Renderer::TextAlign::TopLeft : left ? Renderer::TextAlign::TopCenter : Renderer::TextAlign::TopRight;
-                    table->Natural[i] = state.Em(1.0f);
+                    table->Natural[i] = state.Type.Em(1.0f);
                 }
                 const u32 end = min(table->Lines.End, table->Lines.First + 2 + c_measuredRows);
                 for (u32 line = table->Lines.First; line < end; ++line)
@@ -553,7 +537,7 @@ namespace UI::Markdown
                         }
                     }
                     for (u32 i = 0; i < embed->Columns; ++i)
-                        if (!given[i]) widths[i] = (u16)max(left / sharing, (u32)state.Em(2.0f));
+                        if (!given[i]) widths[i] = (u16)max(left / sharing, (u32)state.Type.Em(2.0f));
                 }
                 if (memcmp(widths, embed->Widths, sizeof(widths)) == 0) return false;
                 memcpy(embed->Widths, widths, sizeof(widths));
@@ -648,7 +632,7 @@ namespace UI::Markdown
                 Look::AddSpans(state, text, { line, line + 1 }, &spans);
                 for (u32 i = 0; i < rowHighlightCount; ++i) SArray_Push(&spans, rowHighlights[i]);
                 TextCore::FlattenedSpans flat = {};
-                TextCore::FlattenSpans(scratch.Arena, start, end, state.Font, {}, spans.Data, spans.Count, false, &flat);
+                TextCore::FlattenSpans(scratch.Arena, start, end, state.Type.Font, {}, spans.Data, spans.Count, false, &flat);
                 for (u32 i = 0; i < flat.PaintCount; ++i) flat.Paints[i].Start -= start;
                 for (u32 i = 0; i < flat.BackgroundCount; ++i) flat.Backgrounds[i].Start -= start;
 
@@ -712,23 +696,10 @@ namespace UI::Markdown
                 const Picture picture = PictureOn(state, text, embed.Lines.First);
                 if (!picture.Image) return;
                 const Rect32 rect = { left, top, left + embed.Widths[0], top + ImageHeight(embed) };
-                const u16 radius = ControlCornerRadius();
-                if (::Image::GetInfo(embed.Image.Handle).Status == ::Image::Status::Ready)
-                {
-                    Renderer::PushClipRect(rect, radius, radius, radius, radius);
-                    Renderer::DrawImage(embed.Image.Handle, { (f32)rect.Left, (f32)rect.Top, (f32)rect.Right, (f32)rect.Bottom });
-                    Renderer::PopClipRect();
-                }
-                else
-                {
-                    const u32 length = picture.Image->TextEnd - picture.Image->TextStart;
-                    Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::SurfaceSunken), radius, radius, radius, radius);
-                    Renderer::DrawString(SString_Make(GetArena(), length + 1, text + picture.Image->TextStart, length), rect,
-                        Theme::GetColor(Theme::ColorToken::TextSecondary), state.Font, Renderer::TextAlign::Center, Renderer::TextOverflow::Ellipsis);
-                }
                 const TextCore::Selection selection = ShownSelection(state);
-                if (selection.Low() < picture.Image->End && selection.High() > picture.Image->Start)
-                    Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::Selection), radius, radius, radius, radius);
+                const bool selected = selection.Low() < picture.Image->End && selection.High() > picture.Image->Start;
+                Style::DrawPicture(embed.Image.Handle, rect, state.Type, text + picture.Image->TextStart, picture.Image->TextEnd - picture.Image->TextStart, selected);
+                const u16 radius = ControlCornerRadius();
                 if (picture.Link && state.FocusedLink && state.FocusedLink.Value == picture.Link->Start) DrawFocusRing(rect, { radius, radius, radius, radius }, 1.0f);
             }
 
@@ -752,7 +723,7 @@ namespace UI::Markdown
                 const Line& line = state.Doc.Lines.Data[index];
                 if (Look::IsCollapsed(state, line)) return { .FixedHeight = (u16)0 };
 
-                TextCore::ParagraphBox box = { .InsetLeft = Look::Inset(state, line, line.Depth), .SpaceBefore = state.Em(Look::SpaceBefore(state, index)) };
+                TextCore::ParagraphBox box = { .InsetLeft = Look::Inset(state, line, line.Depth), .SpaceBefore = state.Type.Em(Look::SpaceBefore(state, index)) };
                 if (const Embed* embed = Look::DrawnAt(state, index))
                 {
                     box.FixedWidth = Embeds::Clamp((f32)Embeds::WidthOf(state, *embed, embed->Natural));
@@ -763,9 +734,9 @@ namespace UI::Markdown
                 if (const Embed* embed = Look::EmbedAt(state, index); embed && embed->Image.Width)
                     box.SpaceAfter = Embeds::Clamp((f32)(Embeds::ImageGap(state) + Embeds::ImageHeight(*embed)));
 
-                const u16 padding = state.Em(Look::c_codePadding);
+                const u16 padding = state.Type.Em(Style::CodePadding);
                 const bool last = Look::EndsBlock(state.Doc, index);
-                if (line.Kind == CoreKind::Heading) box.LineHeight = state.Em(Look::c_headingSizes[line.Level - 1] * Look::c_headingLineHeight);
+                if (line.Kind == CoreKind::Heading) box.LineHeight = state.Type.Em(Style::HeadingSize(line.Level) * Style::HeadingLineHeight);
                 if (IsCode(line))
                 {
                     box.InsetLeft += padding;
@@ -774,8 +745,8 @@ namespace UI::Markdown
                     if (line.Kind == CoreKind::Code && last) box.SpaceAfter = padding;
                 }
                 if (state.IsSource()) return box;
-                if (line.Kind == CoreKind::Rule) box.FixedHeight = state.Em(1.0f);
-                if (line.Kind == CoreKind::FenceOpen) box.FixedHeight = (u16)((state.CodeHeader ? state.CodeHeader : padding) + (last ? padding : 0));
+                if (line.Kind == CoreKind::Rule) box.FixedHeight = state.Type.Em(1.0f);
+                if (line.Kind == CoreKind::FenceOpen) box.FixedHeight = (u16)((state.Type.CodeHeader ? state.Type.CodeHeader : padding) + (last ? padding : 0));
                 if (line.Kind == CoreKind::FenceClose) box.FixedHeight = padding;
                 return box;
             }
@@ -829,8 +800,7 @@ namespace UI::Markdown
             void Replace(State* state, Edit edit, const SChar* text)
             {
                 if (!edit.OldLength && !edit.NewLength) return;
-                ++state->TextRevision;
-                ++state->ContentVersion;
+                state->TextChanged();
                 if (state->IsSource())
                 {
                     TextCore::State* editor = state->Shown();
@@ -1000,8 +970,7 @@ namespace UI::Markdown
                 TextEditDelta deltas[64];
                 const Opt<u32> count = TextEditor::EditsSince(state->Editor, state->EditorRevision, deltas, LoopUI::ArrayCount(deltas));
                 state->EditorRevision = revision;
-                ++state->TextRevision;
-                ++state->ContentVersion;
+                state->TextChanged();
                 if (!count) return MarkdownCore::Release(&state->Doc);
                 for (u32 i = 0; i < count.Value; ++i)
                     Extend(&state->Pending, { deltas[i].StartOffset, deltas[i].OldLength, deltas[i].NewLength });
@@ -1088,87 +1057,47 @@ namespace UI::Markdown
                 Restyle(state, { changed.First ? changed.First - 1 : 0, min(last + 1, count) });
             }
 
-            void SetCodeHeader(State* state, u16 height)
-            {
-                if (state->CodeHeader == height) return;
-                state->CodeHeader = height;
-                ++state->ContentVersion;
-                if (state->Shown()) RestyleAll(state);
-            }
-
             void Update(State* state)
             {
                 Parse(state);
                 FindImages(state);
             }
 
-            void SetFonts(State* state, const Renderer::FontSpec& font, u16 codeFontSize)
+            void SetTypography(State* state, const Renderer::FontSpec& font, const Options& options)
             {
-                const Font::Family codeFont = Theme::MonoFontFamily();
+                const Typography type = {
+                    .Font = font,
+                    .CodeFont = Theme::MonoFontFamily(),
+                    .CodeSize = options._CodeFontSize ? options._CodeFontSize : max((u16)1, (u16)(font.Size * c_codeSize + 0.5f)),
+                    .CodeHeader = options._CodeHeaders && !state->IsSource() ? CodeHeaderHeight() : (u16)0,
+                };
                 const u64 generation = (u64)Renderer::GetFontMetricsGeneration() << 32 | Renderer::GetDefaultFontGeneration();
-                const bool newCodeFont = state->CodeFont != codeFont || state->CodeFontSize != codeFontSize;
-                if (state->Font == font && !newCodeFont && state->FontGeneration == generation) return;
-                state->Font = font;
-                state->CodeFont = codeFont;
-                state->CodeFontSize = codeFontSize;
+                if (state->Type == type && state->FontGeneration == generation) return;
+                const bool restyle = state->Type != type;
+                state->Type = type;
                 state->FontGeneration = generation;
                 ++state->ContentVersion;
                 for (u32 i = 0; i < state->Embeds.Count; ++i) state->Embeds.Data[i].Measured = false;
                 state->EmbedsChanged = true;
-                if (!newCodeFont || !state->Shown()) return;
-                RestyleAll(state);
+                if (restyle && state->Shown()) RestyleAll(state);
             }
         }
 
         namespace Paint
         {
-            Rect32 TaskBox(const State& state, const TextCore::Block& block, const Line& line, const Rect32& row)
-            {
-                const i32 size = state.Em(1.0f);
-                const i32 right = block.Content.Left + Look::Inset(state, line, line.Depth) - state.Em(Look::c_markerGap);
-                const i32 top = (row.Top + row.Bottom - size) / 2;
-                return { right - size, top, right, top + size };
-            }
-
-            void DrawListMarker(const State& state, const TextCore::Block& block, const Line& line, u32 depth, Rect32 row)
+            Rect32 MarkerRect(const State& state, const TextCore::Block& block, const Line& line, u32 depth, Rect32 row)
             {
                 row.Left = block.Content.Left + Look::Inset(state, line, depth);
-                row.Right = block.Content.Left + Look::Inset(state, line, depth + 1) - state.Em(Look::c_markerGap);
-
-                if (line.Task && depth + 1 == line.Depth)
-                {
-                    const Rect32 box = TaskBox(state, block, line, row);
-                    const u16 radius = Sp(3);
-                    if (line.Checked)
-                    {
-                        const Color accent = Theme::GetColor(Theme::ColorToken::Accent);
-                        Renderer::FillRect(box, accent, radius, radius, radius, radius);
-                        Renderer::DrawIcon(Icons::Id::Checkmark, box, Theme::GetColor(Theme::ColorToken::AccentForeground), state.Em(0.8f));
-                    }
-                    else Renderer::DrawRect(box, Theme::GetColor(Theme::ColorToken::BorderStrong), 1, radius, radius, radius, radius);
-                    return;
-                }
-
-                const Color color = Theme::GetColor(Theme::ColorToken::TextSecondary);
-                const Container& container = line.Containers[depth];
-                if (container.Kind == ContainerKind::Bullet)
-                {
-                    const f32 radius = (f32)state.Font.Size * 0.17f;
-                    Renderer::FillEllipse((f32)row.Right - radius * 2.0f, (f32)(row.Top + row.Bottom) * 0.5f, radius, radius, color);
-                    return;
-                }
-                SChar number[16] = {};
-                SStr_Format(number, container.Parenthesis ? S("%u)") : S("%u."), (u32)container.Number);
-                Renderer::DrawString(SString_FromCStr(GetArena(), number), row, color, block.Layout->Font, Renderer::TextAlign::MiddleRight);
+                row.Right = block.Content.Left + Look::Inset(state, line, depth + 1);
+                return row;
             }
 
             struct CodePanel
             {
+                const Typography& Type;
                 Rect32 Rect = {};
                 bool Open = false;
-                SString Language = {};
-                Rect32 LanguageRect = {};
-                Renderer::FontSpec Font = {};
+                TextEditor::TextView Language = {};
 
                 void Add(const Rect32& row, bool starts, bool ends)
                 {
@@ -1181,12 +1110,7 @@ namespace UI::Markdown
 
                 void Draw()
                 {
-                    const u16 radius = ControlCornerRadius();
-                    Renderer::FillRect(Rect, Theme::GetColor(Theme::ColorToken::SurfaceSunken), radius, radius, radius, radius);
-                    Renderer::DrawRect(Rect, Theme::GetColor(Theme::ColorToken::Border), 1, radius, radius, radius, radius);
-                    if (!SString_IsEmpty(Language))
-                        Renderer::DrawString(Language, LanguageRect, Theme::GetColor(Theme::ColorToken::TextSecondary), Font,
-                            Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+                    Style::DrawCodePanel(Rect, Type, Language.Data, Language.Length);
                     Language = {};
                 }
             };
@@ -1196,8 +1120,7 @@ namespace UI::Markdown
                 const TextCore::Layout& layout = *block.Layout;
                 const i32 left = block.Content.Left;
                 const i32 right = block.Content.Right;
-                CodePanel panel = { .Font = layout.Font };
-                panel.Font.Size = Em(Theme::Type::Caption);
+                CodePanel panel = { .Type = state.Type };
                 for (u32 i = firstRow; i < endRow; ++i)
                 {
                     const TextCore::Line row = layout.LineAt(i);
@@ -1209,24 +1132,15 @@ namespace UI::Markdown
                     const bool firstOfLine = i == firstOfParagraph;
                     const bool lastOfLine = i + 1 == layout.LineCount || layout.LineAt(i + 1).ParagraphIndex != row.ParagraphIndex;
                     const i32 rowTop = TextCore::RowTop(block, i);
-                    const i32 top = rowTop + (firstOfLine ? state.Em(Look::SpaceBefore(state, index)) : 0);
+                    const i32 top = rowTop + (firstOfLine ? state.Type.Em(Look::SpaceBefore(state, index)) : 0);
                     const i32 bottom = TextCore::RowTop(block, (i64)i + 1);
                     const i32 inset = left + Look::Inset(state, line, line.Depth);
                     const Rect32 text = TextCore::LineRect(block, i);
 
-                    if (line.Kind == CoreKind::FenceOpen && state.CodeHeader)
-                    {
-                        const TextEditor::TextView language = Look::LanguageOf(layout.Text, line);
-                        panel.Language = SString_Make(GetArena(), language.Length + 1, language.Data, language.Length);
-                        panel.LanguageRect = { text.Left, top, text.Right - state.CodeHeader, top + state.CodeHeader };
-                    }
+                    if (line.Kind == CoreKind::FenceOpen) panel.Language = Look::LanguageOf(layout.Text, line);
                     if (IsCode(line))
                         panel.Add({ inset, top, right, bottom }, firstOfLine && !line.Continues, lastOfLine && Look::EndsBlock(state.Doc, index));
-                    if (line.Kind == CoreKind::Rule && !state.IsSource())
-                    {
-                        const i32 middle = (text.Top + text.Bottom) / 2;
-                        Renderer::FillRect({ inset, middle, right, middle + 1 }, Theme::GetColor(Theme::ColorToken::BorderStrong));
-                    }
+                    if (line.Kind == CoreKind::Rule && !state.IsSource()) Style::DrawRule({ inset, text.Top, right, text.Bottom });
                     if (const Embed* embed = Look::EmbedAt(state, index))
                     {
                         const bool drawn = Look::DrawnAt(state, index) != nullptr;
@@ -1238,11 +1152,10 @@ namespace UI::Markdown
                     {
                         const bool opens = firstOfLine && depth >= line.FirstOpened;
                         if (line.Containers[depth].Kind == ContainerKind::Quote)
-                        {
-                            const i32 bar = left + Look::Inset(state, line, depth);
-                            Renderer::FillRect({ bar, opens ? top : rowTop, bar + Sp(3), bottom }, Theme::GetColor(Theme::ColorToken::BorderStrong));
-                        }
-                        else if (opens) DrawListMarker(state, block, line, depth, text);
+                            Style::DrawQuoteBar(left + Look::Inset(state, line, depth), opens ? top : rowTop, bottom);
+                        else if (opens)
+                            Style::DrawMarker(line.Containers[depth], line.Task && depth + 1 == line.Depth ? Opt<bool>(line.Checked) : Opt<bool>{},
+                                MarkerRect(state, block, line, depth, text), state.Type);
                     }
                 }
                 if (panel.Open) panel.Draw();
@@ -1492,10 +1405,6 @@ namespace UI::Markdown
             if (text.Length) Clipboard::SetText(text.Data, text.Length);
         }
 
-        Button::Options CopyButton() { return Button::Options{}.Ghost().Small(); }
-
-        u16 CodeHeaderHeight() { return Button::IconExtent(Icons::Id::Copy, CopyButton()) + Sp(c_codeHeaderPadding) * 2; }
-
         void BuildCopyButtons(const Element& element, Result::Data* data, bool disabled)
         {
             State* state = data->View;
@@ -1526,14 +1435,14 @@ namespace UI::Markdown
                 const u64 now = GetFrameTimeUs();
                 const bool copied = state->CopiedCode && state->CopiedCode.Value == fence && now < state->CopiedUntilUs;
                 if (copied) RequestFrameAfter(state->CopiedUntilUs - now);
-                const i32 top = TextCore::RowTop(block, row) + state->Em(Look::SpaceBefore(*state, index)) + inset - padding.Top;
+                const i32 top = TextCore::RowTop(block, row) + state->Type.Em(Look::SpaceBefore(*state, index)) + inset - padding.Top;
                 while (bottom < top)
                 {
                     const u16 gap = (u16)min(top - bottom, INT16_MAX);
                     MakeElement(KeyedID(S("__gap"), gaps++), ElementOptions{}.Height(SizePixels(gap)).FlexShrink(0));
                     bottom += gap;
                 }
-                bottom += state->CodeHeader - inset * 2;
+                bottom += state->Type.CodeHeader - inset * 2;
                 const Button::IconResult button = Button::BuildIcon(KeyedID(S("__copy_code"), fence), copied ? Icons::Id::Checkmark : Icons::Id::Copy,
                     CopyButton().Disabled(disabled).FlexShrink(0));
                 if (!button.Activated()) continue;
@@ -1570,7 +1479,7 @@ namespace UI::Markdown
             data.LineCount = block.LineCount;
             const bool placed = content.Right - content.Left == data.ButtonArea.Right && clip.Top - content.Top >= data.ButtonArea.Top
                 && clip.Bottom - content.Top <= data.ButtonArea.Bottom;
-            if (data.View->CodeHeader && !placed) RequestNextFrame(FrameReason::Layout);
+            if (data.View->Type.CodeHeader && !placed) RequestNextFrame(FrameReason::Layout);
             u32 first = 0;
             u32 end = 0;
             TextCore::VisibleLines(block, &first, &end);
@@ -1705,39 +1614,38 @@ namespace UI::Markdown
                     while (low > 0 && isWord(text.Data[low - 1])) --low;
                     while (high < text.Length && isWord(text.Data[high])) ++high;
                 }
-                const SChar* open = S("");
-                const SChar* close = S("");
-                switch (format)
-                {
-                case Format::Bold: open = S("**"); close = S("**"); break;
-                case Format::Italic: open = S("*"); close = S("*"); break;
-                case Format::Strikethrough: open = S("~~"); close = S("~~"); break;
-                case Format::Code: open = S("`"); close = S("`"); break;
-                case Format::Link: open = S("["); close = S("](https://)"); break;
-                }
-                const u32 oLen = SStr_Length(open);
-                const u32 cLen = SStr_Length(close);
-                if (format != Format::Link && low >= oLen && high + cLen <= text.Length
-                    && SStr_EqualsCounted(text.Data + low - oLen, oLen, open, oLen)
-                    && SStr_EqualsCounted(text.Data + high, cLen, close, cLen))
-                {
-                    TextCore::ReplaceRange(edit, high, high + cLen, nullptr, 0);
-                    TextCore::ReplaceRange(edit, low - oLen, low, nullptr, 0);
-                    TextEditor::SelectRange(state->Editor, high - oLen, low - oLen);
-                    return;
-                }
+                const bool link = format == Format::Link;
+                const SChar* open = S("**");
+                if (format == Format::Italic) open = S("*");
+                if (format == Format::Strikethrough) open = S("~~");
+                if (format == Format::Code) open = S("`");
+                if (link) open = S("[");
+                const SChar* close = link ? S("](https://)") : open;
+                const u32 openLength = SStr_Length(open);
+                const u32 closeLength = SStr_Length(close);
+
+                u32 before = 0;
+                u32 after = 0;
+                while (before < low && text.Data[low - before - 1] == open[0]) ++before;
+                while (high + after < text.Length && text.Data[high + after] == open[0]) ++after;
+                const u32 markers = min(before, after);
+                const bool removes = !link && (format == Format::Italic ? markers % 2 == 1 : markers >= openLength);
+
+                const u32 length = high - low;
                 const SArenaTemp scratch = SArena_BeginScratch();
-                const u32 selLen = high - low;
-                SChar* buf = SArena_PushArrayRaw<SChar>(scratch.Arena, (size_t)oLen + selLen + cLen + 1);
-                SStr_CopyRaw(buf, open, oLen);
-                if (selLen) SStr_CopyRaw(buf + oLen, text.Data + low, selLen);
-                SStr_CopyRaw(buf + oLen + selLen, close, cLen);
-                TextCore::ReplaceRange(edit, low, high, buf, oLen + selLen + cLen);
-                if (format == Format::Link)
-                    TextEditor::SelectRange(state->Editor, low + oLen + selLen + 2 + 8, low + oLen + selLen + 2);
-                else
-                    TextEditor::SelectRange(state->Editor, low + oLen + selLen, low + oLen);
+                SChar* wrapped = SArena_PushArrayRaw<SChar>(scratch.Arena, (size_t)openLength + length + closeLength);
+                SStr_CopyRaw(wrapped, open, openLength);
+                SStr_CopyRaw(wrapped + openLength, text.Data + low, length);
+                SStr_CopyRaw(wrapped + openLength + length, close, closeLength);
+                if (removes) TextCore::ReplaceRange(edit, low - openLength, high + openLength, wrapped + openLength, length);
+                else TextCore::ReplaceRange(edit, low, high, wrapped, openLength + length + closeLength);
                 SArena_EndScratch(scratch);
+
+                const u32 start = removes ? low - openLength : low + openLength;
+                constexpr u32 c_urlStart = 2;
+                constexpr u32 c_urlEnd = 10;
+                if (link) TextEditor::SelectRange(state->Editor, start + length + c_urlEnd, start + length + c_urlStart);
+                else TextEditor::SelectRange(state->Editor, start + length, start);
             }
 
             void SetHeading(State* state, u32 level)
@@ -1764,99 +1672,6 @@ namespace UI::Markdown
 
         namespace WysiwygView
         {
-            u32 ThemeHash(const W::Theme& t)
-            {
-                u32 h = 2166136261u;
-                const auto mix = [&](u32 v) { h ^= v; h *= 16777619u; };
-                const auto mixColor = [&](Color c) { mix(((u32)c.R << 24) | ((u32)c.G << 16) | ((u32)c.B << 8) | c.A); };
-                mix(t.BodyFont.Size);
-                mix(Font::Hash(t.BodyFont.Family));
-                mix((u32)t.BodyFont.Weight);
-                mix(t.CodeFont.Size);
-                mix(Font::Hash(t.CodeFont.Family));
-                mix(t.CodeHeaderFont.Size);
-                mix(Font::Hash(t.CodeHeaderFont.Family));
-                mix((u32)roundf(t.LineHeight * 10.0f));
-                mix((u32)roundf(t.CodeLineHeight * 10.0f));
-                mix((u32)roundf(t.CodeHeaderHeight * 10.0f));
-                mix((u32)roundf(t.Radius * 10.0f));
-                mix(t.InlineCodePadX);
-                mix(t.InlineCodeRadius);
-                mix((u32)t.ShowCodeHeaders);
-                mixColor(t.TextColor);
-                mixColor(t.MutedColor);
-                mixColor(t.AccentColor);
-                mixColor(t.LinkUnderlineColor);
-                mixColor(t.CodeBg);
-                mixColor(t.CodeBorder);
-                mixColor(t.CodeText);
-                mixColor(t.InlineCodeBg);
-                mixColor(t.QuoteBarColor);
-                mixColor(t.RuleColor);
-                mixColor(t.TableBorder);
-                mixColor(t.TableHeaderBorder);
-                mixColor(t.TableHeaderBg);
-                mixColor(t.TableActiveCellBg);
-                mixColor(t.SelectionColor);
-                mixColor(t.CaretColor);
-                mixColor(t.PlaceholderColor);
-                mixColor(t.CheckboxBorder);
-                mixColor(t.CheckboxFill);
-                mixColor(t.CheckboxMark);
-                mix(Renderer::GetFontMetricsGeneration());
-                mix(Renderer::GetDefaultFontGeneration());
-                return h;
-            }
-
-            W::Theme BuildTheme(const State& state, bool codeHeaders)
-            {
-                W::Theme t = {};
-                t.BodyFont = state.Font;
-                t.CodeFont = { .Family = state.CodeFont, .Size = Look::CodeSize(state, state.Font.Size), .Weight = Renderer::FontWeight::Regular };
-                t.CodeHeaderFont = { .Family = state.Font.Family, .Size = Em(Theme::Type::Caption), .Weight = Renderer::FontWeight::Regular };
-                t.LineHeight = ceilf((f32)state.Font.Size * 1.5f);
-                t.CodeLineHeight = ceilf((f32)t.CodeFont.Size * 1.45f);
-                t.BlockGap = (f32)state.Em(0.6f);
-                t.ListGap = (f32)state.Em(0.25f);
-                t.IndentStep = (f32)state.Em(1.75f);
-                t.QuoteGap = (f32)state.Em(1.0f);
-                t.QuoteBarWidth = (f32)Sp(3);
-                t.QuoteBarInset = (f32)Sp(Theme::Spacing::XXS);
-                t.CodePadX = (f32)state.Em(0.75f);
-                t.CodePadY = (f32)state.Em(0.65f);
-                t.CodeHeaderHeight = codeHeaders ? (f32)CodeHeaderHeight() : 0.0f;
-                t.CodeHeaderReserve = (f32)(Button::IconExtent(Icons::Id::Copy, CopyButton()) + Sp(Theme::Spacing::M));
-                t.TableCellPadX = (f32)state.Em(0.55f);
-                t.TableCellPadY = (f32)state.Em(0.35f);
-                t.ImageMaxHeight = (f32)Sp(360);
-                t.Radius = (f32)ControlCornerRadius();
-                t.InlineCodePadX = Sp(Theme::Spacing::XXS);
-                t.InlineCodeRadius = Sp(Theme::Spacing::XS);
-                t.TextColor = state.TextColor;
-                t.MutedColor = Theme::GetColor(Theme::ColorToken::TextSecondary);
-                t.AccentColor = Theme::GetColor(Theme::ColorToken::Accent);
-                t.LinkUnderlineColor = Theme::GetColor(Theme::ColorToken::TextMuted);
-                t.CodeBg = Theme::GetColor(Theme::ColorToken::SurfaceSunken);
-                t.CodeBorder = Theme::GetColor(Theme::ColorToken::Border);
-                t.CodeText = state.TextColor;
-                t.InlineCodeBg = Theme::GetColor(Theme::ColorToken::SurfaceSubtle);
-                t.QuoteBarColor = Theme::GetColor(Theme::ColorToken::BorderStrong);
-                t.RuleColor = Theme::GetColor(Theme::ColorToken::BorderStrong);
-                t.TableBorder = Theme::GetColor(Theme::ColorToken::Border);
-                t.TableHeaderBorder = Theme::GetColor(Theme::ColorToken::BorderStrong);
-                t.TableHeaderBg = Theme::GetColor(Theme::ColorToken::SurfaceSubtle);
-                t.TableActiveCellBg = Theme::GetColor(Theme::ColorToken::AccentSubtle);
-                t.SelectionColor = Theme::GetColor(Theme::ColorToken::Selection);
-                t.CaretColor = Theme::GetColor(Theme::ColorToken::Text);
-                t.PlaceholderColor = Theme::GetColor(Theme::ColorToken::TextMuted);
-                t.CheckboxBorder = Theme::GetColor(Theme::ColorToken::BorderStrong);
-                t.CheckboxFill = Theme::GetColor(Theme::ColorToken::Accent);
-                t.CheckboxMark = Theme::GetColor(Theme::ColorToken::AccentForeground);
-                t.ShowCodeHeaders = codeHeaders;
-                t.Key = ThemeHash(t);
-                return t;
-            }
-
             W::ImageInfo ResolveImageBridge(void* userData, const SChar* url)
             {
                 const State* state = (const State*)userData;
@@ -1898,19 +1713,10 @@ namespace UI::Markdown
                 };
             }
 
-            void EnsureDoc(State* state)
-            {
-                if (state->W.Ready) return;
-                W::Init(&state->W.Doc);
-                W::Parse(&state->W.Doc, state->Source.Data->Base, SString_Length(state->Source));
-                state->W.Ready = true;
-            }
-
             void Mutate(State* state, bool changed, bool revealCaret = true)
             {
                 if (!changed) return;
-                ++state->TextRevision;
-                ++state->ContentVersion;
+                state->TextChanged();
                 if (revealCaret) state->W.CaretMoved = true;
                 RequestNextFrame(FrameReason::Input);
             }
@@ -1923,6 +1729,11 @@ namespace UI::Markdown
 
             void SnapScroll(State* state, f32 y) { ScrollCore::SnapTo(&state->W.ScrollY, clamp(y, 0.0f, MaxScroll(*state))); }
 
+            void LayoutCanvas(State* state, f32 width, f32 height)
+            {
+                state->W.ScrollY.Target += W::LayoutDocument(&state->W.Doc, width, state->Type, CallbacksOf(state), ScrollPixels(*state), height);
+            }
+
             void SyncScrollCanvas(const State& state, Element* canvas)
             {
                 const f32 maxScroll = MaxScroll(state);
@@ -1930,78 +1741,72 @@ namespace UI::Markdown
                 ReportScrollEnds(canvas, state.W.ScrollY.Target <= 0.0f, state.W.ScrollY.Target >= maxScroll, true, true);
             }
 
-            void RevealPos(State* state, W::Pos pos, const W::Theme& theme, ScrollAlignment alignment = ScrollAlignment::Nearest)
+            void RevealPos(State* state, W::Pos pos, ScrollAlignment alignment = ScrollAlignment::Nearest)
             {
                 if (state->W.ViewportHeight <= 0.0f || !state->W.Doc.Layouts.Count) return;
                 const Rect32 origin = { 0, 0, (i32)max(1.0f, state->W.ViewportWidth), (i32)max(1.0f, state->W.ViewportHeight) };
-                const Rect32 rect = W::CaretRect(&state->W.Doc, pos, theme, origin, 0.0f);
+                const Rect32 rect = W::CaretRect(&state->W.Doc, pos, state->Type, origin, 0.0f);
                 const f32 next = Internal::RevealScrollOffset(ScrollPixels(*state), (f32)rect.Top, (f32)rect.Bottom,
-                    max(state->W.ViewportHeight, theme.LineHeight), alignment);
+                    max(state->W.ViewportHeight, state->Type.LineHeight()), alignment);
                 SnapScroll(state, next);
             }
 
-            void RevealCaret(State* state, const W::Theme& theme, ScrollAlignment alignment = ScrollAlignment::Nearest)
+            void RevealCaret(State* state, ScrollAlignment alignment = ScrollAlignment::Nearest)
             {
-                RevealPos(state, state->W.Doc.Sel.Focus, theme, alignment);
+                RevealPos(state, state->W.Doc.Sel.Focus, alignment);
             }
 
-            Rect32 WindowCaretRect(State* state, const W::Theme& theme)
+            Rect32 WindowCaretRect(State* state)
             {
                 const Element* canvas = GetElement(state->W.Canvas);
                 if (!canvas) return {};
                 const Rect32 content = canvas->Geometry.ContentRect;
-                const Rect32 local = W::CaretRect(&state->W.Doc, state->W.Doc.Sel.Focus, theme, content, ScrollPixels(*state));
+                const Rect32 local = W::CaretRect(&state->W.Doc, state->W.Doc.Sel.Focus, state->Type, content, ScrollPixels(*state));
                 return Internal::WindowRect(canvas, local);
             }
 
-            void OpenLinkPopover(State* state)
+            void OpenForm(State* state, FormKind kind, u32 imageBlock = UINT32_MAX)
             {
-                EnsureDoc(state);
-                if (!state->W.LinkUrlInput) state->W.LinkUrlInput = TextInput::MakeState(256);
-                if (!state->W.LinkTextInput) state->W.LinkTextInput = TextInput::MakeState(256);
-
-                const W::ActiveInfo info = W::QueryActive(state->W.Doc);
-                const SChar* url = info.LinkUrlId != UINT32_MAX ? W::UrlOf(state->W.Doc, info.LinkUrlId) : S("");
-                state->W.LinkHadExisting = info.LinkUrlId != UINT32_MAX;
-                TextInput::SetText(state->W.LinkUrlInput, url, SStr_Length(url));
-
-                const SArenaTemp scratch = SArena_BeginScratch();
-                const SString sel = W::SelectedPlainText(state->W.Doc, scratch.Arena);
-                TextInput::SetText(state->W.LinkTextInput, sel.Data ? sel.Data->Base : S(""), SString_Length(sel));
-                SArena_EndScratch(scratch);
-
-                const W::Theme theme = BuildTheme(*state, state->CodeHeader != 0);
-                state->W.LinkAnchor = WindowCaretRect(state, theme);
-                state->W.LinkFocusPending = true;
-                state->W.ImagePopoverOpen = false;
-                state->W.LinkPopoverOpen = true;
-                RequestNextFrame(FrameReason::Input);
-            }
-
-            void OpenImagePopover(State* state, u32 blockIndex)
-            {
-                EnsureDoc(state);
-                if (!state->W.ImageUrlInput) state->W.ImageUrlInput = TextInput::MakeState(256);
-                if (!state->W.ImageAltInput) state->W.ImageAltInput = TextInput::MakeState(256);
-
-                state->W.ImageEditBlock = blockIndex;
-                if (blockIndex < state->W.Doc.Blocks.Count && state->W.Doc.Blocks.Data[blockIndex].Kind == W::NodeKind::Image)
+                WysiwygForm& form = state->W.Form;
+                const W::Doc& doc = state->W.Doc;
+                if (!form.Popup)
                 {
-                    const W::Block& b = state->W.Doc.Blocks.Data[blockIndex];
-                    TextInput::SetText(state->W.ImageUrlInput, b.ImageUrl.Data ? b.ImageUrl.Data : S(""), b.ImageUrl.Length);
-                    TextInput::SetText(state->W.ImageAltInput, b.ImageAlt.Data ? b.ImageAlt.Data : S(""), b.ImageAlt.Length);
+                    form.Popup = Popover::MakeState();
+                    form.Url = TextInput::MakeState(256);
+                    form.Label = TextInput::MakeState(256);
                 }
-                else
+                TextInput::Clear(form.Url);
+                TextInput::Clear(form.Label);
+                form.Kind = kind;
+                form.ImageBlock = imageBlock;
+                form.HasLink = false;
+                form.Anchor = {};
+
+                if (kind == FormKind::Link)
                 {
-                    TextInput::SetText(state->W.ImageUrlInput, S(""), 0);
-                    TextInput::SetText(state->W.ImageAltInput, S(""), 0);
+                    const u32 linkId = W::QueryActive(doc).LinkId;
+                    form.HasLink = linkId != UINT32_MAX;
+                    if (form.HasLink)
+                    {
+                        const SChar* url = W::UrlOf(doc, linkId);
+                        TextInput::SetText(form.Url, url, SStr_Length(url));
+                    }
+                    const SArenaTemp scratch = SArena_BeginScratch();
+                    const SString selected = W::SelectedPlainText(doc, scratch.Arena);
+                    TextInput::SetText(form.Label, selected.Data->Base, SString_Length(selected));
+                    SArena_EndScratch(scratch);
+                }
+                else if (imageBlock < doc.Blocks.Count)
+                {
+                    const W::Block& image = doc.Blocks.Data[imageBlock];
+                    TextInput::SetText(form.Url, image.Image.Url.Data, image.Image.Url.Length);
+                    TextInput::SetText(form.Label, image.ImageAlt.Data, image.ImageAlt.Length);
                 }
 
-                const W::Theme theme = BuildTheme(*state, state->CodeHeader != 0);
-                state->W.ImageAnchor = WindowCaretRect(state, theme);
-                state->W.ImageFocusPending = true;
-                state->W.LinkPopoverOpen = false;
-                state->W.ImagePopoverOpen = true;
+                TextInput::RequestFocus(form.Url, true);
+                SetKeyboardFocus(state->W.Canvas);
+                Popover::Reset(form.Popup);
+                Popover::Open(form.Popup);
                 RequestNextFrame(FrameReason::Input);
             }
 
@@ -2013,8 +1818,8 @@ namespace UI::Markdown
                     ? (f32)max(1u, constraints.MaxWidth)
                     : (state->W.ViewportWidth > 0.0f ? state->W.ViewportWidth : 400.0f);
                 const f32 vpH = state->W.ViewportHeight > 0.0f ? state->W.ViewportHeight : 400.0f;
-                W::LayoutDocument(&state->W.Doc, width, data.Theme, CallbacksOf(state), ScrollPixels(*state), vpH);
-                const u32 minH = (u32)max(1, (i32)ceilf(max(state->W.Doc.TotalHeight, data.Theme.LineHeight)));
+                LayoutCanvas(state, width, vpH);
+                const u32 minH = (u32)max(1, (i32)ceilf(max(state->W.Doc.TotalHeight, state->Type.LineHeight())));
                 const u32 h = constraints.MinHeight > 0 ? max(minH, constraints.MinHeight) : minH;
                 state->LayoutVersion = state->ContentVersion;
                 return { (u32)max(1, (i32)ceilf(width)), h };
@@ -2030,40 +1835,44 @@ namespace UI::Markdown
                 const Rect32 clip = Internal::VisibleClipRect(element);
                 const f32 w = (f32)(content.Right - content.Left);
                 const f32 h = (f32)(content.Bottom - content.Top);
-                const f32 scrollY = ScrollPixels(*state);
-                const W::RenderCallbacks cbs = CallbacksOf(state);
-                W::LayoutDocument(&state->W.Doc, w, data.Theme, cbs, scrollY, h);
-                W::Paint(&state->W.Doc, data.Theme, cbs, content, clip, scrollY, data.Focused, data.ShowCaret, data.Placeholder);
+                LayoutCanvas(state, w, h);
+                W::Paint(&state->W.Doc, state->Type, data.Paint, CallbacksOf(state), content, clip, ScrollPixels(*state));
             }
 
-            void SelectionOffsets(State* state, u32* outAnchor, u32* outFocus)
+            TextCore::Selection SelectionOffsets(State* state)
             {
-                if (!state || !state->W.Ready)
-                {
-                    if (outAnchor) *outAnchor = 0;
-                    if (outFocus) *outFocus = 0;
-                    return;
-                }
                 const W::Doc& doc = state->W.Doc;
-                if (state->W.CachedSelRevision != doc.Revision
-                    || state->W.CachedSelAnchor != doc.Sel.Anchor
-                    || state->W.CachedSelFocus != doc.Sel.Focus)
+                WysiwygOffsets& cached = state->W.Offsets;
+                if (cached.Revision != doc.Revision || cached.Of.Anchor != doc.Sel.Anchor || cached.Of.Focus != doc.Sel.Focus)
                 {
-                    state->W.CachedSelRevision = doc.Revision;
-                    state->W.CachedSelAnchor = doc.Sel.Anchor;
-                    state->W.CachedSelFocus = doc.Sel.Focus;
-                    const u32 f = W::PosToOffset(doc, doc.Sel.Focus);
-                    const u32 a = doc.Sel.Anchor == doc.Sel.Focus ? f : W::PosToOffset(doc, doc.Sel.Anchor);
-                    state->W.CachedSelAnchorOff = a;
-                    state->W.CachedSelFocusOff = f;
+                    const u32 cursor = W::PosToOffset(doc, doc.Sel.Focus);
+                    cached = { doc.Revision, doc.Sel, { cursor, doc.Sel.IsEmpty() ? cursor : W::PosToOffset(doc, doc.Sel.Anchor) } };
                 }
-                if (outAnchor) *outAnchor = state->W.CachedSelAnchorOff;
-                if (outFocus) *outFocus = state->W.CachedSelFocusOff;
+                return cached.Selection;
             }
 
-            void BuildCodeOverlays(State* state, const Element& canvas, const W::Theme& theme, bool disabled)
+            bool BuildLanguageField(State* state, const W::Block& block)
             {
-                if (!theme.ShowCodeHeaders || theme.CodeHeaderHeight <= 0.0f) return;
+                TextInput::State*& input = state->W.Language;
+                if (!input) input = TextInput::MakeState(64);
+                const SString shown = TextInput::Text(input);
+                if (!SStr_EqualsCounted(shown.Data->Base, SString_Length(shown), block.Language.Data, block.Language.Length))
+                    TextInput::SetText(input, block.Language.Data, block.Language.Length);
+
+                const TextInput::Result field = TextInput::Build(KeyedID(S("__w_lang"), block.Id), input,
+                    TextInput::Options{}.Bare().Placeholder(S("plain text")).Width(SizePixels(Sp(120)))
+                        .Padding(0).Border(0).FontSize(Em(Theme::Type::Caption)).FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary)));
+                if (field.Submitted || field.Cancelled)
+                {
+                    SetKeyboardFocus(state->W.Canvas);
+                    RequestNextFrame(FrameReason::Input);
+                }
+                return field.Changed;
+            }
+
+            void BuildCodeOverlays(State* state, const Element& canvas, bool disabled)
+            {
+                if (!state->Type.CodeHeader) return;
                 const Rect32 content = canvas.Geometry.ContentRect;
                 const Rect32 padding = canvas.Geometry.PaddingRect;
                 if (content.Right <= content.Left || content.Bottom <= content.Top) return;
@@ -2072,7 +1881,7 @@ namespace UI::Markdown
                 const u32 count = min(doc.Blocks.Count, doc.Layouts.Count);
                 if (!count) return;
                 const u16 pad = Sp(c_codeHeaderPadding);
-                const i32 headerH = (i32)roundf(theme.CodeHeaderHeight);
+                const i32 headerH = (i32)state->Type.CodeHeader;
                 const f32 scrollY = ScrollPixels(*state);
                 const f32 viewH = (f32)(padding.Bottom - padding.Top);
                 const u64 now = GetFrameTimeUs();
@@ -2094,41 +1903,14 @@ namespace UI::Markdown
                     const i32 right = content.Right - padding.Left;
                     if (right <= left + headerH) continue;
 
-                    const bool activeBlock = !disabled && doc.Sel.Focus.Block == i;
                     BeginContainer(KeyedID(S("__w_code_hdr"), b.Id), ElementOptions{}.Row().AlignItems(AlignItems::Center).JustifyContent(JustifyContent::SpaceBetween)
                         .Position(Position::Absolute)
-                        .Inset(Inset(top, (padding.Right - padding.Left) - right + pad, InsetAuto, left + pad))
+                        .Inset(Inset(top, (padding.Right - padding.Left) - right + pad, InsetAuto, left + state->Type.Em(Style::CodePadding)))
                         .Height(SizePixels((u16)max(1, headerH))));
 
-                    if (activeBlock)
-                    {
-                        if (!state->W.LangInput) state->W.LangInput = TextInput::MakeState(64);
-                        if (state->W.LangBlockId != b.Id)
-                        {
-                            state->W.LangBlockId = b.Id;
-                            TextInput::SetText(state->W.LangInput, b.Language.Data ? b.Language.Data : S(""), b.Language.Length);
-                            state->W.LangInputRevision = TextInput::Revision(state->W.LangInput);
-                        }
-                        const TextInput::Result langRes = TextInput::Build(KeyedID(S("__w_lang"), b.Id), state->W.LangInput,
-                            TextInput::Options{}.Bare().Placeholder(S("plain text")).Width(SizePixels(Sp(120))).FontSize(Em(Theme::Type::Caption)));
-                        if (langRes.Changed && TextInput::Revision(state->W.LangInput) != state->W.LangInputRevision)
-                        {
-                            state->W.LangInputRevision = TextInput::Revision(state->W.LangInput);
-                            const SString lang = TextInput::Text(state->W.LangInput);
-                            W::SetCodeLanguage(&state->W.Doc, i, lang.Data ? lang.Data->Base : S(""), SString_Length(lang));
-                            ++state->TextRevision;
-                            ++state->ContentVersion;
-                        }
-                        if (langRes.Submitted || langRes.Cancelled)
-                        {
-                            SetKeyboardFocus(state->W.Canvas);
-                            RequestNextFrame(FrameReason::Input);
-                        }
-                    }
-                    else
-                    {
-                        MakeElement(KeyedID(S("__w_lang_sp"), b.Id), ElementOptions{}.FlexGrow(1));
-                    }
+                    const bool editable = !disabled && doc.Sel.Focus.Block == i;
+                    const bool renamed = editable && BuildLanguageField(state, b);
+                    if (!editable) MakeElement(KeyedID(S("__w_lang_sp"), b.Id), ElementOptions{}.FlexGrow(1));
 
                     const bool copied = state->W.CopiedBlockId == b.Id && now < state->W.CopiedUntilUs;
                     if (copied) RequestFrameAfter(state->W.CopiedUntilUs - now);
@@ -2142,152 +1924,67 @@ namespace UI::Markdown
                         RequestNextFrame(FrameReason::Input);
                     }
                     EndContainer();
+
+                    if (renamed)
+                    {
+                        const SString language = TextInput::Text(state->W.Language);
+                        Mutate(state, W::SetCodeLanguage(&state->W.Doc, i, language.Data->Base, SString_Length(language)), false);
+                    }
                 }
             }
 
-            bool BeginFloatingCard(const SChar* id, Rect32 anchor)
+            void ApplyForm(State* state)
             {
-                const Size32 window = GetWindowSize();
-                const i32 width = Sp(280);
-                const i32 margin = Sp(Theme::Spacing::M);
-                const i32 gap = Sp(Theme::Spacing::XS);
-                i32 x = anchor.Left;
-                if (window.Width > 0 && x + width > (i32)window.Width - margin) x = max(margin, (i32)window.Width - margin - width);
-                if (x < margin) x = margin;
-                i32 y = anchor.Bottom + gap;
-                if (window.Height > 0 && y + Sp(130) > (i32)window.Height - margin) y = max(margin, anchor.Top - Sp(130) - gap);
-
-                Layer layer = GetCurrentFloatingLayer();
-                if (layer == Layer::Normal) layer = Layer::Popup;
-                BeginFloatingLayer(layer);
-
-                BeginContainer(S("__w_popover_backdrop"), ElementOptions{}
-                    .Width(SizeFill()).Height(SizeFill()).Position(Position::Absolute).Clickable()
-                    .SuppressHoverOverlay().SuppressPressedOverlay());
-                const bool dismissed = EndContainer().Activated();
-
-                ElementOptions card = Chrome::Panel(EffectiveComponentSize({}))
-                    .Material()
-                    .BoxShadow(Theme::Shadow(Theme::Elevation::Floating))
-                    .Column()
-                    .Gap(Sp(Theme::Spacing::M))
-                    .Padding(Sp(Theme::Spacing::ML))
-                    .Width(SizePixels((u16)width))
-                    .Position(Position::Absolute)
-                    .Inset(Inset(y, InsetAuto, InsetAuto, x));
-                card.Behavior.FocusScope = true;
-                BeginContainer(id, card);
-                return dismissed;
+                const WysiwygForm& form = state->W.Form;
+                W::Doc* doc = &state->W.Doc;
+                const SString urlText = TextInput::Text(form.Url);
+                const SString labelText = TextInput::Text(form.Label);
+                const SChar* url = urlText.Data->Base;
+                const SChar* label = labelText.Data->Base;
+                const u32 urlLength = SString_Length(urlText);
+                const u32 labelLength = SString_Length(labelText);
+                if (!urlLength) return;
+                if (form.Kind == FormKind::Link) Mutate(state, W::SetLink(doc, url, urlLength, label, labelLength));
+                else if (form.ImageBlock == UINT32_MAX) Mutate(state, W::InsertImage(doc, url, urlLength, label, labelLength));
+                else Mutate(state, W::UpdateImage(doc, form.ImageBlock, url, urlLength, label, labelLength));
             }
 
-            void EndFloatingCard()
+            void BuildForm(State* state)
             {
-                EndContainer();
-                EndFloatingLayer();
-            }
+                WysiwygForm& form = state->W.Form;
+                if (!form.Popup) return;
+                if (!form.Anchor) form.Anchor = WindowCaretRect(state);
 
-            void BuildPopovers(State* state)
-            {
-                if (state->W.LinkPopoverOpen)
+                const bool link = form.Kind == FormKind::Link;
+                const ElementID panel = Popover::Begin(link ? S("__w_link_popover") : S("__w_image_popover"), form.Popup, *form.Anchor,
+                    Popover::Options{}.Width(SizePixels(Sp(280)))).ID;
+                if (Popover::AcceptsContent(form.Popup))
                 {
-                    const bool backdropClicked = BeginFloatingCard(S("__w_link_popover"), state->W.LinkAnchor);
-                    if (state->W.LinkFocusPending)
-                    {
-                        TextInput::RequestFocus(state->W.LinkUrlInput, true);
-                        state->W.LinkFocusPending = false;
-                    }
-                    const TextInput::Result urlRes = TextInput::Build(S("__w_link_url"), state->W.LinkUrlInput,
-                        TextInput::Options{}.Placeholder(S("https://example.com")).Width(SizeFill()));
-                    const TextInput::Result txtRes = TextInput::Build(S("__w_link_text"), state->W.LinkTextInput,
-                        TextInput::Options{}.Placeholder(S("Link text")).Width(SizeFill()));
-                    BeginContainer(S("__w_link_btns"), ElementOptions{}.Row().Gap(Sp(Theme::Spacing::S)).JustifyContent(JustifyContent::End).Width(SizeFill()));
-                    bool apply = urlRes.Submitted || txtRes.Submitted;
-                    bool cancel = urlRes.Cancelled || txtRes.Cancelled || backdropClicked;
-                    bool remove = false;
-                    if (state->W.LinkHadExisting && Button::Build(S("__w_link_remove"), SString_Literal(GetArena(), S("Remove")), Button::Options{}.Ghost().Small()).Activated())
-                        remove = true;
-                    if (Button::Build(S("__w_link_apply"), SString_Literal(GetArena(), S("Apply")), Button::Options{}.Primary().Small()).Activated())
-                        apply = true;
+                    const TextInput::Result url = TextInput::Build(link ? S("__w_link_url") : S("__w_image_url"), form.Url,
+                        TextInput::Options{}.Placeholder(link ? S("https://example.com") : S("Image URL or path")).Width(SizeFill()));
+                    const TextInput::Result label = TextInput::Build(link ? S("__w_link_text") : S("__w_image_alt"), form.Label,
+                        TextInput::Options{}.Placeholder(link ? S("Link text") : S("Alt text")).Width(SizeFill()));
+
+                    BeginContainer(link ? S("__w_link_btns") : S("__w_image_btns"),
+                        ElementOptions{}.Row().Gap(Sp(Theme::Spacing::S)).JustifyContent(JustifyContent::End).Width(SizeFill()));
+                    const bool removed = form.HasLink
+                        && Button::Build(S("__w_link_remove"), SString_Literal(GetArena(), S("Remove")), Button::Options{}.Ghost().Small()).Activated();
+                    const bool applied = Button::Build(link ? S("__w_link_apply") : S("__w_image_apply"),
+                        SString_Literal(GetArena(), S("Apply")), Button::Options{}.Primary().Small()).Activated();
                     EndContainer();
 
-                    if (remove)
+                    if (IsFocusScopeActive(panel))
                     {
-                        W::RemoveLink(&state->W.Doc);
-                        ++state->TextRevision;
-                        ++state->ContentVersion;
-                        state->W.LinkPopoverOpen = false;
-                        SetKeyboardFocus(state->W.Canvas);
+                        const bool submitted = applied || url.Submitted || label.Submitted;
+                        if (removed) Mutate(state, W::RemoveLink(&state->W.Doc));
+                        else if (submitted) ApplyForm(state);
+                        if (removed || submitted || url.Cancelled || label.Cancelled) Popover::Close(form.Popup);
                     }
-                    else if (apply)
-                    {
-                        const SString url = TextInput::Text(state->W.LinkUrlInput);
-                        const SString txt = TextInput::Text(state->W.LinkTextInput);
-                        if (SString_Length(url))
-                        {
-                            W::SetLink(&state->W.Doc, url.Data->Base, SString_Length(url),
-                                SString_Length(txt) ? txt.Data->Base : nullptr, SString_Length(txt));
-                            ++state->TextRevision;
-                            ++state->ContentVersion;
-                        }
-                        state->W.LinkPopoverOpen = false;
-                        SetKeyboardFocus(state->W.Canvas);
-                    }
-                    else if (cancel)
-                    {
-                        state->W.LinkPopoverOpen = false;
-                        SetKeyboardFocus(state->W.Canvas);
-                    }
-                    EndFloatingCard();
                 }
-
-                if (state->W.ImagePopoverOpen)
-                {
-                    const bool backdropClicked = BeginFloatingCard(S("__w_image_popover"), state->W.ImageAnchor);
-                    if (state->W.ImageFocusPending)
-                    {
-                        TextInput::RequestFocus(state->W.ImageUrlInput, true);
-                        state->W.ImageFocusPending = false;
-                    }
-                    const TextInput::Result urlRes = TextInput::Build(S("__w_image_url"), state->W.ImageUrlInput,
-                        TextInput::Options{}.Placeholder(S("Image URL or path")).Width(SizeFill()));
-                    const TextInput::Result altRes = TextInput::Build(S("__w_image_alt"), state->W.ImageAltInput,
-                        TextInput::Options{}.Placeholder(S("Alt text")).Width(SizeFill()));
-                    BeginContainer(S("__w_image_btns"), ElementOptions{}.Row().Gap(Sp(Theme::Spacing::S)).JustifyContent(JustifyContent::End).Width(SizeFill()));
-                    bool apply = urlRes.Submitted || altRes.Submitted;
-                    bool cancel = urlRes.Cancelled || altRes.Cancelled || backdropClicked;
-                    if (Button::Build(S("__w_image_apply"), SString_Literal(GetArena(), S("Apply")), Button::Options{}.Primary().Small()).Activated())
-                        apply = true;
-                    EndContainer();
-
-                    if (apply)
-                    {
-                        const SString url = TextInput::Text(state->W.ImageUrlInput);
-                        const SString alt = TextInput::Text(state->W.ImageAltInput);
-                        if (SString_Length(url))
-                        {
-                            if (state->W.ImageEditBlock < state->W.Doc.Blocks.Count
-                                && state->W.Doc.Blocks.Data[state->W.ImageEditBlock].Kind == W::NodeKind::Image)
-                                W::UpdateImage(&state->W.Doc, state->W.ImageEditBlock, url.Data->Base, SString_Length(url),
-                                    SString_Length(alt) ? alt.Data->Base : nullptr, SString_Length(alt));
-                            else
-                                W::InsertImage(&state->W.Doc, url.Data->Base, SString_Length(url),
-                                    SString_Length(alt) ? alt.Data->Base : nullptr, SString_Length(alt));
-                            ++state->TextRevision;
-                            ++state->ContentVersion;
-                        }
-                        state->W.ImagePopoverOpen = false;
-                        SetKeyboardFocus(state->W.Canvas);
-                    }
-                    else if (cancel)
-                    {
-                        state->W.ImagePopoverOpen = false;
-                        SetKeyboardFocus(state->W.Canvas);
-                    }
-                    EndFloatingCard();
-                }
+                Popover::End(form.Popup);
             }
 
-            void ProcessPointer(State* state, Element& canvas, const ElementResult& res, const W::Theme& theme)
+            void ProcessPointer(State* state, Element& canvas, const ElementResult& res)
             {
                 state->W.HoveredLink = nullptr;
                 state->W.HoveredImage = nullptr;
@@ -2301,8 +1998,7 @@ namespace UI::Markdown
                 if (!canvas.State.IsHot && !pointer) return;
 
                 const Point32 mouse = GetMousePositionInScrollSpace(&canvas);
-                const W::RenderCallbacks cbs = CallbacksOf(state);
-                const W::HitResult hit = W::HitTest(&state->W.Doc, mouse, theme, cbs, content, ScrollPixels(*state));
+                const W::HitResult hit = W::HitTest(&state->W.Doc, mouse, state->Type, content, ScrollPixels(*state));
 
                 state->W.HoveredLink = hit.LinkUrl;
                 state->W.HoveredImage = hit.ImageUrl;
@@ -2331,7 +2027,7 @@ namespace UI::Markdown
                 {
                     if (hit.ImageBlock != UINT32_MAX)
                     {
-                        OpenImagePopover(state, hit.ImageBlock);
+                        OpenForm(state, FormKind::Image, hit.ImageBlock);
                         return;
                     }
                     W::SelectWordAt(&state->W.Doc, hit.Position);
@@ -2356,9 +2052,7 @@ namespace UI::Markdown
                 {
                     if (state->W.PressedTask && hit.HitTaskCheckbox && hit.TaskBlock == state->W.PressedTask.Value)
                     {
-                        W::ToggleTask(&state->W.Doc, hit.TaskBlock);
-                        ++state->TextRevision;
-                        ++state->ContentVersion;
+                        Mutate(state, W::ToggleTask(&state->W.Doc, hit.TaskBlock), false);
                     }
                     else if (hit.LinkUrl && ::Input::HasPrimaryModifier(res.Modifiers))
                     {
@@ -2372,7 +2066,7 @@ namespace UI::Markdown
                 }
             }
 
-            void ProcessKeyboard(State* state, const ElementResult& res, const W::Theme& theme)
+            void ProcessKeyboard(State* state, const ElementResult& res)
             {
                 if (!res.IsKeyboardActive()) return;
                 const u64 revBefore = state->W.Doc.Revision;
@@ -2393,7 +2087,7 @@ namespace UI::Markdown
                     case KeyboardOpKind::Tab:
                         return W::HandleTab(&state->W.Doc, op.TabDirection < 0);
                     case KeyboardOpKind::Navigate:
-                        W::Navigate(&state->W.Doc, op.Navigate, theme, max(state->W.ViewportHeight, theme.LineHeight));
+                        W::Navigate(&state->W.Doc, op.Navigate, state->Type, max(state->W.ViewportHeight, state->Type.LineHeight()));
                         return true;
                     case KeyboardOpKind::Cancel:
                         if (state->W.Doc.Sel.IsEmpty()) return false;
@@ -2403,7 +2097,7 @@ namespace UI::Markdown
                         switch (op.Edit.Op)
                         {
                         case Input::EditOp::Delete:
-                            W::Delete(&state->W.Doc, op.Edit.DeltaX > 0, op.Edit.DeltaUnit);
+                            W::Delete(&state->W.Doc, op.Edit.DeltaX > 0, op.Edit.DeltaUnit, &state->Type);
                             return true;
                         case Input::EditOp::Copy:
                         case Input::EditOp::Cut:
@@ -2440,14 +2134,9 @@ namespace UI::Markdown
                 });
 
                 SArena_EndScratch(scratch);
-                if (state->W.Doc.Revision != revBefore)
-                {
-                    ++state->TextRevision;
-                    ++state->ContentVersion;
-                    state->W.CaretMoved = true;
-                    state->W.CaretBlinkBaseUs = GetFrameTimeUs();
-                }
-                else if (!(state->W.Doc.Sel.Focus == selBefore.Focus) || !(state->W.Doc.Sel.Anchor == selBefore.Anchor))
+                const bool edited = state->W.Doc.Revision != revBefore;
+                Mutate(state, edited);
+                if (edited || state->W.Doc.Sel.Focus != selBefore.Focus || state->W.Doc.Sel.Anchor != selBefore.Anchor)
                 {
                     state->W.CaretMoved = true;
                     state->W.CaretBlinkBaseUs = GetFrameTimeUs();
@@ -2459,12 +2148,11 @@ namespace UI::Markdown
                 if (!doc.Blocks.Count || doc.Sel.Focus.Block >= doc.Blocks.Count) return false;
                 const W::Block& b = doc.Blocks.Data[doc.Sel.Focus.Block];
                 return b.Kind == W::NodeKind::BulletItem || b.Kind == W::NodeKind::OrderedItem || b.Kind == W::NodeKind::TaskItem
-                    || b.Kind == W::NodeKind::Table || b.Kind == W::NodeKind::CodeBlock;
+                    || b.Kind == W::NodeKind::Table || b.Kind == W::NodeKind::CodeBlock || b.Kind == W::NodeKind::Html;
             }
 
             Result BuildWysiwyg(const SChar* id, State* state, const Options& options)
             {
-                EnsureDoc(state);
                 const u64 revBefore = state->W.Doc.Revision;
                 const bool disabled = options.Behavior.Disabled.Or(false);
                 state->CopyMarkdown = options._CopyMarkdown;
@@ -2480,11 +2168,9 @@ namespace UI::Markdown
                 outerOpts.Behavior.MouseClickable = false;
 
                 const ElementText resolvedText = IsComponentPart(id) ? outerOpts.Text : outerOpts.Text.WithDefaults(GetInheritedStyle().Text);
-                Sync::SetFonts(state, resolvedText.ToFontSpec((u16)Theme::FontSize()), options._CodeFontSize);
+                Sync::SetTypography(state, resolvedText.ToFontSpec((u16)Theme::FontSize()), options);
                 state->TextColor = resolvedText.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text));
 
-                const W::Theme theme = BuildTheme(*state, options._CodeHeaders);
-                const W::RenderCallbacks cbs = CallbacksOf(state);
 
                 Element& outer = MakeElement<Result>(id, outerOpts);
                 Result::Data& outerData = outer.DataAs<Result>();
@@ -2543,21 +2229,21 @@ namespace UI::Markdown
                 if (!disabled)
                 {
                     UseActions(state, options._Actions, focused);
-                    ProcessPointer(state, canvas, canvasRes, theme);
-                    ProcessKeyboard(state, canvasRes, theme);
+                    ProcessPointer(state, canvas, canvasRes);
+                    ProcessKeyboard(state, canvasRes);
                 }
 
                 if (state->W.ViewportWidth > 0.0f)
-                    W::LayoutDocument(&state->W.Doc, state->W.ViewportWidth, theme, cbs, ScrollPixels(*state), max(state->W.ViewportHeight, theme.LineHeight));
+                    LayoutCanvas(state, state->W.ViewportWidth, max(state->W.ViewportHeight, state->Type.LineHeight()));
 
                 if (state->W.CaretMoved)
                 {
-                    RevealCaret(state, theme);
+                    RevealCaret(state);
                     state->W.CaretMoved = false;
                 }
                 if (state->PendingScroll)
                 {
-                    RevealPos(state, W::OffsetToPos(state->W.Doc, state->PendingScroll->Offset), theme, state->PendingScroll->Alignment);
+                    RevealPos(state, W::OffsetToPos(state->W.Doc, state->PendingScroll->Offset), state->PendingScroll->Alignment);
                     state->PendingScroll = {};
                 }
                 ClampScroll(state);
@@ -2580,12 +2266,15 @@ namespace UI::Markdown
 
                 WysiwygCanvasResult::Data& canvasData = canvas.DataAs<WysiwygCanvasResult>();
                 canvasData.View = state;
-                canvasData.Theme = theme;
-                canvasData.Placeholder = options._Placeholder;
-                canvasData.Focused = focused;
-                canvasData.ShowCaret = showCaret;
+                canvasData.Paint = {
+                    .TextColor = state->TextColor,
+                    .Placeholder = options._Placeholder,
+                    .Editable = !disabled,
+                    .Focused = focused,
+                    .ShowCaret = showCaret,
+                };
 
-                BuildCodeOverlays(state, canvas, theme, disabled);
+                BuildCodeOverlays(state, canvas, disabled);
 
                 if (MaxScroll(*state) > 1.0f && state->W.ViewportHeight > 0.0f)
                 {
@@ -2602,7 +2291,7 @@ namespace UI::Markdown
                     }
                 }
 
-                BuildPopovers(state);
+                BuildForm(state);
                 EndParent();
 
                 outerData.LineCount = state->W.Doc.Blocks.Count;
@@ -2612,11 +2301,9 @@ namespace UI::Markdown
                 result.ClickedUrl = state->W.ClickedLink;
                 result.HoveredImageUrl = state->W.HoveredImage;
                 result.ClickedImageUrl = state->W.ClickedImage;
-                u32 a = 0;
-                u32 f = 0;
-                SelectionOffsets(state, &a, &f);
-                result.SelectionStart = min(a, f);
-                result.SelectionEnd = max(a, f);
+                const TextCore::Selection selection = SelectionOffsets(state);
+                result.SelectionStart = selection.Low();
+                result.SelectionEnd = selection.High();
                 result.Changed = state->W.Doc.Revision != revBefore;
                 return result;
             }
@@ -2645,7 +2332,6 @@ namespace UI::Markdown
             {
                 W::Init(&state->W.Doc);
                 W::Parse(&state->W.Doc, current.Data, current.Length);
-                state->W.Ready = true;
             }
 
             if (previous == Mode::ReadOnly)
@@ -2657,16 +2343,9 @@ namespace UI::Markdown
             }
             else if (previous == Mode::Wysiwyg)
             {
-                state->W.LinkPopoverOpen = false;
-                state->W.ImagePopoverOpen = false;
+                Popover::Reset(state->W.Form.Popup);
                 W::Release(&state->W.Doc);
-                state->W.Ready = false;
-                state->W.ScrollY = {};
-                state->W.ViewportWidth = 0.0f;
-                state->W.ViewportHeight = 0.0f;
-                state->W.ViewportMeasured = false;
-                state->W.LangBlockId = 0;
-                state->W.CachedSelRevision = UINT64_MAX;
+                state->W = { .AutoFocusApplied = state->W.AutoFocusApplied, .Language = state->W.Language, .Form = state->W.Form };
             }
 
             state->ActiveMode = mode;
@@ -2729,9 +2408,8 @@ namespace UI::Markdown
         {
             if (state->IsWysiwyg())
             {
-                if (!state->W.Ready || state->W.ViewportHeight <= 0.0f) return false;
-                const W::Theme theme = WysiwygView::BuildTheme(*state, state->CodeHeader != 0);
-                WysiwygView::RevealPos(state, W::OffsetToPos(state->W.Doc, offset), theme, alignment);
+                if (state->W.ViewportHeight <= 0.0f) return false;
+                WysiwygView::RevealPos(state, W::OffsetToPos(state->W.Doc, offset), alignment);
                 RequestNextFrame(FrameReason::Input);
                 return true;
             }
@@ -2767,7 +2445,7 @@ namespace UI::Markdown
             static_cast<ElementOptionsData&>(editor) = options.WithDefaults(ElementOptions{}.LineHeight(1.5f));
             editor.Placeholder(options._Placeholder).AutoFocus(options._AutoFocus).Bare(options._Bare).ScrollPastEnd(false);
             const ElementText text = IsComponentPart(id) ? editor.Text : editor.Text.WithDefaults(GetInheritedStyle().Text);
-            Sync::SetFonts(state, text.ToFontSpec((u16)Theme::FontSize()), options._CodeFontSize);
+            Sync::SetTypography(state, text.ToFontSpec((u16)Theme::FontSize()), options);
             state->TextColor = text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text));
             Sync::Update(state);
 
@@ -2790,11 +2468,13 @@ namespace UI::Markdown
         void DestroyState(State* state)
         {
             if (state->Editor) TextEditor::ReleaseState(state->Editor);
-            if (state->W.LangInput) TextInput::ReleaseState(state->W.LangInput);
-            if (state->W.LinkUrlInput) TextInput::ReleaseState(state->W.LinkUrlInput);
-            if (state->W.LinkTextInput) TextInput::ReleaseState(state->W.LinkTextInput);
-            if (state->W.ImageUrlInput) TextInput::ReleaseState(state->W.ImageUrlInput);
-            if (state->W.ImageAltInput) TextInput::ReleaseState(state->W.ImageAltInput);
+            if (state->W.Language) TextInput::ReleaseState(state->W.Language);
+            if (state->W.Form.Popup)
+            {
+                Popover::ReleaseState(state->W.Form.Popup);
+                TextInput::ReleaseState(state->W.Form.Url);
+                TextInput::ReleaseState(state->W.Form.Label);
+            }
             W::Release(&state->W.Doc);
             Sync::Rest(state);
             SString_Release(state->Source);
@@ -2812,6 +2492,7 @@ namespace UI::Markdown
             case W::NodeKind::OrderedItem: return BlockKind::OrderedList;
             case W::NodeKind::TaskItem: return BlockKind::TaskList;
             case W::NodeKind::CodeBlock: return BlockKind::CodeBlock;
+            case W::NodeKind::Html: return BlockKind::Html;
             case W::NodeKind::Rule: return BlockKind::Rule;
             case W::NodeKind::Image: return BlockKind::Image;
             case W::NodeKind::Table: return BlockKind::Table;
@@ -2835,12 +2516,9 @@ namespace UI::Markdown
         state->Streaming = false;
         if (state->IsWysiwyg())
         {
-            WysiwygView::EnsureDoc(state);
             W::Parse(&state->W.Doc, text, length);
-            state->W.LangBlockId = 0;
             state->W.ScrollY = {};
-            ++state->TextRevision;
-            ++state->ContentVersion;
+            state->TextChanged();
             return;
         }
         const TextEditor::TextView before = Text(state);
@@ -2849,8 +2527,7 @@ namespace UI::Markdown
         if (!state->IsSource()) Sync::Replace(state, edit, text + dropped);
         else if (edit.OldLength || edit.NewLength)
         {
-            ++state->TextRevision;
-            ++state->ContentVersion;
+            state->TextChanged();
             TextEditor::SetText(state->Editor, text, length);
         }
     }
@@ -2860,15 +2537,8 @@ namespace UI::Markdown
         S_FAIL_IF(!state || (!text && length));
         if (state->IsWysiwyg())
         {
-            const TextEditor::TextView cur = Text(state);
-            const SArenaTemp scratch = SArena_BeginScratch();
-            SChar* buf = SArena_PushArrayRaw<SChar>(scratch.Arena, (size_t)cur.Length + length + 1);
-            if (cur.Length) SStr_CopyRaw(buf, cur.Data, cur.Length);
-            if (length) SStr_CopyRaw(buf + cur.Length, text, length);
-            W::Parse(&state->W.Doc, buf, cur.Length + length);
-            SArena_EndScratch(scratch);
-            ++state->TextRevision;
-            ++state->ContentVersion;
+            if (length) W::Append(&state->W.Doc, text, length);
+            WysiwygView::Mutate(state, length != 0, false);
             return;
         }
         Sync::Replace(state, { .Start = Text(state).Length, .NewLength = length }, text);
@@ -2886,10 +2556,9 @@ namespace UI::Markdown
         S_FAIL_IF(!state);
         if (state->IsWysiwyg())
         {
-            if (!state->W.Ready) return { state->Source.Data->Base, SString_Length(state->Source) };
-            u32 len = 0;
-            const SChar* md = W::CachedMarkdown(const_cast<W::Doc*>(&state->W.Doc), &len);
-            return { md ? md : S(""), len };
+            TextEditor::TextView text = {};
+            text.Data = W::CachedMarkdown(const_cast<W::Doc*>(&state->W.Doc), &text.Length);
+            return text;
         }
         return state->IsSource() ? TextEditor::Text(state->Editor) : TextEditor::TextView{ state->Source.Data->Base, SString_Length(state->Source) };
     }
@@ -2897,8 +2566,7 @@ namespace UI::Markdown
     void ScrollToOffset(State* state, u32 offset, ScrollAlignment alignment)
     {
         S_FAIL_IF(!state);
-        const u32 maxOff = state->IsWysiwyg() && state->W.Ready ? W::VisibleLength(state->W.Doc) : state->Length();
-        const u32 clamped = min(offset, maxOff);
+        const u32 clamped = min(offset, state->IsWysiwyg() ? W::VisibleLength(state->W.Doc) : state->Length());
         state->PendingScroll = {};
         if (ApplyScroll(state, clamped, alignment)) return;
         state->PendingScroll = PendingScroll{ clamped, alignment, 0 };
@@ -2910,12 +2578,10 @@ namespace UI::Markdown
         S_FAIL_IF(!state);
         if (state->IsWysiwyg())
         {
-            if (!state->W.Ready) return {};
             const Element* canvas = GetElement(state->W.Canvas);
             if (!canvas) return {};
-            const W::Theme theme = WysiwygView::BuildTheme(*state, state->CodeHeader != 0);
             const W::Pos pos = W::OffsetToPos(state->W.Doc, offset);
-            const Rect32 local = W::CaretRect(const_cast<W::Doc*>(&state->W.Doc), pos, theme, canvas->Geometry.ContentRect, WysiwygView::ScrollPixels(*state));
+            const Rect32 local = W::CaretRect(const_cast<W::Doc*>(&state->W.Doc), pos, state->Type, canvas->Geometry.ContentRect, WysiwygView::ScrollPixels(*state));
             return Internal::WindowRect(canvas, local);
         }
         if (offset > state->Length() || state->LayoutVersion != state->ContentVersion) return {};
@@ -2931,7 +2597,6 @@ namespace UI::Markdown
         S_FAIL_IF(!state);
         if (state->IsWysiwyg())
         {
-            WysiwygView::EnsureDoc(state);
             W::SelectAll(&state->W.Doc);
             state->FocusRequested = true;
             RequestNextFrame(FrameReason::Input);
@@ -2948,7 +2613,7 @@ namespace UI::Markdown
         S_FAIL_IF(!state);
         if (state->IsWysiwyg())
         {
-            if (state->W.Ready) W::ClearSelection(&state->W.Doc);
+            W::ClearSelection(&state->W.Doc);
             state->FocusRequested = false;
             RequestNextFrame(FrameReason::Input);
             return;
@@ -2962,24 +2627,12 @@ namespace UI::Markdown
     TextEditor::TextView SelectedText(State* state)
     {
         S_FAIL_IF(!state);
-        if (state->IsWysiwyg())
-        {
-            if (!state->W.Ready) return {};
-            const SString s = W::SelectedPlainText(state->W.Doc, GetArena());
-            return { s.Data ? s.Data->Base : S(""), SString_Length(s) };
-        }
         return CopyOfSelection(state, false, GetArena());
     }
 
     TextEditor::TextView SelectedMarkdown(State* state)
     {
         S_FAIL_IF(!state);
-        if (state->IsWysiwyg())
-        {
-            if (!state->W.Ready) return {};
-            const SString s = W::SelectedMarkdown(state->W.Doc, GetArena());
-            return { s.Data ? s.Data->Base : S(""), SString_Length(s) };
-        }
         return CopyOfSelection(state, true, GetArena());
     }
 
@@ -3009,9 +2662,8 @@ namespace UI::Markdown
     {
         if (state->IsWysiwyg())
         {
-            if (!state->W.Ready) return {};
-            const SString s = markdown ? W::SelectedMarkdown(state->W.Doc, arena) : W::SelectedPlainText(state->W.Doc, arena);
-            return { s.Data ? s.Data->Base : S(""), SString_Length(s) };
+            const SString selected = markdown ? W::SelectedMarkdown(state->W.Doc, arena) : W::SelectedPlainText(state->W.Doc, arena);
+            return { selected.Data->Base, SString_Length(selected) };
         }
         const TextEditor::TextView source = Text(state);
         const bool resting = !state->IsSource() && !state->Display;
@@ -3041,7 +2693,6 @@ namespace UI::Markdown
         ActiveState out = {};
         if (state->IsWysiwyg())
         {
-            if (!state->W.Ready) return out;
             const W::ActiveInfo info = W::QueryActive(state->W.Doc);
             out.Block = MapBlockKind(info.Block);
             out.HeadingLevel = info.HeadingLevel;
@@ -3051,7 +2702,7 @@ namespace UI::Markdown
             out.Italic = (info.Marks & W::Mark::Italic) != 0;
             out.Strikethrough = (info.Marks & W::Mark::Strike) != 0;
             out.Code = (info.Marks & W::Mark::Code) != 0;
-            out.Link = info.LinkUrlId != UINT32_MAX;
+            out.Link = info.LinkId != UINT32_MAX;
             out.TaskChecked = info.TaskChecked;
             out.InTable = info.InTable;
             out.CanUndo = W::CanUndo(state->W.Doc);
@@ -3075,6 +2726,7 @@ namespace UI::Markdown
                     out.Block = BlockKind::Table;
                     out.InTable = true;
                 }
+                else if (line.Kind == CoreKind::Html) out.Block = BlockKind::Html;
                 else if (line.Kind == CoreKind::Rule) out.Block = BlockKind::Rule;
                 else if (line.Task)
                 {
@@ -3095,198 +2747,131 @@ namespace UI::Markdown
         return out;
     }
 
+    namespace
+    {
+        template <typename EditT>
+        void EditDocument(State* state, EditT&& edit, bool revealCaret = true)
+        {
+            S_FAIL_IF(!state);
+            if (state->IsWysiwyg()) WysiwygView::Mutate(state, edit(&state->W.Doc), revealCaret);
+        }
+    }
+
     void ToggleFormat(State* state, Format format)
     {
         S_FAIL_IF(!state);
-        if (state->IsWysiwyg())
-        {
-            WysiwygView::EnsureDoc(state);
-            if (format == Format::Link)
-            {
-                WysiwygView::OpenLinkPopover(state);
-                return;
-            }
-            u8 mark = 0;
-            switch (format)
-            {
-            case Format::Bold: mark = W::Mark::Bold; break;
-            case Format::Italic: mark = W::Mark::Italic; break;
-            case Format::Strikethrough: mark = W::Mark::Strike; break;
-            case Format::Code: mark = W::Mark::Code; break;
-            case Format::Link: break;
-            }
-            WysiwygView::Mutate(state, W::ToggleMark(&state->W.Doc, mark), false);
-            return;
-        }
         if (state->IsSource())
         {
             Sync::Update(state);
             SourceMode::ToggleFormat(state, format);
+            return;
         }
+        if (format == Format::Link) return EditLink(state);
+        constexpr u8 c_marks[] = { W::Mark::Bold, W::Mark::Italic, W::Mark::Strike, W::Mark::Code };
+        EditDocument(state, [&](W::Doc* doc) { return W::ToggleMark(doc, c_marks[(u32)format]); }, false);
     }
 
     void SetHeading(State* state, u32 level)
     {
         S_FAIL_IF(!state || level > 6);
-        if (state->IsWysiwyg())
-        {
-            WysiwygView::EnsureDoc(state);
-            WysiwygView::Mutate(state, W::SetHeading(&state->W.Doc, level), false);
-            return;
-        }
         if (state->IsSource())
         {
             Sync::Update(state);
             SourceMode::SetHeading(state, level);
+            return;
         }
+        EditDocument(state, [&](W::Doc* doc) { return W::SetHeading(doc, level); }, false);
     }
 
     void ToggleBlock(State* state, BlockKind kind)
     {
-        S_FAIL_IF(!state);
-        if (!state->IsWysiwyg()) return;
-        WysiwygView::EnsureDoc(state);
-        bool changed = false;
+        const auto toggle = [&](W::NodeKind node, bool quote = false)
+        {
+            EditDocument(state, [&](W::Doc* doc) { return W::ToggleBlock(doc, node, quote); });
+        };
         switch (kind)
         {
-        case BlockKind::Paragraph: changed = W::ToggleBlock(&state->W.Doc, W::NodeKind::Paragraph, false); break;
-        case BlockKind::Heading: changed = W::SetHeading(&state->W.Doc, 1); break;
-        case BlockKind::Quote: changed = W::ToggleBlock(&state->W.Doc, W::NodeKind::Paragraph, true); break;
-        case BlockKind::BulletList: changed = W::ToggleBlock(&state->W.Doc, W::NodeKind::BulletItem, false); break;
-        case BlockKind::OrderedList: changed = W::ToggleBlock(&state->W.Doc, W::NodeKind::OrderedItem, false); break;
-        case BlockKind::TaskList: changed = W::ToggleBlock(&state->W.Doc, W::NodeKind::TaskItem, false); break;
-        case BlockKind::CodeBlock: changed = W::ToggleBlock(&state->W.Doc, W::NodeKind::CodeBlock, false); break;
-        case BlockKind::Rule: changed = W::InsertRule(&state->W.Doc); break;
-        case BlockKind::Image: WysiwygView::OpenImagePopover(state, UINT32_MAX); return;
-        case BlockKind::Table: changed = W::InsertTable(&state->W.Doc, 3, 2); break;
+        case BlockKind::Paragraph: return toggle(W::NodeKind::Paragraph);
+        case BlockKind::Heading: return EditDocument(state, [](W::Doc* doc) { return W::SetHeading(doc, 1); });
+        case BlockKind::Quote: return toggle(W::NodeKind::Paragraph, true);
+        case BlockKind::BulletList: return toggle(W::NodeKind::BulletItem);
+        case BlockKind::OrderedList: return toggle(W::NodeKind::OrderedItem);
+        case BlockKind::TaskList: return toggle(W::NodeKind::TaskItem);
+        case BlockKind::CodeBlock: return toggle(W::NodeKind::CodeBlock);
+        case BlockKind::Html: return toggle(W::NodeKind::Html);
+        case BlockKind::Rule: return InsertRule(state);
+        case BlockKind::Image: return InsertImage(state, nullptr, nullptr);
+        case BlockKind::Table: return InsertTable(state, 3, 2);
         }
-        WysiwygView::Mutate(state, changed);
     }
 
     void Indent(State* state, bool inward)
     {
-        S_FAIL_IF(!state);
-        if (!state->IsWysiwyg()) return;
-        WysiwygView::EnsureDoc(state);
-        WysiwygView::Mutate(state, W::Indent(&state->W.Doc, inward), false);
+        EditDocument(state, [&](W::Doc* doc) { return W::Indent(doc, inward); }, false);
     }
 
-    void InsertRule(State* state)
-    {
-        S_FAIL_IF(!state);
-        if (!state->IsWysiwyg()) return;
-        WysiwygView::EnsureDoc(state);
-        WysiwygView::Mutate(state, W::InsertRule(&state->W.Doc));
-    }
+    void InsertRule(State* state) { EditDocument(state, W::InsertRule); }
 
     void InsertTable(State* state, u32 columns, u32 rows)
     {
-        S_FAIL_IF(!state);
-        if (!state->IsWysiwyg()) return;
-        WysiwygView::EnsureDoc(state);
-        WysiwygView::Mutate(state, W::InsertTable(&state->W.Doc, columns, rows));
+        EditDocument(state, [&](W::Doc* doc) { return W::InsertTable(doc, columns, rows); });
     }
 
     void InsertImage(State* state, const SChar* url, const SChar* alt)
     {
         S_FAIL_IF(!state);
         if (!state->IsWysiwyg()) return;
-        WysiwygView::EnsureDoc(state);
-        if (!url || !url[0])
-        {
-            WysiwygView::OpenImagePopover(state, UINT32_MAX);
-            return;
-        }
-        WysiwygView::Mutate(state, W::InsertImage(&state->W.Doc, url, SStr_Length(url), alt, alt ? SStr_Length(alt) : 0));
+        if (!url || !url[0]) return WysiwygView::OpenForm(state, FormKind::Image);
+        EditDocument(state, [&](W::Doc* doc) { return W::InsertImage(doc, url, SStr_Length(url), alt, alt ? SStr_Length(alt) : 0); });
     }
 
     void InsertTableRow(State* state, bool after)
     {
-        S_FAIL_IF(!state);
-        if (!state->IsWysiwyg()) return;
-        WysiwygView::EnsureDoc(state);
-        WysiwygView::Mutate(state, W::InsertTableRow(&state->W.Doc, after));
+        EditDocument(state, [&](W::Doc* doc) { return W::InsertTableRow(doc, after); });
     }
 
-    void DeleteTableRow(State* state)
-    {
-        S_FAIL_IF(!state);
-        if (!state->IsWysiwyg()) return;
-        WysiwygView::EnsureDoc(state);
-        WysiwygView::Mutate(state, W::DeleteTableRow(&state->W.Doc));
-    }
+    void DeleteTableRow(State* state) { EditDocument(state, W::DeleteTableRow); }
 
     void InsertTableColumn(State* state, bool after)
     {
-        S_FAIL_IF(!state);
-        if (!state->IsWysiwyg()) return;
-        WysiwygView::EnsureDoc(state);
-        WysiwygView::Mutate(state, W::InsertTableColumn(&state->W.Doc, after));
+        EditDocument(state, [&](W::Doc* doc) { return W::InsertTableColumn(doc, after); });
     }
 
-    void DeleteTableColumn(State* state)
-    {
-        S_FAIL_IF(!state);
-        if (!state->IsWysiwyg()) return;
-        WysiwygView::EnsureDoc(state);
-        WysiwygView::Mutate(state, W::DeleteTableColumn(&state->W.Doc));
-    }
+    void DeleteTableColumn(State* state) { EditDocument(state, W::DeleteTableColumn); }
 
     void SetTableColumnAlign(State* state, TableAlign align)
     {
-        S_FAIL_IF(!state);
-        if (!state->IsWysiwyg()) return;
-        WysiwygView::EnsureDoc(state);
-        W::Align a = W::Align::None;
-        switch (align)
-        {
-        case TableAlign::None: a = W::Align::None; break;
-        case TableAlign::Left: a = W::Align::Left; break;
-        case TableAlign::Center: a = W::Align::Center; break;
-        case TableAlign::Right: a = W::Align::Right; break;
-        }
-        WysiwygView::Mutate(state, W::SetTableColumnAlign(&state->W.Doc, a), false);
+        EditDocument(state, [&](W::Doc* doc) { return W::SetTableColumnAlign(doc, (W::Align)align); }, false);
     }
 
     void EditLink(State* state)
     {
         S_FAIL_IF(!state);
-        if (!state->IsWysiwyg()) return;
-        WysiwygView::OpenLinkPopover(state);
+        if (state->IsWysiwyg()) WysiwygView::OpenForm(state, FormKind::Link);
     }
 
     void EditImage(State* state)
     {
         S_FAIL_IF(!state);
         if (!state->IsWysiwyg()) return;
-        WysiwygView::EnsureDoc(state);
-        u32 blockIdx = UINT32_MAX;
-        if (state->W.Doc.Sel.Focus.Block < state->W.Doc.Blocks.Count
-            && state->W.Doc.Blocks.Data[state->W.Doc.Sel.Focus.Block].Kind == W::NodeKind::Image)
-            blockIdx = state->W.Doc.Sel.Focus.Block;
-        WysiwygView::OpenImagePopover(state, blockIdx);
+        const W::Doc& doc = state->W.Doc;
+        const u32 block = doc.Sel.Focus.Block;
+        const bool image = block < doc.Blocks.Count && doc.Blocks.Data[block].Kind == W::NodeKind::Image;
+        WysiwygView::OpenForm(state, FormKind::Image, image ? block : UINT32_MAX);
     }
 
     void Undo(State* state)
     {
         S_FAIL_IF(!state);
-        if (state->IsWysiwyg())
-        {
-            if (state->W.Ready) WysiwygView::Mutate(state, W::Undo(&state->W.Doc));
-            return;
-        }
-        if (state->IsSource() && state->Editor) TextCore::Undo(state->Shown());
+        if (state->IsSource()) TextCore::Undo(state->Shown());
+        else EditDocument(state, W::Undo);
     }
 
     void Redo(State* state)
     {
         S_FAIL_IF(!state);
-        if (state->IsWysiwyg())
-        {
-            if (state->W.Ready) WysiwygView::Mutate(state, W::Redo(&state->W.Doc));
-            return;
-        }
-        if (state->IsSource() && state->Editor) TextCore::Redo(state->Shown());
+        if (state->IsSource()) TextCore::Redo(state->Shown());
+        else EditDocument(state, W::Redo);
     }
 
     Actions RegisterActions()
@@ -3327,13 +2912,11 @@ namespace UI::Markdown
         {
             state->Images = options._Images;
             state->ImagesUserData = options._ImagesUserData;
-            state->CodeHeader = options._CodeHeaders ? CodeHeaderHeight() : 0;
             return WysiwygView::BuildWysiwyg(id, state, options);
         }
 
         if (state->ActiveMode == Mode::ReadOnly) Sync::Wake(state);
         Sync::SetImages(state, options._Images, options._ImagesUserData);
-        Sync::SetCodeHeader(state, options._CodeHeaders && state->ActiveMode == Mode::ReadOnly ? CodeHeaderHeight() : 0);
         if (state->IsSource()) return BuildSource(id, state, options);
         Sync::Update(state);
 
@@ -3355,12 +2938,12 @@ namespace UI::Markdown
         data.View = state;
 
         Internal::InitRetainedText(&data.Text, state->Display, resolved, IsComponentPart(id) ? nullptr : &GetInheritedStyle());
-        Sync::SetFonts(state, data.Text.Font, options._CodeFontSize);
+        Sync::SetTypography(state, data.Text.Font, options);
         state->TextColor = data.Text.TextColor;
 
         FlushPendingScroll(state);
 
-        if (state->CodeHeader)
+        if (state->Type.CodeHeader)
         {
             BeginParent(&element);
             BuildCopyButtons(element, &data, disabled);
@@ -3390,57 +2973,37 @@ namespace UI::Markdown
     {
         State* state = data.View;
         const bool wysiwyg = state && state->IsWysiwyg();
-        const bool source = state && state->IsSource();
-        const SChar* modeName = wysiwyg ? S("wysiwyg") : (source ? S("source") : S("readOnly"));
-        const TextEditor::TextView md = state ? Text(state) : TextEditor::TextView{ S(""), 0 };
-        const SChar* mdStr = md.Data ? md.Data : S("");
-
-        u32 blockCount = 0;
-        u32 caret = 0;
-        bool hasSel = false;
-        u32 selStart = 0;
-        u32 selEnd = 0;
-        const SChar* hoveredLink = nullptr;
-        const SChar* hoveredImage = nullptr;
-        const SChar* focusedLink = nullptr;
-
+        const TextEditor::TextView text = state ? Text(state) : TextEditor::TextView{ S(""), 0 };
+        TextCore::Selection selection = {};
+        Links::HitUrl hovered = {};
+        const SChar* focused = nullptr;
         if (wysiwyg)
         {
-            blockCount = state->W.Ready ? state->W.Doc.Blocks.Count : 0;
-            u32 a = 0;
-            u32 f = 0;
-            WysiwygView::SelectionOffsets(state, &a, &f);
-            caret = f;
-            hasSel = a != f;
-            selStart = min(a, f);
-            selEnd = max(a, f);
-            hoveredLink = state->W.HoveredLink;
-            hoveredImage = state->W.HoveredImage;
+            selection = WysiwygView::SelectionOffsets(state);
+            hovered = { state->W.HoveredLink, state->W.HoveredImage };
         }
         else if (state)
         {
-            hasSel = !state->Selection.IsEmpty();
-            selStart = state->Selection.Low();
-            selEnd = state->Selection.High();
-            const Links::HitUrl hovered = Links::UrlsOf(state, state->Hovered, arena);
-            hoveredLink = hovered.Link;
-            hoveredImage = hovered.Image;
-            focusedLink = Links::UrlsOf(state, state->FocusedLink, arena).Link;
+            selection = state->Selection;
+            hovered = Links::UrlsOf(state, state->Hovered, arena);
+            focused = Links::UrlsOf(state, state->FocusedLink, arena).Link;
         }
+        const auto stringOrNull = [&](const SChar* url) { return url ? Json::MakeString(arena, url) : Json::MakeNull(); };
+        const auto offsetOrNull = [&](u32 offset) { return selection.IsEmpty() ? Json::MakeNull() : Json::MakeNumber(offset); };
 
         Json::Value value = Json::MakeObject(arena, 12);
-        Json::ObjectSet(arena, &value, S("mode"), Json::MakeString(arena, modeName));
-        Json::ObjectSet(arena, &value, S("readOnly"), Json::MakeBool(!wysiwyg && !source));
-        Json::ObjectSet(arena, &value, S("value"), Json::MakeString(arena, mdStr));
-        Json::ObjectSet(arena, &value, S("text"), Json::MakeString(arena, mdStr));
+        Json::ObjectSet(arena, &value, S("mode"), Json::MakeString(arena, wysiwyg ? S("wysiwyg") : S("readOnly")));
+        Json::ObjectSet(arena, &value, S("readOnly"), Json::MakeBool(!wysiwyg));
+        Json::ObjectSet(arena, &value, S("value"), Json::MakeString(arena, text.Data));
+        Json::ObjectSet(arena, &value, S("text"), Json::MakeString(arena, text.Data));
         Json::ObjectSet(arena, &value, S("lineCount"), Json::MakeNumber(data.LineCount));
-        Json::ObjectSet(arena, &value, S("blockCount"), Json::MakeNumber(blockCount));
-        Json::ObjectSet(arena, &value, S("caret"), Json::MakeNumber(caret));
-        Json::ObjectSet(arena, &value, S("selectionStart"), hasSel ? Json::MakeNumber(selStart) : Json::MakeNull());
-        Json::ObjectSet(arena, &value, S("selectionEnd"), hasSel ? Json::MakeNumber(selEnd) : Json::MakeNull());
-        Json::ObjectSet(arena, &value, S("hoveredLink"), hoveredLink ? Json::MakeString(arena, hoveredLink) : Json::MakeNull());
-        Json::ObjectSet(arena, &value, S("hoveredImage"), hoveredImage ? Json::MakeString(arena, hoveredImage) : Json::MakeNull());
-        Json::ObjectSet(arena, &value, S("focusedLink"), focusedLink ? Json::MakeString(arena, focusedLink) : Json::MakeNull());
+        Json::ObjectSet(arena, &value, S("blockCount"), Json::MakeNumber(wysiwyg ? state->W.Doc.Blocks.Count : 0));
+        Json::ObjectSet(arena, &value, S("caret"), Json::MakeNumber(wysiwyg ? selection.Cursor : 0));
+        Json::ObjectSet(arena, &value, S("selectionStart"), offsetOrNull(selection.Low()));
+        Json::ObjectSet(arena, &value, S("selectionEnd"), offsetOrNull(selection.High()));
+        Json::ObjectSet(arena, &value, S("hoveredLink"), stringOrNull(hovered.Link));
+        Json::ObjectSet(arena, &value, S("hoveredImage"), stringOrNull(hovered.Image));
+        Json::ObjectSet(arena, &value, S("focusedLink"), stringOrNull(focused));
         return value;
     }
 }

@@ -4,7 +4,7 @@
 #include "loopui/ui/components/composites/overlays/dropdown_menu.h"
 #include "loopui/ui/components/controls/accordion.h"
 #include "loopui/ui/components/controls/button.h"
-#include "loopui/ui/components/controls/markdown.h"
+#include "loopui/ui/components/composites/fields/markdown.h"
 #include "loopui/ui/components/primitives/container.h"
 
 namespace UiTests

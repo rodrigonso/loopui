@@ -390,6 +390,9 @@ namespace UI::TextCore
     };
 
     void Select(Selection* selection, u32 cursor, u32 mark, u32 length);
+    void SelectWordAt(Selection* selection, const SelectionText& text, u32 index);
+    bool IsWordAt(const SChar* text, u32 length, u32 index);
+    u32 StepIndex(const SelectionText& text, u32 index, Input::Unit unit, bool forward);
     void ApplyPointer(Selection* selection, const ElementResult& result, const SelectionText& text, u32 hit,
         bool selectLineOnTripleClick);
     void CopySelection(const Selection& selection, const SelectionText& text);

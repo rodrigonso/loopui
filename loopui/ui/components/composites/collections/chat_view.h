@@ -1,5 +1,5 @@
 #pragma once
-#include "loopui/ui/components/controls/markdown.h"
+#include "loopui/ui/components/composites/fields/markdown.h"
 
 namespace UI::ChatView
 {

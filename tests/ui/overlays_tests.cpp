@@ -81,6 +81,40 @@ namespace UiTests
         Close(app);
     }
 
+    struct PopoverLowAnchorApp
+    {
+        static inline UI::Popover::State* Pop = nullptr;
+        static inline u32 MaxHeight = 0;
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Pop = UI::Popover::MakeState();
+            UI::Popover::Open(Pop);
+        }
+        static void Shutdown() { UI::Popover::ReleaseState(Pop); }
+        static void Build()
+        {
+            UI::Popover::Options options = {};
+            if (MaxHeight) options.MaxHeight(UI::SizePixels((f32)MaxHeight));
+            UI::Popover::Begin(S("pop"), Pop, Rect32{ 100, 340, 120, 360 }, options);
+            if (UI::Popover::AcceptsContent(Pop)) UI::MakeElement(S("content"), UI::ElementOptions{}.Width(UI::SizePixels(100)).Height(UI::SizePixels(200)).FlexShrink(0));
+            UI::Popover::End(Pop);
+        }
+    };
+
+    void Popover_LowAnchor_FlipsAboveInsteadOfShrinking()
+    {
+        for (const u32 maxHeight : { 0u, 120u })
+        {
+            Session* app = OpenFor<PopoverLowAnchorApp>({ 640, 400 });
+            PopoverLowAnchorApp::MaxHeight = maxHeight;
+            DO(app->Engine, "step 60");
+            const Rect32 box = QueryBorderBox(app->Engine, S("pop"));
+            CHECK(box.Bottom <= 340);
+            CHECK(maxHeight ? box.Bottom - box.Top == (i32)maxHeight : box.Bottom - box.Top > 200);
+            Close(app);
+        }
+    }
+
     void Flyout_CrampedAnchor_FlipsToAvailableSpace()
     {
         UI::Overlay::FlyoutParams params = {};

@@ -205,6 +205,61 @@ namespace UiTests
         Close(app);
     }
 
+    void Automation_StrayRelease_LeavesTheActionRunning()
+    {
+        auto* app = OpenAttachedFor<HarnessInteractionApp<0>>([](void*) {
+            if (!UI::IsMouseButtonDown(Input::PointerButton::Left)) return;
+            const auto sink = EventQueue::Sink(EventQueue::Current());
+            sink.PointerButton(Input::PointerButton::Left, false, 0);
+            sink.Key(Input::Keys::Enter, Input::KeyPhase::Release, 0);
+            sink.Touch(Input::EventKind::TouchUp, 1, 1, 1, 0);
+        });
+        DO(app->Engine, "click increment");
+        DO(app->Engine, "assert count text == 1");
+        CHECK(Host::GetAutomationState().Activity == Host::AutomationActivity::Idle);
+        Close(app);
+    }
+
+    void Automation_LostKeyRelease_ReturnsControlToTheAgent()
+    {
+        using Input::KeyPhase;
+        auto* app = OpenAttachedFor<HarnessInteractionApp<0>>();
+        const auto sink = EventQueue::Sink(Host::GetEvents(app->Host));
+        const auto a = Input::Keys::Character(u'a'), c = Input::Keys::Character(u'c');
+        sink.Key(a, KeyPhase::Press, 0);
+        sink.Key(a, KeyPhase::Press, 0);
+        sink.Key(c, KeyPhase::Press, 0);
+        sink.Key(a, KeyPhase::Release, 0);
+        FAILS(app->Engine, "wait --user-idle --timeout-ms 1000", "user_active");
+        sink.Key(c, KeyPhase::Release, 0);
+        DO(app->Engine, "wait --user-idle");
+
+        sink.Key(Input::Keys::SuperLeft, KeyPhase::Press, Input::Modifier::Super);
+        sink.Key(c, KeyPhase::Press, Input::Modifier::Super);
+        FAILS(app->Engine, "wait --user-idle --timeout-ms 1000", "user_active");
+        sink.Key(Input::Keys::SuperLeft, KeyPhase::Release, 0);
+        DO(app->Engine, "wait --user-idle");
+        Close(app);
+    }
+
+    void Automation_WindowLosesFocus_InterruptsOnlyHeldInput()
+    {
+        bool losesFocus = false;
+        auto* app = OpenAttachedFor<HarnessInteractionApp<0>>([](void* user) {
+            if (*static_cast<bool*>(user) && UI::IsMouseButtonDown(Input::PointerButton::Left))
+                EventQueue::Sink(EventQueue::Current()).InputReset();
+        }, &losesFocus);
+        DO(app->Engine, "click name");
+        EventQueue::Sink(Host::GetEvents(app->Host)).InputReset();
+        DO(app->Engine, "type x");
+        DO(app->Engine, "assert name value == x");
+        losesFocus = true;
+        FAILS(app->Engine, "click increment", "interrupted");
+        CHECK(!UI::IsMouseButtonDown(Input::PointerButton::Left));
+        DO(app->Engine, "assert count text == 0");
+        Close(app);
+    }
+
     void Automation_LivePointer_TracksOnlyDriverInputUntilGrantExpires()
     {
         Host::AutomationState press;

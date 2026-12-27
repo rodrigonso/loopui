@@ -134,33 +134,67 @@ namespace Host
     {
         u32 Buttons = 0;
         u32 Contacts = 0;
-        u32 Keys = 0;
+        Input::Key Keys[16] = {};
+        u32 KeyCount = 0;
         bool Scrolling = false;
         bool Magnifying = false;
         bool Dropping = false;
 
-        bool Held() const { return Buttons || Contacts || Keys || Scrolling || Magnifying || Dropping; }
+        bool Held() const { return Buttons || Contacts || KeyCount || Scrolling || Magnifying || Dropping; }
+        bool IsStrayRelease(const Input::Event& event) const;
         bool Track(const Input::Event& event);
+
+    private:
+        static u32 ButtonBit(const Input::Event& event) { return 1u << (u8)event.PointerButton; }
+        u32 FindKey(Input::Key key) const;
+        void TrackKey(const Input::Event& event);
     };
+
+    u32 Gestures::FindKey(Input::Key key) const
+    {
+        u32 index = 0;
+        while (index < KeyCount && Keys[index] != key) ++index;
+        return index;
+    }
+
+    void Gestures::TrackKey(const Input::Event& event)
+    {
+        const u32 index = FindKey(event.Key);
+        if (event.KeyPhase != Input::KeyPhase::Release)
+        {
+            if (index == KeyCount && KeyCount < LoopUI::ArrayCount(Keys)) Keys[KeyCount++] = event.Key;
+        }
+        else if (event.Key == Input::Keys::SuperLeft || event.Key == Input::Keys::SuperRight) KeyCount = 0;
+        else if (index < KeyCount) Keys[index] = Keys[--KeyCount];
+    }
+
+    bool Gestures::IsStrayRelease(const Input::Event& event) const
+    {
+        using Input::EventKind;
+        switch (event.Kind)
+        {
+        case EventKind::PointerUp: return !(Buttons & ButtonBit(event));
+        case EventKind::TouchUp:
+        case EventKind::TouchCancel: return !Contacts;
+        case EventKind::Key: return event.KeyPhase == Input::KeyPhase::Release && FindKey(event.Key) == KeyCount;
+        default: return false;
+        }
+    }
 
     bool Gestures::Track(const Input::Event& event)
     {
         using Input::EventKind;
-        using Input::KeyPhase;
         using Input::GesturePhase;
         switch (event.Kind)
         {
         case EventKind::None: return false;
         case EventKind::MouseMove: return Buttons != 0;
-        case EventKind::PointerDown: Buttons |= 1u << (u8)event.PointerButton; break;
-        case EventKind::PointerUp: Buttons &= ~(1u << (u8)event.PointerButton); break;
+        case EventKind::PointerDown: Buttons |= ButtonBit(event); break;
+        case EventKind::PointerUp: Buttons &= ~ButtonBit(event); break;
         case EventKind::TouchDown: ++Contacts; break;
         case EventKind::TouchUp:
         case EventKind::TouchCancel: if (Contacts) --Contacts; break;
-        case EventKind::Key:
-            if (event.KeyPhase == KeyPhase::Press) ++Keys;
-            else if (event.KeyPhase == KeyPhase::Release && Keys) --Keys;
-            break;
+        case EventKind::Key: TrackKey(event); break;
         case EventKind::Scroll:
         case EventKind::Magnify:
         {
@@ -172,7 +206,12 @@ namespace Host
         case EventKind::DropEnter: Dropping = true; break;
         case EventKind::DropLeave:
         case EventKind::Drop: Dropping = false; break;
-        case EventKind::InputReset: *this = {}; break;
+        case EventKind::InputReset:
+        {
+            const bool held = Held();
+            *this = {};
+            return held;
+        }
         case EventKind::TouchMove:
         case EventKind::Text:
         case EventKind::DropMove: break;
@@ -297,7 +336,10 @@ namespace Host
                 return;
             }
 
-            if (context->NativeGestures.Track(input))
+            const bool stray = context->NativeGestures.IsStrayRelease(input);
+            if (stray && context->SyntheticGestures.Held()) return;
+            const bool byUser = context->NativeGestures.Track(input) && !stray;
+            if (byUser || (kind == EventKind::InputReset && context->SyntheticGestures.Held()))
             {
                 ++context->InputRevision;
                 context->UserQuietAtUs = EventQueue::Now(context->Runtime.Events) + c_userQuietUs;

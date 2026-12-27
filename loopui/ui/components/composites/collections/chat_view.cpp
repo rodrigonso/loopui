@@ -2,7 +2,7 @@
 #include "loopui/runtime/clipboard.h"
 #include "loopui/ui/components/composites/collections/chat_view.h"
 #include "loopui/ui/components/composites/internal/list_core.h"
-#include "loopui/ui/components/controls/markdown_internal.h"
+#include "loopui/ui/components/composites/fields/markdown_internal.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/ui_internal.h"

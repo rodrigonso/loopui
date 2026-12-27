@@ -5,6 +5,9 @@
 #include "loopui/renderer/image.h"
 #include "loopui/ui/components/internal/text_core.h"
 
+#include <bit>
+#include <compare>
+
 namespace UI::MarkdownCore
 {
     inline constexpr u32 MaxDepth = 8;
@@ -37,6 +40,7 @@ namespace UI::MarkdownCore
         TableHeader,
         TableDelimiter,
         TableRow,
+        Html,
         Definition,
         Pending,
     };
@@ -93,7 +97,7 @@ namespace UI::MarkdownCore
         bool Touches(u32 start, u32 end) const { return start <= End && end >= Start; }
     };
 
-    enum class InlineKind : u8 { Emphasis, Strong, Strike, Code, Link, Image, Escape, Entity };
+    enum class InlineKind : u8 { Emphasis, Strong, Strike, Code, Link, Image, Html, Escape, Entity };
 
     struct Inline
     {
@@ -105,6 +109,8 @@ namespace UI::MarkdownCore
         u32 End = 0;
         u32 UrlStart = 0;
         u32 UrlEnd = 0;
+        u32 TitleStart = 0;
+        u32 TitleEnd = 0;
     };
 
     struct InlineBlock
@@ -144,9 +150,44 @@ namespace UI::MarkdownCore
     LineRange ParagraphOf(const Document& document, u32 line);
     const InlineBlock& InlinesOf(Document* document, const SChar* text, u32 line);
     const SChar* UrlOf(const SChar* text, const Inline& link, SArena* arena);
+    const SChar* TitleOf(const SChar* text, const Inline& link, SArena* arena);
 
     u32 SplitCells(const SChar* text, const Line& line, TextRange (&cells)[MaxColumns]);
     const SChar* Excerpt(Document* document, const SChar* text, u32 start, u32 end, SArena* arena);
+
+    struct Typography
+    {
+        Renderer::FontSpec Font = {};
+        Font::Family CodeFont = {};
+        u16 CodeSize = 0;
+        u16 CodeHeader = 0;
+
+        u16 Em(f32 multiplier) const { return (u16)(Font.Size * multiplier + 0.5f); }
+        f32 LineHeight() const { return ceilf((f32)Font.Size * 1.5f); }
+        u16 CodeSizeAt(u16 fontSize) const;
+        bool operator==(const Typography&) const = default;
+    };
+
+    namespace Style
+    {
+        inline constexpr f32 HeadingLineHeight = 1.3f;
+        inline constexpr f32 CodePadding = 0.75f;
+        inline constexpr f32 QuoteIndent = 1.0f;
+        inline constexpr f32 ListIndent = 1.75f;
+
+        f32 HeadingSize(u32 level);
+        f32 SpaceAbove(bool heading, bool belowHeading, bool apart, bool nested);
+
+        void ApplyCode(TextSpan* span, const Typography& type, u16 fontSize);
+        void ApplyLink(TextSpan* span, bool active = false);
+
+        Rect32 TaskBox(const Rect32& indent, const Typography& type);
+        void DrawMarker(const Container& item, Opt<bool> checked, Rect32 indent, const Typography& type);
+        void DrawQuoteBar(i32 left, i32 top, i32 bottom);
+        void DrawRule(const Rect32& row);
+        void DrawCodePanel(const Rect32& rect, const Typography& type, const SChar* language, u32 length);
+        void DrawPicture(::Image::Handle image, const Rect32& rect, const Typography& type, const SChar* label, u32 length, bool selected);
+    }
 
     namespace Wysiwyg
     {
@@ -158,6 +199,7 @@ namespace UI::MarkdownCore
             OrderedItem,
             TaskItem,
             CodeBlock,
+            Html,
             Rule,
             Image,
             Table,
@@ -173,21 +215,29 @@ namespace UI::MarkdownCore
             inline constexpr u8 Strike = 1u << 2;
             inline constexpr u8 Code = 1u << 3;
             inline constexpr u8 Link = 1u << 4;
+            inline constexpr u8 Image = 1u << 5;
+            inline constexpr u8 Html = 1u << 6;
         }
+
+        struct TextStyle
+        {
+            u8 Marks = 0;
+            u32 LinkId = UINT32_MAX;
+            u32 ImageId = UINT32_MAX;
+
+            bool operator==(const TextStyle&) const = default;
+        };
 
         struct Span
         {
             u32 Start = 0;
             u32 End = 0;
-            u8 Marks = 0;
-            u32 UrlId = UINT32_MAX;
-
-            bool operator==(const Span&) const = default;
+            TextStyle Style = {};
         };
 
         struct RichText
         {
-            const SChar* Text = nullptr;
+            const SChar* Text = LOOPUI_S("");
             u32 Length = 0;
             const Span* Spans = nullptr;
             u32 SpanCount = 0;
@@ -205,9 +255,33 @@ namespace UI::MarkdownCore
 
         struct TextView
         {
-            const SChar* Data = nullptr;
+            const SChar* Data = LOOPUI_S("");
             u32 Length = 0;
         };
+
+        struct Resource
+        {
+            TextView Url = {};
+            TextView Title = {};
+        };
+
+        struct Nesting
+        {
+            u8 Depth = 0;
+            u8 ListBits = 0;
+
+            bool operator==(const Nesting&) const = default;
+            bool IsList(u32 level) const { return (ListBits >> level) & 1; }
+            u32 ListDepth() const { return (u32)std::popcount(ListBits); }
+            u32 QuoteDepth() const { return Depth - ListDepth(); }
+            void Push(bool list) { ListBits |= (u8)(list << Depth++); }
+            Nesting Outer(u32 depth) const { return { (u8)depth, (u8)(ListBits & ((1u << depth) - 1)) }; }
+            Nesting OuterQuotes() const;
+            u32 SharedDepth(const Nesting& other) const;
+            void InsertQuote(u32 level);
+            void RemoveQuote(u32 level);
+        };
+        static_assert(MaxDepth <= 8);
 
         struct Block
         {
@@ -215,14 +289,14 @@ namespace UI::MarkdownCore
             u64 ContentRevision = 1;
             NodeKind Kind = NodeKind::Paragraph;
             u8 Level = 0;
-            u8 QuoteDepth = 0;
-            u8 ListDepth = 0;
+            Nesting Path = {};
             u8 Checked : 1 = false;
             u8 Parenthesis : 1 = false;
+            u32 StartNumber = 1;
             u32 Number = 1;
             RichText Content = {};
             TextView Language = {};
-            TextView ImageUrl = {};
+            Resource Image = {};
             TextView ImageAlt = {};
             TableData Table = {};
         };
@@ -234,7 +308,7 @@ namespace UI::MarkdownCore
             u32 Col = 0;
             u32 Offset = 0;
 
-            bool operator==(const Pos&) const = default;
+            auto operator<=>(const Pos&) const = default;
         };
 
         struct Selection
@@ -260,25 +334,27 @@ namespace UI::MarkdownCore
             bool Coalescable = false;
         };
 
+        struct TextLayout
+        {
+            TextCore::CachedLayout* Cached = nullptr;
+            u32 Epoch = 0;
+        };
+
         struct BlockLayout
         {
             u32 BlockId = 0;
             u64 ContentRevision = 0;
-            u32 WidthKey = 0;
-            u32 ThemeKey = 0;
             f32 Top = 0.0f;
             f32 Height = 0.0f;
             f32 ContentLeft = 0.0f;
             f32 ContentWidth = 0.0f;
             f32 ContentTop = 0.0f;
-            TextCore::CachedLayout* Cached = nullptr;
-            u32 CachedEpoch = 0;
+            TextLayout Text = {};
             const f32* RowTops = nullptr;
             u32 RowCount = 0;
             const f32* ColLefts = nullptr;
             u32 ColCount = 0;
-            TextCore::CachedLayout** CellLayouts = nullptr;
-            u32* CellEpochs = nullptr;
+            const TextLayout* Cells = nullptr;
             bool Measured = false;
         };
 
@@ -287,13 +363,13 @@ namespace UI::MarkdownCore
             SArena* DataArena = nullptr;
             SArena* LayoutArena = nullptr;
             SArray<Block> Blocks = {};
-            SArray<TextView> Urls = {};
+            SArray<Resource> Resources = {};
             u32 NextBlockId = 1;
             u64 Revision = 0;
             size_t LiveDataBytes = 0;
+            size_t LiveLayoutBytes = 0;
             Selection Sel = {};
-            u8 TypingMarks = 0;
-            u32 TypingUrlId = UINT32_MAX;
+            TextStyle Typing = {};
             u8 HasTypingMarks : 1 = false;
             SArray<HistoryEntry> UndoStack = {};
             u32 UndoPos = 0;
@@ -302,7 +378,7 @@ namespace UI::MarkdownCore
             SArray<BlockLayout> Layouts = {};
             f32 TotalHeight = 0.0f;
             f32 LayoutWidth = 0.0f;
-            u32 LayoutThemeKey = 0;
+            Typography LayoutType = {};
             u32 FontGen = 0;
             u32 MetricsGen = 0;
             u64 LayoutRevision = UINT64_MAX;
@@ -312,51 +388,13 @@ namespace UI::MarkdownCore
             f32 LayoutVisBottom = -1.0f;
         };
 
-        struct Theme
+        struct PaintOptions
         {
-            Renderer::FontSpec BodyFont = {};
-            Renderer::FontSpec CodeFont = {};
-            Renderer::FontSpec CodeHeaderFont = {};
-            f32 LineHeight = 0.0f;
-            f32 CodeLineHeight = 0.0f;
-            f32 BlockGap = 0.0f;
-            f32 ListGap = 0.0f;
-            f32 IndentStep = 0.0f;
-            f32 QuoteGap = 0.0f;
-            f32 QuoteBarWidth = 0.0f;
-            f32 QuoteBarInset = 0.0f;
-            f32 CodePadX = 0.0f;
-            f32 CodePadY = 0.0f;
-            f32 CodeHeaderHeight = 0.0f;
-            f32 CodeHeaderReserve = 0.0f;
-            f32 TableCellPadX = 0.0f;
-            f32 TableCellPadY = 0.0f;
-            f32 ImageMaxHeight = 0.0f;
-            f32 Radius = 0.0f;
-            u16 InlineCodePadX = 0;
-            u16 InlineCodeRadius = 0;
             Color TextColor = {};
-            Color MutedColor = {};
-            Color AccentColor = {};
-            Color LinkUnderlineColor = {};
-            Color CodeBg = {};
-            Color CodeBorder = {};
-            Color CodeText = {};
-            Color InlineCodeBg = {};
-            Color QuoteBarColor = {};
-            Color RuleColor = {};
-            Color TableBorder = {};
-            Color TableHeaderBorder = {};
-            Color TableHeaderBg = {};
-            Color TableActiveCellBg = {};
-            Color SelectionColor = {};
-            Color CaretColor = {};
-            Color PlaceholderColor = {};
-            Color CheckboxBorder = {};
-            Color CheckboxFill = {};
-            Color CheckboxMark = {};
-            bool ShowCodeHeaders = false;
-            u32 Key = 0;
+            const SChar* Placeholder = nullptr;
+            bool Editable = false;
+            bool Focused = false;
+            bool ShowCaret = false;
         };
 
         struct ImageInfo
@@ -386,7 +424,7 @@ namespace UI::MarkdownCore
             u8 QuoteDepth = 0;
             u8 ListDepth = 0;
             u8 Marks = 0;
-            u32 LinkUrlId = UINT32_MAX;
+            u32 LinkId = UINT32_MAX;
             bool TaskChecked = false;
             bool InTable = false;
         };
@@ -404,9 +442,10 @@ namespace UI::MarkdownCore
         void Init(Doc* doc);
         void Release(Doc* doc);
 
-        const SChar* UrlOf(const Doc& doc, u32 urlId);
+        const SChar* UrlOf(const Doc& doc, u32 linkId);
 
         void Parse(Doc* doc, const SChar* markdown, u32 length);
+        void Append(Doc* doc, const SChar* text, u32 length);
         SString Serialize(const Doc& doc, SArena* arena);
         const SChar* CachedMarkdown(Doc* doc, u32* outLength = nullptr);
 
@@ -427,7 +466,7 @@ namespace UI::MarkdownCore
 
         bool InsertText(Doc* doc, const SChar* text, u32 length, bool applyInputRules = true);
         bool InsertNewline(Doc* doc, bool shift = false);
-        bool Delete(Doc* doc, bool forward, Input::Unit unit = Input::Unit::Char);
+        bool Delete(Doc* doc, bool forward, Input::Unit unit = Input::Unit::Char, const Typography* type = nullptr);
         bool HandleTab(Doc* doc, bool shift);
         bool ToggleMark(Doc* doc, u8 mark);
         bool SetLink(Doc* doc, const SChar* url, u32 urlLen, const SChar* text = nullptr, u32 textLen = 0);
@@ -450,15 +489,15 @@ namespace UI::MarkdownCore
         void ClearSelection(Doc* doc);
         bool PasteText(Doc* doc, const SChar* text, u32 length);
 
-        void LayoutDocument(Doc* doc, f32 width, const Theme& theme, const RenderCallbacks& callbacks, f32 scrollY, f32 viewportHeight);
+        f32 LayoutDocument(Doc* doc, f32 width, const Typography& type, const RenderCallbacks& callbacks, f32 scrollY, f32 viewportHeight);
         void VisibleBlockRange(const Doc& doc, f32 scrollY, f32 viewportHeight, u32* outFirst, u32* outLast);
         Rect32 BlockRect(const Doc& doc, u32 blockIndex, Rect32 contentOrigin, f32 scrollY);
-        Rect32 CaretRect(Doc* doc, Pos pos, const Theme& theme, Rect32 contentOrigin, f32 scrollY);
-        HitResult HitTest(Doc* doc, Point32 point, const Theme& theme, const RenderCallbacks& callbacks, Rect32 contentOrigin, f32 scrollY);
-        void Navigate(Doc* doc, const Input::NavigateInfo& nav, const Theme& theme, f32 viewportHeight);
+        Rect32 CaretRect(Doc* doc, Pos pos, const Typography& type, Rect32 contentOrigin, f32 scrollY);
+        HitResult HitTest(Doc* doc, Point32 point, const Typography& type, Rect32 contentOrigin, f32 scrollY);
+        void Navigate(Doc* doc, const Input::NavigateInfo& nav, const Typography& type, f32 viewportHeight);
         void SelectWordAt(Doc* doc, Pos pos);
         void SelectBlockAt(Doc* doc, u32 blockIndex);
-        void Paint(Doc* doc, const Theme& theme, const RenderCallbacks& callbacks, Rect32 contentOrigin, Rect32 clipRect, f32 scrollY,
-            bool focused, bool showCaret, const SChar* placeholder);
+        void Paint(Doc* doc, const Typography& type, const PaintOptions& options, const RenderCallbacks& callbacks,
+            Rect32 contentOrigin, Rect32 clipRect, f32 scrollY);
     }
 }

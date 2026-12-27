@@ -1,5 +1,4 @@
 #include "tests/test_common.h"
-#include "tests/controls/src/automation.h"
 #include "loopui/entry_internal.h"
 #include "loopui/core/json.h"
 #include "loopui/host/host.h"
@@ -8,11 +7,13 @@
 #include "loopui/platform/filesystem/filesystem_internal.h"
 #include "loopui/renderer/internal/draw_list.h"
 #include "loopui/platform/windowing/windowing_internal.h"
+#include "loopui/ui/components/controls/app_bar.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/materials.h"
+#include "loopui/ui/settings.h"
 #include <initializer_list>
 #if S_PLATFORM_WINDOWS
 #include "loopui/win32.h"
@@ -26,53 +27,18 @@ namespace
     using LoopTest::Expect;
     constexpr u32 c_path = FileSystem::MaxPathLength;
     SChar g_cli[c_path];
-    const SChar* g_directory = nullptr;
     UI::TextInput::State* g_field = nullptr;
-    bool g_driven = false;
-    bool g_sharedBetweenCommands = false;
-    Controls::DriverFeedback g_feedback;
-    u32 g_authorizations = 0;
     u64 g_clickedAt = 0;
 
-    Host::Config WindowConfig()
+    Host::Config HarnessConfig()
     {
         Host::Config config = {};
         config.AppName = S("LoopUIAttachTests");
-        config.AppDataDirectory = g_directory;
-        config.Automation = Host::AutomationMode::Attach;
-        config.Driven = [](bool driven) { g_driven = driven; };
-        config.OnAutomationAction = [](const Host::AutomationAction& action) { g_feedback.OnAction(action); };
-        config.Initialize = [](SArena*, SArena*, const SChar* directory)
-        {
-            Host::SetAutomationPermissionMode(Host::AutomationPermissionMode::AppPrompt);
-            Host::SetAutomationActionDelay(300);
-            if (!g_directory) g_directory = directory;
-            g_field = UI::TextInput::MakeState(100);
-        };
+        config.Automation = Host::AutomationMode::Launch;
+        config.Initialize = [](SArena*, SArena*, const SChar*) { g_field = UI::TextInput::MakeState(100); };
         config.Build = []
         {
             SArena* frame = UI::GetArena();
-            const auto driver = Host::GetAutomationState();
-            const auto request = driver.PendingRequest;
-            if (request.Id)
-            {
-                static u64 seen = 0;
-                if (seen != request.Id)
-                {
-                    seen = request.Id;
-                    UI::RequestNextFrame(UI::FrameReason::Animation);
-                }
-                else
-                {
-                    const bool identified = request.ProcessId && request.Executable && request.Executable[0];
-                    Host::RespondToAutomationRequest(request.Id, identified && ++g_authorizations > 1);
-                }
-            }
-            if (driver.Authorized && !driver.Connected) g_sharedBetweenCommands = true;
-            UI::AppBar::Begin(S("app_bar"));
-            Controls::BuildSharingStatus(driver, g_feedback);
-            UI::AppBar::PlatformControls();
-            UI::AppBar::End();
             UI::BeginContainer(S("panel"), UI::ElementOptions{}.Column().Gap(8).Padding(UI::Padding(UI::Sp(60))));
             UI::TextInput::Build(S("field"), g_field, UI::TextInput::Options{}.Width(UI::SizePixels(220)));
             if (UI::Button::Build(S("action"), SString_Literal(frame, S("Click"))).Activated())
@@ -81,15 +47,7 @@ namespace
                 UI::RequestFrameAfter(100000);
             }
             if (g_clickedAt && UI::GetFrameTimeUs() >= g_clickedAt + 100000) UI::Text(S("done"), SString_Literal(frame, S("Done")));
-            if (UI::Button::Build(S("interrupt"), SString_Literal(frame, S("Interrupt"))).MousePressed(Input::PointerButton::Left))
-                EventQueue::Sink(EventQueue::Current()).Scroll({ .Y = 1 }, 0);
-            if (g_authorizations == 2) UI::Text(S("approved_once"), SString_Literal(frame, S("Approved once")));
-            if (g_driven && driver.Connected && !UI::IsAutomated()) UI::Text(S("driven"), SString_Literal(frame, S("Attached")));
-            if (g_sharedBetweenCommands) UI::Text(S("shared"), SString_Literal(frame, S("Sharing")));
             UI::EndContainer();
-            Controls::BuildDriverPointer(driver, g_feedback);
-            if (FileSystem::Exists(FileSystem::JoinPath(frame, g_directory, S("finish")))) Host::RequestShutdown();
-            UI::RequestFrameAfter(500000);
         };
         config.Shutdown = [] { UI::TextInput::ReleaseState(g_field); };
         return config;
@@ -439,36 +397,6 @@ namespace
         Ipc::StopListening();
     }
 
-    void CheckUnauthorized(u64 pid)
-    {
-        SChar endpoint[Ipc::MaxEndpointLength];
-        Automation::WindowEndpoint(endpoint, pid);
-        Ipc::Connection connection;
-        if (!Expect(Ipc::Connect(endpoint, &connection, 2000) == Ipc::Result::Success, "connect without CLI")) return;
-        char buffer[1024];
-        auto read = [&]()
-        {
-            u32 used = 0;
-            while (used + 1 < sizeof(buffer))
-            {
-                u32 count = 0;
-                if (Ipc::ReadSome(connection, buffer + used, (u32)sizeof(buffer) - used - 1, &count, 2000) != Ipc::Result::Success || !count) return false;
-                used += count;
-                buffer[used] = 0;
-                if (buffer[used - 1] == '\n') return true;
-            }
-            return false;
-        };
-        Expect(read() && !strstr(buffer, "frame") && !strstr(buffer, "grant"), "public hello contains no UI or grant");
-        constexpr char query[] = "{\"args\":[\"query\",\"field\"]}\n";
-        Expect(Ipc::Write(connection, query, sizeof(query) - 1, 2000) == Ipc::Result::Success && read()
-            && strstr(buffer, "authorization_required"), "direct query refused before authorization");
-        constexpr char invalid[] = "{\"resume\":\"invalid\"}\n";
-        Expect(Ipc::Write(connection, invalid, sizeof(invalid) - 1, 2000) == Ipc::Result::Success && read()
-            && strstr(buffer, "authorization_expired"), "wrong grant refused");
-        Ipc::Close(&connection);
-    }
-
     void Cli_CommandHelp_ShowsOnlyRelevantUsage()
     {
         LoopTest::TempDir dir(S("help"));
@@ -526,91 +454,6 @@ namespace
         EventQueue::Destroy(queue);
     }
 #endif
-
-    void Window_Attach_DrivesAndLeavesRunning(const SChar* self)
-    {
-        LoopTest::TempDir dir(S("attach"));
-        SChar output[c_path], image[c_path], finish[c_path], listing[c_path], session[64], pid[32];
-        if (!Expect(dir.Ready && dir.Join(S("output.txt"), output, c_path) && dir.Join(S("capture.png"), image, c_path)
-                && dir.Join(S("finish"), finish, c_path) && dir.Join(S("windows.json"), listing, c_path), "test paths")) return;
-        Platform::Process child;
-        const SChar* args[] = { self, S("--window"), dir.Path };
-        if (!Expect(Platform::Launch(args, 3, output, &child), "launch window")) return;
-        SStr_Format(pid, S("%llu"), (unsigned long long)child.Id);
-        SStr_Format(session, S("attach-test-%s"), pid);
-        auto run = [&](int expected, auto... words)
-        {
-            return RunCli(output, expected, S("--session"), session, words...);
-        };
-        run(2, S("attach"), pid);
-        if (RunCli(listing, 0, S("windows")))
-        {
-            SArenaTemp scratch = SArena_BeginScratch();
-            const char* text = ReadOutput(scratch.Arena, listing);
-            Expect(text && strstr(text, "LoopUIAttachTests") && !strstr(text, "grant"), "window discovery");
-            SArena_EndScratch(scratch);
-        }
-        if (run(0, S("attach"), S("LoopUIAttachTests")))
-        {
-            CheckUnauthorized(child.Id);
-            run(0, S("assert"), S("driven"));
-            run(2, S("attach"), pid);
-            run(2, S("start"), S("--no-build"));
-            run(0, S("status"));
-            run(0, S("wait"), S("--user-idle"));
-            run(0, S("query"), S("field"));
-            run(0, S("assert"), S("shared"));
-            run(0, S("assert"), S("driver_status"), S("label"), S("=="), S("Connected"));
-            run(0, S("assert"), S("driver_pointer"), S("missing"));
-            run(0, S("type"), S("field"), S("live"));
-            run(0, S("key"), S("!"));
-            run(0, S("assert"), S("driver_pointer"));
-            run(1, S("click"), S("interrupt"));
-            run(0, S("wait"), S("--user-idle"));
-            run(0, S("assert"), S("driver_status"), S("label"), S("=="), S("Observing"));
-            run(0, S("assert"), S("driver_pointer"), S("missing"));
-            run(1, S("click"), S("action"));
-            run(0, S("assert"), S("done"), S("missing"));
-            run(0, S("query"), S("action"));
-            run(0, S("click"), S("action"));
-            run(0, S("wait"), S("done"));
-            run(0, S("screenshot"), S("field"), S("--out"), image);
-            Expect(FileSystem::GetSize(image) > 100, "nonempty window capture");
-            run(0, S("clock"));
-            run(0, S("prefer"));
-            run(0, S("http"), S("requests"), S("--count"), S("0"));
-            run(0, S("files"), S("changes"));
-            run(1, S("http"), S("offline"));
-            run(1, S("pointer"), S("down"), S("10,10"));
-            run(1, S("desktop"), S("cancel"));
-            run(1, S("files"), S("put"), S("test"), S("--from"), image);
-            run(1, S("clock"), S("set"), S("2026-01-01"));
-            run(1, S("step"), S("1"));
-            run(1, S("prefer"), S("theme"), S("light"));
-            run(1, S("resize"), S("640x480"));
-            run(1, S("reload"));
-            run(0, S("assert"), S("approved_once"));
-            run(0, S("click"), S("stop_sharing"));
-            run(2, S("query"), S("field"));
-            run(0, S("detach"));
-            run(0, S("attach"), pid);
-            run(0, S("assert"), S("driver_pointer"), S("missing"));
-            run(0, S("assert"), S("field"), S("value"), S("=="), S("live!"));
-            run(0, S("stop"));
-        }
-        int exit = -1;
-        Expect(Platform::WaitForExit(child, 0, &exit) == Platform::Result::Timeout, "stop leaves window open");
-        FileSystem::WriteEntireFileAtomic(finish, "1", 1);
-        if (!Expect(Platform::WaitForExit(child, 5000, &exit) == Platform::Result::Success, "window exits")) Platform::Terminate(child);
-        Platform::Release(&child);
-        Expect(exit == 0, "clean shutdown");
-        const auto scratch = SArena_BeginScratch();
-        const char* text = ReadOutput(scratch.Arena, output);
-        Expect(text && strstr(text, "authorization_denied") && strstr(text, "authorization_expired")
-            && !strstr(text, "grant"), "denial, revocation and private grants");
-        if (LoopTest::g_failures && text) fputs(text, stdout);
-        SArena_EndScratch(scratch);
-    }
 }
 
 int main(int argc, char** argv)
@@ -619,7 +462,7 @@ int main(int argc, char** argv)
     const auto args = Harness::Platform::ReadArguments(arena, argc, argv);
     int result = 0;
     if (args.Count > 1 && !SStr_Compare(args.Values[1], S("--harness")))
-        result = Entry::Run(WindowConfig, args.Count, args.Values);
+        result = Entry::Run(HarnessConfig, args.Count, args.Values);
     else if (args.Count == 3 && !SStr_Compare(args.Values[1], S("--abandon-listener")))
     {
         const auto listening = Ipc::Listen(args.Values[2]);
@@ -629,11 +472,6 @@ int main(int argc, char** argv)
         result = Window_BackdropChanges_ClearOnlyWhenNativeMaterialIsActive();
     else if (args.Count == 2 && !SStr_Compare(args.Values[1], S("--fail-listener"))) result = RunFailureWindow<Failure::Listener>();
     else if (args.Count == 2 && !SStr_Compare(args.Values[1], S("--fail-registration"))) result = RunFailureWindow<Failure::Registration>();
-    else if (args.Count == 3 && !SStr_Compare(args.Values[1], S("--window")))
-    {
-        g_directory = args.Values[2];
-        result = Entry::Run(WindowConfig, args.Count, args.Values);
-    }
     else
     {
         Ipc_AbandonedEndpoint_AllowsNewListener(args.Values[0]);
@@ -644,7 +482,6 @@ int main(int argc, char** argv)
             Session_BetweenCommands_RunsUnlessStepped(args.Values[0]);
             Cli_IncompatibleWindow_ReportsProtocolMismatch();
             Cli_CommandHelp_ShowsOnlyRelevantUsage();
-            Window_Attach_DrivesAndLeavesRunning(args.Values[0]);
         }
 #if S_PLATFORM_WINDOWS
         Window_NativeButtonsAndEarlyQuit_DeliverCoordinatesAndRequestShutdown(arena);

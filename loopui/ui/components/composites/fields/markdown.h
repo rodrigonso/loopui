@@ -14,6 +14,7 @@ namespace UI::Markdown
         OrderedList,
         TaskList,
         CodeBlock,
+        Html,
         Rule,
         Image,
         Table,
