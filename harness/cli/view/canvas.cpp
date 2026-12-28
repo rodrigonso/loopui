@@ -8,21 +8,24 @@ namespace Harness::Cli::ViewApp
     {
         constexpr f32 c_zoomSteps[] = { c_minZoom, 0.33f, 0.50f, 0.67f, 0.75f, 1.0f, 1.25f, 1.50f, 2.0f, 3.0f, 4.0f, 6.0f, c_maxZoom };
 
-        void BuildPreviewFrame(UI::Element& canvas, u16 canvasPad, UI::Padding insets, const ViewerPalette& p)
+        void BuildPreviewFrame(UI::Element& canvas, u16 pad, UI::Padding frameInsets, const ViewerPalette& p)
         {
-            const Size32 window = UI::GetWindowSize();
-            const u32 chromeW = insets.Left + insets.Right + 2u;
-            const u32 chromeH = insets.Top + insets.Bottom + 2u;
+            const Physical::Size window = UI::GetWindowPixels();
+            const Physical::Edges insets = UI::ToPhysical(frameInsets);
+            const u16 canvasPad = UI::ToPhysical(pad);
+            const u32 border = UI::ToPhysical(1u);
+            const u32 chromeW = insets.Left + insets.Right + 2u * border;
+            const u32 chromeH = insets.Top + insets.Bottom + 2u * border;
             const u32 viewW = window.Width > chromeW ? window.Width - chromeW : 1u;
             const u32 viewH = window.Height > chromeH ? window.Height - chromeH : 1u;
-            const u32 margins = 2u * (canvasPad + 1u);
-            const Size32 available = { viewW > margins ? viewW - margins : 1u, viewH > margins ? viewH - margins : 1u };
-            const Size32 frame = { g_view->Width, g_view->Height };
+            const u32 margins = 2u * (canvasPad + border);
+            const Physical::Size available = { viewW > margins ? viewW - margins : 1u, viewH > margins ? viewH - margins : 1u };
+            const Physical::Size frame = { g_view->Width, g_view->Height };
             const f32 fitScale = Preview::FitZoom(frame, available);
             if (g_view->FitToWindow) g_view->EffectiveScale = fitScale;
 
-            const Rect32 pr = canvas.Geometry.PaddingRect;
-            const Point32 origin = { pr.Right > pr.Left ? pr.Left : insets.Left + 1, pr.Bottom > pr.Top ? pr.Top : insets.Top + 1 };
+            const Physical::Rect pr = canvas.Geometry.PaddingRect;
+            const Physical::Point origin = { pr.Right > pr.Left ? pr.Left : insets.Left + (i32)border, pr.Bottom > pr.Top ? pr.Top : insets.Top + (i32)border };
             const f32 centerX = (f32)origin.X + (f32)viewW * 0.5f;
             const f32 centerY = (f32)origin.Y + (f32)viewH * 0.5f;
 
@@ -59,7 +62,7 @@ namespace Harness::Cli::ViewApp
                 {
                     if (delta.Y != 0.0f)
                     {
-                        ApplyZoomAt(g_view, g_view->EffectiveScale * powf(2.0f, -delta.Y / 240.0f),
+                        ApplyZoomAt(g_view, g_view->EffectiveScale * powf(2.0f, -delta.Y / UI::ToPhysical(240.0f)),
                             (f32)evt.Position.X - centerX, (f32)evt.Position.Y - centerY);
                     }
                 }
@@ -74,11 +77,11 @@ namespace Harness::Cli::ViewApp
 
             auto maxPanFor = [canvasPad](u32 viewDim, u32 boxDim) -> f32
             {
-                const f32 keep = (f32)min(boxDim, (u32)UI::Sp(96));
+                const f32 keep = (f32)min(boxDim, (u32)UI::ToPhysical(UI::Sp(96)));
                 return max((f32)canvasPad, ((f32)viewDim + (f32)boxDim) * 0.5f - keep);
             };
-            const f32 maxPanX = maxPanFor(viewW, preview.BoxWidth);
-            const f32 maxPanY = maxPanFor(viewH, preview.BoxHeight);
+            const f32 maxPanX = maxPanFor(viewW, preview.Box.Width);
+            const f32 maxPanY = maxPanFor(viewH, preview.Box.Height);
 
             const UI::ElementResult canvasResult = UI::ResultFromElement(&canvas);
             const bool panPressed = canvasResult.MousePressed(::Input::PointerButton::Left)
@@ -96,7 +99,7 @@ namespace Harness::Cli::ViewApp
             if (!panPressed && !panHeld) g_view->PanDragging = false;
             if (g_view->PanDragging)
             {
-                const Point32 mouse = UI::GetMousePosition();
+                const Physical::Point mouse = UI::GetMousePosition();
                 g_view->PanX = g_view->PanDragStartX + (f32)(mouse.X - g_view->PanDragAnchor.X);
                 g_view->PanY = g_view->PanDragStartY + (f32)(mouse.Y - g_view->PanDragAnchor.Y);
             }

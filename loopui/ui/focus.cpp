@@ -91,7 +91,7 @@ namespace UI
 
         Element* FindDirectionalCandidate(Element* arrowRoot, Element* focusBox, i32 dirX, i32 dirY)
         {
-            const Rect32 curRect = WindowRect(focusBox, focusBox->Geometry.BorderRect);
+            const Physical::Rect curRect = WindowRect(focusBox, focusBox->Geometry.BorderRect);
             const i32 curCX = (curRect.Left + curRect.Right) / 2, curCY = (curRect.Top + curRect.Bottom) / 2;
             Element* scrollScope = nullptr;
             for (Element* p = VisualParentOf(focusBox); p && p != arrowRoot; p = VisualParentOf(p))
@@ -106,7 +106,7 @@ namespace UI
                     const bool descend = el->Behavior.ArrowNav == 0 && !el->Behavior.FocusScope;
                     if (el == focusBox || !IsKeyboardNavCandidate(el, arrowRoot)) return descend;
 
-                    const Rect32 rect = WindowRect(el, el->Geometry.BorderRect);
+                    const Physical::Rect rect = WindowRect(el, el->Geometry.BorderRect);
                     if (rect.Right <= rect.Left || rect.Bottom <= rect.Top) return descend;
                     const i32 dx = (rect.Left + rect.Right) / 2 - curCX, dy = (rect.Top + rect.Bottom) / 2 - curCY;
                     if (!((dirX > 0 && dx <= 0) || (dirX < 0 && dx >= 0) || (dirY > 0 && dy <= 0) || (dirY < 0 && dy >= 0)))

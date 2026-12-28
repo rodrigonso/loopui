@@ -25,7 +25,7 @@ namespace Windowing::Internal
         }
     };
 
-    void PostPointerMove(Point32 point);
+    void PostPointerMove(Physical::Point point);
     f32 GetScaleFactor();
 
     bool RegisterDropTarget(void* window, Input::Sink events);

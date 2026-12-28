@@ -53,5 +53,5 @@ namespace UI::Chip
 
     Result Build(const SChar* id, SString label, const Options& options = {});
 
-    u16 Height(Opt<ComponentSize> size = {});
+    Size Height(Opt<ComponentSize> size = {});
 }

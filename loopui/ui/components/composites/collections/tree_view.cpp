@@ -623,7 +623,7 @@ namespace UI::TreeView
             .IndentWidth = params.IndentWidth > 0.0f ? params.IndentWidth : (f32)Sp(Theme::Spacing::S),
             .Focus = focus,
         };
-        if (state->Frame.Tree.RowHeight <= 0.0f) state->Frame.Tree.RowHeight = ControlMinHeight(treeSize).Value;
+        if (state->Frame.Tree.RowHeight <= 0.0f) state->Frame.Tree.RowHeight = ToLogical(ControlMinHeight(treeSize).Value);
         if (params.RevealCursor) SelectionCore::RequestReveal(&state->Sel, state->Sel.Cursor);
 
         if (state->PendingRevealNodeID != 0)
@@ -684,23 +684,23 @@ namespace UI::TreeView
         {
             const u16 down = Renderer::MeasureIcon(IconId::ChevronDown, fontSize).LineBox.Width;
             const u16 right = Renderer::MeasureIcon(IconId::ChevronRight, fontSize).LineBox.Width;
-            state->Frame.ChevronWidth = max(Sp(Theme::Spacing::L), max(down, right));
+            state->Frame.ChevronWidth = max(ToPhysical(Sp(Theme::Spacing::L)), max(down, right));
         }
         const u16 chevronWidth = state->Frame.ChevronWidth;
         if (vr->HasChildren)
         {
-            const f32 rowHeight = ListCore::RowHeight(state->Core);
+            const f32 rowHeight = ToLogical(ListCore::RowHeight(state->Core));
             const u16 rowCR = CornerRadiusForHeight(rowHeight);
             const ElementResult chevron = Button::BuildIcon(S("__tv_chevron"), vr->IsExpanded ? IconId::ChevronDown : IconId::ChevronRight,
                 Button::Options{}
                     .Ghost()
                     .SuppressInteractionOverlays()
                     .KeyboardFocusable(false)
-                    .Width(SizePixels(chevronWidth))
+                    .Width(SizePhysical(chevronWidth))
                     .Height(SizeFill())
                     .Padding(Padding(0))
                     .Border(Border(0))
-                    .BorderRadius(BorderRadius(ClampCornerRadius(rowCR, chevronWidth, rowHeight)))
+                    .BorderRadius(BorderRadius(ClampCornerRadius(rowCR, ToLogical(chevronWidth), rowHeight)))
                     .FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary))
                     .FontSize(fontSize));
 
@@ -709,7 +709,7 @@ namespace UI::TreeView
         }
         else
         {
-            MakeElement(S("__tv_leaf_spacer"), ElementOptions{}.Width(SizePixels(chevronWidth)).Height(SizePixels(0)));
+            MakeElement(S("__tv_leaf_spacer"), ElementOptions{}.Width(SizePhysical(chevronWidth)).Height(SizePixels(0)));
         }
 
         if (const u16 gap = ComponentGap(state->Frame.Size); gap > 0)

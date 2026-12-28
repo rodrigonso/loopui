@@ -92,7 +92,7 @@ namespace UiTests
         static inline UI::Tabs::BarResult Bar = {};
         static inline u32 First = 0;
         static inline i32 Active = 0;
-        static inline Point32 Probe = {};
+        static inline Physical::Point Probe = {};
         static inline UI::Tabs::HitTestResult Hit = {};
         static inline bool Activated = false;
 
@@ -142,8 +142,8 @@ namespace UiTests
         App::Options.ShowNewTabDivider(false);
         App::Options.Content.Transition = UI::Tabs::PageTransition::SlideFade;
         DO(engine, "step 2");
-        const Rect32 first = QueryBorderBox(engine, S("__tabs_item:1"));
-        const Rect32 second = QueryBorderBox(engine, S("__tabs_item:2"));
+        const Physical::Rect first = QueryBorderBox(engine, S("__tabs_item:1"));
+        const Physical::Rect second = QueryBorderBox(engine, S("__tabs_item:2"));
         const i32 plus = QueryBorderBox(engine, S("__tabs_newtab")).Left;
         App::Probe = { first.Left + 2, (first.Top + first.Bottom) / 2 };
         App::First = 1;
@@ -154,7 +154,7 @@ namespace UiTests
         CHECK(App::Hit.Index == -1 && App::Hit.OnBar);
         DO(engine, "assert __tabs_transition geometry.transform.translateX == 0");
         DO(engine, "assert __tabs_transition style.opacity < 1");
-        const Rect32 moving = QueryBorderBox(engine, S("__tabs_item:2"));
+        const Physical::Rect moving = QueryBorderBox(engine, S("__tabs_item:2"));
         CHECK(first.Left < moving.Left && moving.Left < second.Left);
         CHECK(QueryBorderBox(engine, S("__tabs_newtab")).Left - moving.Right == plus - second.Right);
         App::Probe.X = moving.Left + 4;
@@ -257,7 +257,7 @@ namespace UiTests
         TabsOptionsApp::Options.AllowTearOut().AnimateTransitions(false);
         DO(engine, "step 2");
         const auto tab = QueryBox(engine, S("__tabs_item:1"));
-        const Point32 start{ tab.X + tab.Width / 2, tab.Y + tab.Height / 2 };
+        const Physical::Point start{ tab.X + tab.Width / 2, tab.Y + tab.Height / 2 };
         Pointer(engine, S("move"), start);
         Pointer(engine, S("down"), start);
         Pointer(engine, S("move"), { start.X + 10, start.Y });
@@ -293,8 +293,8 @@ namespace UiTests
         DO(engine, "assert __tabs_item:1 reorderable == false");
         for (const auto* id : { S("__tabs_item:2"), S("--id __tabs_close --in __tabs_item:1"), S("__tabs_newtab") })
         {
-            const Rect32 box = QueryBorderBox(engine, id);
-            const Point32 at{ (box.Left + box.Right) / 2, (box.Top + box.Bottom) / 2 };
+            const Physical::Rect box = QueryBorderBox(engine, id);
+            const Physical::Point at{ (box.Left + box.Right) / 2, (box.Top + box.Bottom) / 2 };
             Pointer(engine, S("move"), at);
             Pointer(engine, S("down"), at);
             Pointer(engine, S("up"), at);
@@ -313,9 +313,9 @@ namespace UiTests
         DO(app->Engine, "step 3");
         DO(app->Engine, "assert --in __tabs_item:1 --id __glyph text == \U0001F4C1");
         DO(app->Engine, "assert --in __tabs_item:2 --id __glyph text == ?");
-        const Rect32 button = QueryBorderBox(app->Engine, S("__tabs_newtab"));
+        const Physical::Rect button = QueryBorderBox(app->Engine, S("__tabs_newtab"));
         CHECK(button.Bottom > button.Top && App::Bar.Geometry.ContentEnd == button.Bottom);
-        const Rect32 item = QueryBorderBox(app->Engine, S("__tabs_item:1"));
+        const Physical::Rect item = QueryBorderBox(app->Engine, S("__tabs_item:1"));
         CHECK(button.Left == item.Left && button.Right == item.Right);
         CHECK(button.Bottom - button.Top == item.Bottom - item.Top);
         App::Options.AutoExpandOnHover().Hoverable(false);
@@ -334,17 +334,17 @@ namespace UiTests
         {
             App::Options._Size = size;
             DO(engine, "step 2");
-            const Rect32 active = QueryBorderBox(engine, S("__tabs_item:1"));
-            const Rect32 tab = QueryBorderBox(engine, S("__tabs_item:2"));
-            const Rect32 add = QueryBorderBox(engine, S("__tabs_newtab"));
+            const Physical::Rect active = QueryBorderBox(engine, S("__tabs_item:1"));
+            const Physical::Rect tab = QueryBorderBox(engine, S("__tabs_item:2"));
+            const Physical::Rect add = QueryBorderBox(engine, S("__tabs_newtab"));
             const auto metrics = UI::GetControlMetrics(size);
-            CHECK(active.Bottom - active.Top == metrics.Height);
+            CHECK(active.Bottom - active.Top == (i32)metrics.Height.Value);
             CHECK(tab.Left - active.Right == metrics.Padding.Top);
             CHECK(QueryBorderBox(engine, S("page")).Top - active.Bottom == metrics.Padding.Top);
             CHECK(add.Right - add.Left == active.Bottom - active.Top);
             CHECK(add.Left > tab.Right);
             const Color background = InkAt(engine, add.Right + 2, active.Top);
-            auto checkHover = [&](Rect32 box)
+            auto checkHover = [&](Physical::Rect box)
             {
                 CHECK(box.Top == active.Top && box.Bottom == active.Bottom);
                 const i32 x = (box.Left + box.Right) / 2;
@@ -361,8 +361,8 @@ namespace UiTests
             DO(engine, "hover __tabs_newtab --wait");
             checkHover(add);
         }
-        const Rect32 add = QueryBorderBox(engine, S("__tabs_newtab"));
-        const Point32 edge{ add.Left + 1, (add.Top + add.Bottom) / 2 };
+        const Physical::Rect add = QueryBorderBox(engine, S("__tabs_newtab"));
+        const Physical::Point edge{ add.Left + 1, (add.Top + add.Bottom) / 2 };
         Pointer(engine, S("move"), edge);
         Pointer(engine, S("down"), edge);
         Pointer(engine, S("up"), edge);
@@ -377,10 +377,10 @@ namespace UiTests
         auto* engine = app->Engine;
         App::Options.ShowCoverStrip(false);
         DO(engine, "step 2");
-        const Rect32 tab = QueryBorderBox(engine, S("__tabs_item:2"));
+        const Physical::Rect tab = QueryBorderBox(engine, S("__tabs_item:2"));
         const i32 x = (tab.Left + tab.Right) / 2;
         const i32 y = (tab.Top + tab.Bottom) / 2;
-        const Point32 rim{ tab.Left, y };
+        const Physical::Point rim{ tab.Left, y };
         const Color background = InkAt(engine, x, tab.Top - 1);
         Color previous = background;
         for (const auto* action : { S("move"), S("down") })
@@ -414,8 +414,8 @@ namespace UiTests
         {
             App::Options.ShowCoverStrip(attached);
             DO(engine, "step 2");
-            const Rect32 tab = QueryBorderBox(engine, S("__tabs_item:1"));
-            const Rect32 page = QueryBorderBox(engine, S("page"));
+            const Physical::Rect tab = QueryBorderBox(engine, S("__tabs_item:1"));
+            const Physical::Rect page = QueryBorderBox(engine, S("page"));
             const i32 x = (tab.Left + tab.Right) / 2;
             CHECK(InkAt(engine, x, tab.Top + 3) == fill);
             CHECK(InkAt(engine, x, tab.Top) == edge);
@@ -436,7 +436,7 @@ namespace UiTests
         App::Options.Bar.Gap = 9;
         CHECK(UI::Settings::SetRoundnessPercent(0));
         DO(engine, "step 2");
-        const Rect32 tab = QueryBorderBox(engine, S("__tabs_item:1"));
+        const Physical::Rect tab = QueryBorderBox(engine, S("__tabs_item:1"));
         CHECK(InkAt(engine, tab.Left, tab.Top) == *App::Options.Tab.ActiveBorderColor);
         CHECK(InkAt(engine, tab.Left + 3, tab.Top + 3) == *App::Options.Tab.ActiveBackgroundColor);
         CHECK(QueryBorderBox(engine, S("__tabs_item:2")).Left - tab.Right == 9);
@@ -478,7 +478,7 @@ namespace UiTests
 
         const u64 scrolled = QueryNumber(app->Engine, S("query --path root/rail/__tabs_bar/__tabs_scroll --fields scroll"), { S("scroll"), S("y") });
         CHECK(scrolled != UINT64_MAX && scrolled > 4);
-        const Rect32 tab = QueryBorderBox(app->Engine, S("__tabs_item:8"));
+        const Physical::Rect tab = QueryBorderBox(app->Engine, S("__tabs_item:8"));
         auto colorAt = [&](i32 y) { return InkAt(app->Engine, (tab.Left + tab.Right) / 2, y); };
         const Color inside = colorAt(tab.Top + 4);
         const Color outside = colorAt(tab.Bottom + 3);
@@ -488,7 +488,7 @@ namespace UiTests
             CHECK(colorAt(edge) != inside && colorAt(edge) != outside);
             CHECK(colorAt(edge + (i32)scrolled) == outside);
         }
-        const Rect32 view = QueryBorderBox(app->Engine, S("__tabs_scroll"));
+        const Physical::Rect view = QueryBorderBox(app->Engine, S("__tabs_scroll"));
         const Color pageEdge = InkAt(app->Engine, tab.Right, view.Top + 4);
         DO(app->Engine, "scroll __tabs_scroll --by 0,-14 --wait");
         CHECK(QueryBorderBox(app->Engine, S("__tabs_item:8")).Bottom > view.Bottom);
@@ -545,8 +545,8 @@ namespace UiTests
         Session* app = OpenFor<TabsNewButtonApp<3, true, 0>>({ 640, 480 }, false);
         auto* engine = app->Engine;
         DO(engine, "hover __tabs_item:2 --wait");
-        const Rect32 tab = QueryBorderBox(engine, S("__tabs_item:2"));
-        const Point32 at{ (tab.Left + tab.Right) / 2, (tab.Top + tab.Bottom) / 2 };
+        const Physical::Rect tab = QueryBorderBox(engine, S("__tabs_item:2"));
+        const Physical::Point at{ (tab.Left + tab.Right) / 2, (tab.Top + tab.Bottom) / 2 };
         Pointer(engine, S("down"), at, S("middle"));
         DO(engine, "wait");
         Pointer(engine, S("up"), at, S("middle"));
@@ -567,15 +567,15 @@ namespace UiTests
                                     : OpenFor<TabsNewButtonApp<6, true, 0>>({ 800, 480 }, false);
             auto* engine = app->Engine;
             DO(engine, "wait");
-            const Rect32 target = QueryBorderBox(engine, S("--id __tabs_close --in __tabs_item:3"));
-            const Point32 at{ (target.Left + target.Right) / 2, (target.Top + target.Bottom) / 2 };
+            const Physical::Rect target = QueryBorderBox(engine, S("--id __tabs_close --in __tabs_item:3"));
+            const Physical::Point at{ (target.Left + target.Right) / 2, (target.Top + target.Bottom) / 2 };
             Pointer(engine, S("move"), at);
             for (const auto* next : { S("--id __tabs_close --in __tabs_item:4"), S("--id __tabs_close --in __tabs_item:5") })
             {
                 Pointer(engine, S("down"), at);
                 Pointer(engine, S("up"), at);
                 DO(engine, "wait");
-                const Rect32 button = QueryBorderBox(engine, next);
+                const Physical::Rect button = QueryBorderBox(engine, next);
                 CHECK(button.Left == target.Left && button.Top == target.Top);
             }
             CHECK(QueryCount(engine, S("query __tabs_item:3")) == 0);
@@ -593,7 +593,7 @@ namespace UiTests
         Session* app = OpenFor<TabsNewButtonApp<9, true, 6>>({ 800, 480 }, false);
         auto* engine = app->Engine;
         DO(engine, "wait");
-        const Rect32 target = QueryBorderBox(engine, S("--id __tabs_close --in __tabs_item:7"));
+        const Physical::Rect target = QueryBorderBox(engine, S("--id __tabs_close --in __tabs_item:7"));
         DO(engine, "click --in __tabs_item:7 --id __tabs_close --wait");
         DO(engine, "assert strip activeKey == 8");
         DO(engine, "assert __tabs_scroll scroll.x == 0");
@@ -627,10 +627,10 @@ namespace UiTests
         SChar lastTab[64] = {};
         SStr_Format(lastTab, S("__tabs_item:%u"), Count);
         auto* engine = app->Engine;
-        const Rect32 list = QueryBorderBox(engine, S("__tabs_scroll"));
-        const Rect32 last = QueryBorderBox(engine, lastTab);
-        const Rect32 button = QueryBorderBox(engine, S("__tabs_newtab"));
-        const Rect32 bar = QueryBorderBox(engine, S("__tabs_bar"));
+        const Physical::Rect list = QueryBorderBox(engine, S("__tabs_scroll"));
+        const Physical::Rect last = QueryBorderBox(engine, lastTab);
+        const Physical::Rect button = QueryBorderBox(engine, S("__tabs_newtab"));
+        const Physical::Rect bar = QueryBorderBox(engine, S("__tabs_bar"));
         CHECK((QueryNumber(engine, S("query __tabs_scroll --fields scroll"), { S("scroll"), S("overflowWidth") }) > 0) == overflows);
         CHECK(button.Top == last.Top && button.Bottom == last.Bottom);
         CHECK(button.Right - button.Left == button.Bottom - button.Top);
@@ -638,7 +638,7 @@ namespace UiTests
         if (!overflows) CHECK(button.Right + 200 < bar.Right && list.Right == last.Right);
         if constexpr (Divider)
         {
-            const Rect32 divider = QueryBorderBox(engine, S("__tabs_newtab_divider"));
+            const Physical::Rect divider = QueryBorderBox(engine, S("__tabs_newtab_divider"));
             CHECK(divider.Left > list.Right && divider.Left - list.Right == button.Left - divider.Right);
             CHECK(divider.Bottom - divider.Top == 16);
             const i32 y = (button.Top + button.Bottom) / 2;
@@ -668,7 +668,7 @@ namespace UiTests
         Session* app = OpenFor<TabsNewButtonApp<12, true, 11>>();
         auto* engine = app->Engine;
         DO(engine, "step 3");
-        const Rect32 button = QueryBorderBox(engine, S("__tabs_newtab"));
+        const Physical::Rect button = QueryBorderBox(engine, S("__tabs_newtab"));
         const i32 x = QueryBorderBox(engine, S("__tabs_newtab_divider")).Left, y = (button.Top + button.Bottom) / 2;
         const Color background = InkAt(engine, button.Right + 2, y);
         CHECK(InkAt(engine, x, y) == background);
@@ -690,8 +690,8 @@ namespace UiTests
         App::Options.Tab.HorizontalShrinkWidth = 180;
         App::Page.BackgroundColor(fill).BorderColor(edge);
         DO(engine, "step 3");
-        const Rect32 view = QueryBorderBox(engine, S("__tabs_scroll"));
-        const Rect32 plus = QueryBorderBox(engine, S("__tabs_newtab"));
+        const Physical::Rect view = QueryBorderBox(engine, S("__tabs_scroll"));
+        const Physical::Rect plus = QueryBorderBox(engine, S("__tabs_newtab"));
         const i32 shoulderY = QueryBorderBox(engine, S("page")).Top - 1;
         auto checkClip = [&](i32 x, i32 inward)
         {
@@ -741,8 +741,8 @@ namespace UiTests
         auto* engine = app->Engine;
         App::Active = -1;
         DO(engine, "step 2");
-        const Rect32 first = QueryBorderBox(engine, S("__tabs_item:1"));
-        const Rect32 second = QueryBorderBox(engine, S("__tabs_item:2"));
+        const Physical::Rect first = QueryBorderBox(engine, S("__tabs_item:1"));
+        const Physical::Rect second = QueryBorderBox(engine, S("__tabs_item:2"));
         const i32 x = (first.Right + second.Left) / 2, y = (first.Top + first.Bottom) / 2;
         const i32 divider = QueryBorderBox(engine, S("__tabs_newtab_divider")).Left;
         const Color background = InkAt(engine, x + 1, y);
@@ -764,8 +764,8 @@ namespace UiTests
         auto* engine = app->Engine;
         CHECK(UI::Settings::SetRoundnessPercent(320));
         DO(engine, "step 2");
-        const Rect32 second = QueryBorderBox(engine, S("__tabs_item:2"));
-        const Rect32 third = QueryBorderBox(engine, S("__tabs_item:3"));
+        const Physical::Rect second = QueryBorderBox(engine, S("__tabs_item:2"));
+        const Physical::Rect third = QueryBorderBox(engine, S("__tabs_item:3"));
         const i32 x = (second.Right + third.Left) / 2, y = (second.Top + second.Bottom) / 2;
         const Color background = InkAt(engine, x + 1, y);
         const Color seam = InkAt(engine, x, y);
@@ -789,8 +789,8 @@ namespace UiTests
     {
         Session* app = OpenFor<TabsNewButtonApp<2, true, 0>>({ 640, 480 }, false);
         auto* engine = app->Engine;
-        const Rect32 button = QueryBorderBox(engine, S("__tabs_newtab"));
-        const Point32 center{ (button.Left + button.Right) / 2, (button.Top + button.Bottom) / 2 };
+        const Physical::Rect button = QueryBorderBox(engine, S("__tabs_newtab"));
+        const Physical::Point center{ (button.Left + button.Right) / 2, (button.Top + button.Bottom) / 2 };
         Pointer(engine, S("move"), center);
         Pointer(engine, S("down"), center);
         DO(engine, "step 2");
@@ -814,10 +814,10 @@ namespace UiTests
         App::Options.AllowTearOut().ShowCoverStrip(false);
         DO(engine, "prefer theme light --wait");
         const auto tab = QueryBox(engine, S("__tabs_item:1"));
-        const Point32 start{ tab.X + tab.Width / 2, tab.Y + tab.Height / 2 };
+        const Physical::Point start{ tab.X + tab.Width / 2, tab.Y + tab.Height / 2 };
         Pointer(engine, S("move"), start);
         Pointer(engine, S("down"), start);
-        const Point32 lifted{ start.X + 40, start.Y };
+        const Physical::Point lifted{ start.X + 40, start.Y };
         Pointer(engine, S("move"), lifted);
         DO(engine, "step 30");
         const auto* item = SingleResult(DO(engine, "query __tabs_item:1 --fields style.boxShadow"));
@@ -838,7 +838,7 @@ namespace UiTests
         App::Options.ShowDragShadow(false);
         DO(engine, "step 2");
         CHECK(InkAt(engine, lifted.X, below) == unshaded);
-        const Point32 outside{ start.X, start.Y + 200 };
+        const Physical::Point outside{ start.X, start.Y + 200 };
         Pointer(engine, S("move"), outside);
         DO(engine, "step 2");
         DO(engine, "assert __tabs_item:1 style.layer == drag");
@@ -853,7 +853,7 @@ namespace UiTests
         static inline UI::Tabs::State* Strip = nullptr;
         static inline UI::Tabs::BarDrag Drag = {};
         static inline i32 PinnedIndex = -1;
-        static inline Point32 Probe = {};
+        static inline Physical::Point Probe = {};
         static inline UI::Tabs::HitTestResult Hit = {};
         static inline bool Reordered = false;
         static inline bool Clicked = false;
@@ -924,10 +924,10 @@ namespace UiTests
         Session* app = OpenFor<App>();
         auto* engine = app->Engine;
         DO(engine, "step 2");
-        const Rect32 a = QueryBorderBox(engine, S("__tabs_item:1"));
-        const Rect32 c = QueryBorderBox(engine, S("__tabs_item:3"));
-        const Point32 start{ (a.Left + a.Right) / 2, (a.Top + a.Bottom) / 2 };
-        const Point32 target{ (c.Left + c.Right) / 2, start.Y };
+        const Physical::Rect a = QueryBorderBox(engine, S("__tabs_item:1"));
+        const Physical::Rect c = QueryBorderBox(engine, S("__tabs_item:3"));
+        const Physical::Point start{ (a.Left + a.Right) / 2, (a.Top + a.Bottom) / 2 };
+        const Physical::Point target{ (c.Left + c.Right) / 2, start.Y };
         App::Probe = target;
         Pointer(engine, S("move"), start);
         Pointer(engine, S("down"), start);
@@ -948,8 +948,8 @@ namespace UiTests
         DO(app->Engine, "step 2");
 
         const auto tab = QueryBox(app->Engine, S("__tabs_item:2"));
-        const Point32 start{ tab.X + tab.Width / 2, tab.Y + tab.Height / 2 };
-        const Point32 outside{ start.X, start.Y + 200 };
+        const Physical::Point start{ tab.X + tab.Width / 2, tab.Y + tab.Height / 2 };
+        const Physical::Point outside{ start.X, start.Y + 200 };
         Pointer(app->Engine, S("move"), start);
         Pointer(app->Engine, S("down"), start);
         Pointer(app->Engine, S("move"), { start.X + 10, start.Y });
@@ -974,7 +974,7 @@ namespace UiTests
         static constexpr u32 c_count = 12;
         static inline UI::Tabs::State* Strip = nullptr;
         static inline i32 Active = 0;
-        static inline Point32 Probe = {};
+        static inline Physical::Point Probe = {};
         static inline UI::Tabs::HitTestResult Hit = {};
 
         static void Initialize(SArena*, SArena*, const SChar*)
@@ -1018,9 +1018,9 @@ namespace UiTests
         Session* app = OpenFor<App>({ 640, 480 }, false);
         auto* engine = app->Engine;
         DO(engine, "wait");
-        const Rect32 bar = QueryBorderBox(engine, S("__tabs_bar"));
-        const Rect32 action = QueryBorderBox(engine, S("action"));
-        const Rect32 page = QueryBorderBox(engine, S("content"));
+        const Physical::Rect bar = QueryBorderBox(engine, S("__tabs_bar"));
+        const Physical::Rect action = QueryBorderBox(engine, S("action"));
+        const Physical::Rect page = QueryBorderBox(engine, S("content"));
         CHECK(bar.Right <= action.Left && page.Right == action.Right && page.Top == bar.Bottom);
         App::Probe = { (action.Left + action.Right) / 2, (action.Top + action.Bottom) / 2 };
         DO(engine, "click action --wait");
@@ -1032,7 +1032,7 @@ namespace UiTests
         DO(engine, "assert strip activeKey == 12");
         DO(engine, "assert __tabs_scroll scroll.x > 0");
         DO(engine, "assert __tabs_transition geometry.transform.translateX == 0");
-        const Rect32 tab = QueryBorderBox(engine, S("__tabs_item:12"));
+        const Physical::Rect tab = QueryBorderBox(engine, S("__tabs_item:12"));
         const i32 x = (tab.Left + tab.Right) / 2;
         CHECK(InkAt(engine, x, page.Top) == Color(0x314457));
         App::Probe = { x, (tab.Top + tab.Bottom) / 2 };
@@ -1070,9 +1070,10 @@ namespace UiTests
         auto Signed = [](const Json::Value* v) { return (i64)Json::AsNumber(v); };
         const i64 left = Signed(Json::Get(Json::Get(geometry, S("border")), S("x"))) + Signed(Json::Get(Json::Get(geometry, S("transform")), S("translateX")));
         CHECK(left + 40 <= listRight);
-        const Color background = InkAt(app->Engine, (i32)left + 4, (i32)y);
+        const auto ink = [&](i64 x) { return InkAt(app->Engine, UI::ToPhysical((i32)x), UI::ToPhysical((i32)y)); };
+        const Color background = ink(left + 4);
         bool drawsLabel = false;
-        for (i32 x = (i32)left + 8; x < left + 40 && !drawsLabel; ++x) drawsLabel = InkAt(app->Engine, x, (i32)y) != background;
+        for (i64 x = left + 8; x < left + 40 && !drawsLabel; ++x) drawsLabel = ink(x) != background;
         CHECK(drawsLabel);
         DO(app->Engine, "wait");
         CHECK(UI::GetDragState().DragID.IsValid());

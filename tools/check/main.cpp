@@ -36,6 +36,7 @@ namespace
         bool IsTimeOrSyncCpp = false;
         bool IsCrashDir = false;
         bool IsLoggingDir = false;
+        bool IsComponent = false;
         bool IsEmojiExempt = false;
         bool HeapAllowed = false;
         bool BannerAllowed = false;
@@ -663,6 +664,7 @@ namespace
         bool reportedExcept = false;
         bool reportedFail = false;
         bool reportedPrint = false;
+        bool reportedScale = false;
 
         auto report = [&](const char* ruleCode, const char* what, const char* why)
         {
@@ -826,6 +828,12 @@ namespace
             {
                 reportedPrint = true;
                 report("LOOPUI021", "STRAY DEBUG OUTPUT", "use Log::Info/Warn/Error instead of printf/OutputDebugString/NSLog");
+            }
+
+            if (ctx.IsComponent && !reportedScale && tok == "GetScale")
+            {
+                reportedScale = true;
+                report("LOOPUI022", "MANUAL SCALING", "convert with UI::ToPhysical or UI::ToLogical so every size rounds the same way");
             }
         }
     }
@@ -1027,6 +1035,7 @@ int main(int argc, char** argv)
         ctx.IsTimeOrSyncCpp = ctx.IsSyncCpp || (lowerRel == "loopui/core/time.cpp");
         ctx.IsCrashDir = lowerRel.starts_with("loopui/platform/crash/") || lowerRel == "loopui/core/crash.cpp";
         ctx.IsLoggingDir = lowerRel.starts_with("loopui/platform/logging/");
+        ctx.IsComponent = lowerRel.starts_with("loopui/ui/components/");
         ctx.IsEmojiExempt = (lowerRel == "loopui/core/emoji_internal.h") || lowerRel.starts_with("tests/");
         ctx.HeapAllowed = IsHeapAllowlisted(lowerRel);
         ctx.BannerAllowed = IsBannerAllowlisted(lowerRel);

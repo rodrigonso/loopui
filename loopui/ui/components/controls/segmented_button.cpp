@@ -16,10 +16,7 @@ namespace UI::SegmentedButton
             Color color = element->Style.BorderColor;
             if (color.A > 0)
             {
-                BorderRadius cr = element->Style.BorderRadius;
-                Border border = ControlBorder();
-                Renderer::DrawBorder(element->Geometry.BorderRect, {}, color, border.Left, border.Top, border.Right, border.Bottom,
-                    cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
+                Renderer::DrawBorder(element->Geometry.BorderRect, {}, color, ToPhysical(ControlBorder()), element->Style.BorderRadius);
             }
             DefaultRenderForeground(element);
         }

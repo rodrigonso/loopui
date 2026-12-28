@@ -42,12 +42,13 @@ namespace UI::FileDropZone
             const auto& data = element->DataAs<Result>();
             if (!data.Dashed || data.DashColor.A == 0) return;
 
-            const Rect32 r = element->Geometry.BorderRect;
+            const Physical::Rect r = element->Geometry.BorderRect;
             const f32 w = (f32)(r.Right - r.Left);
             const f32 h = (f32)(r.Bottom - r.Top);
-            if (w <= 2.0f || h <= 2.0f) return;
+            const f32 smallest = (f32)ToPhysical(2);
+            if (w <= smallest || h <= smallest) return;
 
-            const f32 stroke = data.DragOver ? 2.0f : 1.0f;
+            const u16 stroke = ToPhysical((u16)(data.DragOver ? 2 : 1));
 
             Color strokeColor = data.DashColor;
             if (!data.DragOver && !element->Behavior.Disabled && element->Behavior.Hoverable
@@ -59,15 +60,14 @@ namespace UI::FileDropZone
 
             if (data.DragOver)
             {
-                const u16 cr = element->Style.BorderRadius.TopLeft;
-                Renderer::DrawRect(r, strokeColor, (i16)stroke, cr, cr, cr, cr);
+                Renderer::DrawRect(r, strokeColor, stroke, element->Style.BorderRadius.TopLeft);
                 return;
             }
 
             const i32 crPx = (i32)ClampCornerRadius(element->Style.BorderRadius.TopLeft, w, h);
-            const i32 dash = (i32)Sp(Theme::Spacing::S);
-            const i32 gap = (i32)Sp(Theme::Spacing::XS);
-            const i32 t = (i32)stroke;
+            const i32 dash = ToPhysical(Sp(Theme::Spacing::S));
+            const i32 gap = ToPhysical(Sp(Theme::Spacing::XS));
+            const i32 t = stroke;
 
             DrawHorizontalDashes(r.Left + crPx, r.Right - crPx, r.Top, t, dash, gap, strokeColor);
             DrawHorizontalDashes(r.Left + crPx, r.Right - crPx, r.Bottom - t, t, dash, gap, strokeColor);
@@ -76,7 +76,7 @@ namespace UI::FileDropZone
 
             if (crPx > 0)
             {
-                const f32 half = stroke * 0.5f;
+                const f32 half = (f32)stroke * 0.5f;
                 const f32 left = (f32)r.Left + half;
                 const f32 top = (f32)r.Top + half;
                 const f32 right = (f32)r.Right - half;
@@ -92,7 +92,7 @@ namespace UI::FileDropZone
                     builder.MoveTo(left, top + cr).Arc(left + cr, top + cr, cr, cr, 2.0f * halfPi, halfPi);
 
                     Renderer::PathStyle style = {};
-                    style.Stroke(strokeColor, stroke).Cap(Renderer::PathStrokeCap::Butt).AlignStrokeToPixelGrid();
+                    style.Stroke(strokeColor, (f32)stroke).Cap(Renderer::PathStrokeCap::Butt).AlignStrokeToPixelGrid();
                     Renderer::DrawPath(builder.View(), style);
                 }
             }

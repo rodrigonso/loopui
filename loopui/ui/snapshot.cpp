@@ -10,6 +10,11 @@ namespace UI
         using Internal::HitRect;
         using Internal::WindowRect;
 
+        f64 LogicalUnits(f64 pixels)
+        {
+            return round(pixels / GetScale() * 1000.0) / 1000.0;
+        }
+
         struct CaptureCtx
         {
             SArena* Arena;
@@ -25,13 +30,13 @@ namespace UI
                 return Json::MakeString(Arena, text);
             }
 
-            Json::Value Rect(Rect32 r) const
+            Json::Value Rect(Physical::Rect r) const
             {
                 Json::Value o = Json::MakeObject(Arena, 4);
-                Set(&o, S("x"), Json::MakeNumber(r.Left));
-                Set(&o, S("y"), Json::MakeNumber(r.Top));
-                Set(&o, S("width"), Json::MakeNumber(r.Right - r.Left));
-                Set(&o, S("height"), Json::MakeNumber(r.Bottom - r.Top));
+                Set(&o, S("x"), CaptureLength(r.Left));
+                Set(&o, S("y"), CaptureLength(r.Top));
+                Set(&o, S("width"), CaptureLength(r.Right - r.Left));
+                Set(&o, S("height"), CaptureLength(r.Bottom - r.Top));
                 return o;
             }
 
@@ -70,13 +75,13 @@ namespace UI
                 if (s.Kind == SizeKind::Fit) { if (autoDefault) return; v = Json::MakeString(Arena, S("fit")); }
                 else if (s.Kind == SizeKind::Fill) v = Json::MakeString(Arena, S("fill"));
                 else if (s.Kind == SizeKind::Percent) { SChar t[8]; SStr_Format(t, S("%u%%"), (u32)s.Value); v = Json::MakeString(Arena, t); }
-                else { if (!autoDefault && !s.Value) return; v = Json::MakeNumber(s.Value); }
+                else { if (!autoDefault && !s.Value) return; v = CaptureLength(s.Value); }
                 Set(o, k, v);
             }
 
             template <typename T> void FourSides(Json::Value* o, const SChar* k, const T (&vals)[4], T autoVal, T zeroVal) const
             {
-                auto encode = [&](T v) { return v == autoVal ? Json::MakeString(Arena, S("auto")) : Json::MakeNumber(v); };
+                auto encode = [&](T v) { return v == autoVal ? Json::MakeString(Arena, S("auto")) : CaptureLength(v); };
                 if (Defaults) { Set(o, k, encode(zeroVal)); return; }
                 if (vals[0] == zeroVal && vals[1] == zeroVal && vals[2] == zeroVal && vals[3] == zeroVal) return;
                 if (vals[0] == vals[1] && vals[1] == vals[2] && vals[2] == vals[3]) { Set(o, k, encode(vals[0])); return; }
@@ -85,10 +90,10 @@ namespace UI
                 Set(o, k, sides);
             }
 
-            Json::Value Transform(Transform32 t) const
+            Json::Value Transform(Physical::Transform t) const
             {
                 Json::Value r = Json::MakeObject(Arena, 4);
-                Num(&r, S("translateX"), t.TranslateX); Num(&r, S("translateY"), t.TranslateY);
+                Num(&r, S("translateX"), LogicalUnits(t.TranslateX)); Num(&r, S("translateY"), LogicalUnits(t.TranslateY));
                 Num(&r, S("scaleX"), t.ScaleX, 1);      Num(&r, S("scaleY"), t.ScaleY, 1);
                 return r;
             }
@@ -100,17 +105,17 @@ namespace UI
                 for (const SizeEntry& e : { SizeEntry{ S("width"), s.Width, false }, { S("height"), s.Height, false },
                          { S("minWidth"), s.MinWidth, true }, { S("maxWidth"), s.MaxWidth, false }, { S("minHeight"), s.MinHeight, true }, { S("maxHeight"), s.MaxHeight, false } })
                     SizeField(&l, e.K, e.V, e.AutoDefault);
-                struct EdgeEntry { const SChar* K; Edges V; };
+                struct EdgeEntry { const SChar* K; Physical::Edges V; };
                 for (const EdgeEntry& e : { EdgeEntry{ S("margin"), s.Margin }, { S("padding"), s.Padding }, { S("border"), s.Border } })
                 {
                     const u16 v[4] = { e.V.Top, e.V.Right, e.V.Bottom, e.V.Left };
-                    FourSides<u16>(&l, e.K, v, UINT16_MAX, 0);
+                    FourSides<u16>(&l, e.K, v, EdgeAuto, 0);
                 }
-                const i16 iv[4] = { s.Inset.Top, s.Inset.Right, s.Inset.Bottom, s.Inset.Left };
-                FourSides<i16>(&l, S("inset"), iv, InsetAuto, InsetAuto);
+                const i32 iv[4] = { s.Inset.Top, s.Inset.Right, s.Inset.Bottom, s.Inset.Left };
+                FourSides<i32>(&l, S("inset"), iv, InsetAuto, InsetAuto);
                 const bool row = s.Direction == FlexDirection::Row;
-                Num(&l, S("rowGap"), row ? s.CrossGap : s.Gap);
-                Num(&l, S("columnGap"), row ? s.Gap : s.CrossGap);
+                Num(&l, S("rowGap"), LogicalUnits(row ? s.CrossGap : s.Gap));
+                Num(&l, S("columnGap"), LogicalUnits(row ? s.Gap : s.CrossGap));
                 Num(&l, S("flexGrow"), s.FlexGrow);
                 Num(&l, S("flexShrink"), s.FlexShrink, 1);
                 constexpr const SChar* dirs[] = { S("column"), S("row"), S("columnReverse"), S("rowReverse") };
@@ -134,18 +139,18 @@ namespace UI
                 return l;
             }
 
-            Json::Value Style(const ElementStyle& s, Rect32 rect) const
+            Json::Value Style(const ElementStyle& s, Physical::Rect rect) const
             {
                 Json::Value r = Json::MakeObject(Arena, 6);
                 Col(&r, S("backgroundColor"), s.BackgroundColor);
                 Col(&r, S("borderColor"), s.BorderColor);
-                const BorderRadius& rad = s.BorderRadius;
+                const Physical::Corners& rad = s.BorderRadius;
                 if (Defaults || (rad.TopLeft == rad.TopRight && rad.TopRight == rad.BottomRight && rad.BottomRight == rad.BottomLeft))
-                    Num(&r, S("borderRadius"), rad.TopLeft);
+                    Num(&r, S("borderRadius"), LogicalUnits(rad.TopLeft));
                 else
                 {
                     Json::Value c = Json::MakeArray(Arena, 4);
-                    for (u16 v : { rad.TopLeft, rad.TopRight, rad.BottomRight, rad.BottomLeft }) Json::ArrayPush(Arena, &c, Json::MakeNumber(v));
+                    for (u16 v : { rad.TopLeft, rad.TopRight, rad.BottomRight, rad.BottomLeft }) Json::ArrayPush(Arena, &c, CaptureLength(v));
                     Set(&r, S("borderRadius"), c);
                 }
                 Num(&r, S("opacity"), s.Opacity, 1);
@@ -200,20 +205,20 @@ namespace UI
                 return r;
             }
 
-            Json::Value Scroll(f64 x, f64 y, f64 ow, f64 oh, f64 tx, f64 ty) const
+            Json::Value Scroll(const LayoutScroll& scroll, Physical::Size overflow) const
             {
                 Json::Value sc = Json::MakeObject(Arena, 6);
-                Set(&sc, S("x"), Json::MakeNumber(x));
-                Set(&sc, S("y"), Json::MakeNumber(y));
-                Set(&sc, S("overflowWidth"), Json::MakeNumber(ow));
-                Set(&sc, S("overflowHeight"), Json::MakeNumber(oh));
-                Num(&sc, S("targetX"), tx, x);
-                Num(&sc, S("targetY"), ty, y);
+                Set(&sc, S("x"), CaptureLength(scroll.PositionX));
+                Set(&sc, S("y"), CaptureLength(scroll.PositionY));
+                Set(&sc, S("overflowWidth"), CaptureLength(overflow.Width));
+                Set(&sc, S("overflowHeight"), CaptureLength(overflow.Height));
+                Num(&sc, S("targetX"), LogicalUnits(scroll.TargetX), LogicalUnits(scroll.PositionX));
+                Num(&sc, S("targetY"), LogicalUnits(scroll.TargetY), LogicalUnits(scroll.PositionY));
                 return sc;
             }
         };
 
-        bool SameRect(Rect32 a, Rect32 b) { return a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom; }
+        bool SameRect(Physical::Rect a, Physical::Rect b) { return a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom; }
 
         void StripDefaults(Json::Value* data, const Json::Value* defaults, const SChar* type)
         {
@@ -236,14 +241,14 @@ namespace UI
             data->ObjectValue.Count = kept;
         }
 
-        bool ClippedOnlyByScroll(const Element& el, Rect32 border, Rect32 viewport)
+        bool ClippedOnlyByScroll(const Element& el, Physical::Rect border, Physical::Rect viewport)
         {
-            Rect32 visible = border;
+            Physical::Rect visible = border;
             bool scrollClipped = false;
             for (const Element* cur = &el, *anc = VisualParentOf(&el); anc; cur = anc, anc = VisualParentOf(anc))
             {
                 if (!anc->Internal.ClipChildren) continue;
-                const Rect32 ap = WindowRect(anc, anc->Geometry.PaddingRect);
+                const Physical::Rect ap = WindowRect(anc, anc->Geometry.PaddingRect);
                 const bool clipsX = visible.Left < ap.Left || visible.Right > ap.Right;
                 const bool clipsY = visible.Top < ap.Top || visible.Bottom > ap.Bottom;
                 if (!clipsX && !clipsY) continue;
@@ -259,18 +264,18 @@ namespace UI
                 && visible.Top >= viewport.Top && visible.Bottom <= viewport.Bottom;
         }
 
-        bool HasUnexpectedClip(const Element& el, Rect32 border, Rect32 hit, Rect32 viewport)
+        bool HasUnexpectedClip(const Element& el, Physical::Rect border, Physical::Rect hit, Physical::Rect viewport)
         {
             return !SameRect(hit, border) && !ClippedOnlyByScroll(el, border, viewport);
         }
 
         bool ChildrenOverflow(const Element& el)
         {
-            const Rect32 box = el.Geometry.PaddingRect;
+            const Physical::Rect box = el.Geometry.PaddingRect;
             for (const Element* c = FirstChildOf(&el); c; c = NextSiblingOf(c))
             {
                 if (c->Layout.Position == Position::Absolute) continue;
-                const Rect32 r = c->Geometry.BorderRect;
+                const Physical::Rect r = c->Geometry.BorderRect;
                 if (r.Left < box.Left || r.Top < box.Top || r.Right > box.Right || r.Bottom > box.Bottom) return true;
             }
             return false;
@@ -327,7 +332,7 @@ namespace UI
             return r;
         }
 
-        Json::Value CaptureElement(const CaptureCtx& w, const Element& el, Rect32 viewport, Json::Value data, Json::Value name,
+        Json::Value CaptureElement(const CaptureCtx& w, const Element& el, Physical::Rect viewport, Json::Value data, Json::Value name,
             const Json::Value* dataDefaults)
         {
             SArena* arena = w.Arena;
@@ -345,9 +350,9 @@ namespace UI
             if (parent) field(S("parent"), w.ID(parent->ID));
             if (vp && vp != parent) field(S("visualParent"), w.ID(vp->ID));
 
-            const Rect32 border = WindowRect(&el, el.Geometry.BorderRect);
-            const Rect32 content = WindowRect(&el, el.Geometry.ContentRect);
-            const Rect32 hit = RectIntersection(HitRect(&el), viewport);
+            const Physical::Rect border = WindowRect(&el, el.Geometry.BorderRect);
+            const Physical::Rect content = WindowRect(&el, el.Geometry.ContentRect);
+            const Physical::Rect hit = RectIntersection(HitRect(&el), viewport);
             Json::Value geo = Json::MakeObject(arena, 4);
             Json::ObjectSet(arena, &geo, S("border"), w.Rect(border));
             if (!SameRect(content, border)) Json::ObjectSet(arena, &geo, S("content"), w.Rect(content));
@@ -359,18 +364,15 @@ namespace UI
             field(S("behavior"), w.Behavior(el.Behavior));
             field(S("state"), w.State(el.State));
             if (el.Internal.Scrollable)
-            {
-                field(S("scroll"), w.Scroll(el.Scroll.PositionX, el.Scroll.PositionY, el.Geometry.OverflowSize.Width,
-                    el.Geometry.OverflowSize.Height, el.Scroll.TargetX, el.Scroll.TargetY));
-            }
+                field(S("scroll"), w.Scroll(el.Scroll, el.Geometry.OverflowSize));
 
             Json::Value diag = Json::MakeArray(arena, 2);
             auto diagnose = [&](const SChar* code) { Json::ArrayPush(arena, &diag, Json::MakeString(arena, code)); };
             const bool emptyW = border.Right <= border.Left, emptyH = border.Bottom <= border.Top;
             const bool empty = emptyW || emptyH;
-            const bool zeroW = el.Layout.Width.Kind == SizeKind::Pixels && el.Layout.Width.Value == 0 && el.Layout.FlexGrow == 0;
-            const bool zeroH = el.Layout.Height.Kind == SizeKind::Pixels && el.Layout.Height.Value == 0 && el.Layout.FlexGrow == 0;
-            const bool hasBorder = el.Layout.Border.Left || el.Layout.Border.Right || el.Layout.Border.Top || el.Layout.Border.Bottom;
+            const bool zeroW = el.Layout.Width.Kind == SizeKind::PhysicalPixels && el.Layout.Width.Value == 0 && el.Layout.FlexGrow == 0;
+            const bool zeroH = el.Layout.Height.Kind == SizeKind::PhysicalPixels && el.Layout.Height.Value == 0 && el.Layout.FlexGrow == 0;
+            const bool hasBorder = el.Layout.Border.Any();
             const bool spacer = el.Layout.FlexGrow > 0 && !el.Hierarchy.First && !el.Measure
                                 && el.Style.RenderBackground == DefaultRenderBackground
                                 && el.Style.RenderForeground == DefaultRenderForeground
@@ -380,7 +382,7 @@ namespace UI
             bool inherited = false;
             if (vp)
             {
-                const Rect32 pb = WindowRect(vp, vp->Geometry.BorderRect);
+                const Physical::Rect pb = WindowRect(vp, vp->Geometry.BorderRect);
                 inherited = pb.Right <= pb.Left || pb.Bottom <= pb.Top
                     || HasUnexpectedClip(*vp, pb, RectIntersection(HitRect(vp), viewport), viewport);
             }
@@ -410,6 +412,11 @@ namespace UI
         r.Type = Json::Type::String;
         r.StringValue = { copy, len };
         return r;
+    }
+
+    Json::Value CaptureLength(f64 pixels)
+    {
+        return Json::MakeNumber(LogicalUnits(pixels));
     }
 
     Json::Value CaptureColor(SArena* arena, Color c)
@@ -451,7 +458,7 @@ namespace UI
         Json::ObjectSet(destination, &snap.Root, S("frame"), Json::MakeNumber(snap.Frame));
         Json::ObjectSet(destination, &snap.Root, S("width"), Json::MakeNumber(GetWindowSize().Width));
         Json::ObjectSet(destination, &snap.Root, S("height"), Json::MakeNumber(GetWindowSize().Height));
-        Json::ObjectSet(destination, &snap.Root, S("scale"), Json::MakeNumber(g_Context->FrameContext->Scale));
+        Json::ObjectSet(destination, &snap.Root, S("scale"), Json::MakeNumber(GetScale()));
         Json::ObjectSet(destination, &snap.Root, S("coordinateSpace"), Json::MakeString(destination, S("logical")));
         Json::ObjectSet(destination, &snap.Root, S("hot"), w.ID(GetHotID()));
         Json::ObjectSet(destination, &snap.Root, S("active"), w.ID(GetActiveID(::Input::PointerButton::Left)));
@@ -460,8 +467,8 @@ namespace UI
         Json::ObjectSet(destination, &snap.Root, S("focusState"), Json::MakeString(destination, c_focusNames[(u32)focus.State < 3 ? (u32)focus.State : 0]));
 
         Json::Value pointer = Json::MakeObject(destination, 6);
-        Json::ObjectSet(destination, &pointer, S("x"), Json::MakeNumber(g_Context->Input.Position.X));
-        Json::ObjectSet(destination, &pointer, S("y"), Json::MakeNumber(g_Context->Input.Position.Y));
+        Json::ObjectSet(destination, &pointer, S("x"), CaptureLength(g_Context->Input.Position.X));
+        Json::ObjectSet(destination, &pointer, S("y"), CaptureLength(g_Context->Input.Position.Y));
         Json::Value buttons = Json::MakeObject(destination, 3);
         Json::ObjectSet(destination, &buttons, S("left"), Json::MakeBool(IsMouseButtonDown(::Input::PointerButton::Left)));
         Json::ObjectSet(destination, &buttons, S("middle"), Json::MakeBool(IsMouseButtonDown(::Input::PointerButton::Middle)));
@@ -476,8 +483,8 @@ namespace UI
         if (const auto& d = g_Context->Drop; d.Active)
         {
             dropJson = Json::MakeObject(destination, 8);
-            Json::ObjectSet(destination, &dropJson, S("x"), Json::MakeNumber(d.Position.X));
-            Json::ObjectSet(destination, &dropJson, S("y"), Json::MakeNumber(d.Position.Y));
+            Json::ObjectSet(destination, &dropJson, S("x"), CaptureLength(d.Position.X));
+            Json::ObjectSet(destination, &dropJson, S("y"), CaptureLength(d.Position.Y));
             constexpr const SChar* c_kindNames[] = { S("files"), S("virtualFiles"), S("urls"), S("text"), S("html"), S("image") };
             static_assert(::Input::DropKind::Files == 1 && ::Input::DropKind::Image == 1 << 5);
             Json::Value kinds = Json::MakeArray(destination, 6);
@@ -513,7 +520,7 @@ namespace UI
             return true;
         });
 
-        const Rect32 viewport = { 0, 0, (i32)GetWindowSize().Width, (i32)GetWindowSize().Height };
+        const Physical::Rect viewport = { 0, 0, (i32)GetWindowPixels().Width, (i32)GetWindowPixels().Height };
         Json::Value elements = Json::MakeArray(destination, count);
         for (u32 i = 0; i < count; ++i)
             Json::ArrayPush(destination, &elements,
@@ -532,7 +539,7 @@ namespace UI
         Json::ObjectSet(destination, &elDef, S("style"), d.Style({}, {}));
         Json::ObjectSet(destination, &elDef, S("behavior"), d.Behavior({}));
         Json::ObjectSet(destination, &elDef, S("state"), d.State({}));
-        Json::ObjectSet(destination, &elDef, S("scroll"), d.Scroll(0, 0, 0, 0, 0, 0));
+        Json::ObjectSet(destination, &elDef, S("scroll"), d.Scroll({}, {}));
         Json::ObjectSet(destination, &elDef, S("diagnostics"), Json::MakeArray(destination, 0));
         Json::ObjectSet(destination, &elDef, S("data"), Json::MakeObject(destination, 0));
         snap.ElementDefaults = elDef;

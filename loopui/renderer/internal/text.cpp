@@ -21,7 +21,7 @@ namespace Renderer
         constexpr u32 c_maxDrawnTextLength = 4096;
         constexpr SChar c_ellipsis = u'\u2026';
 
-        f32 ResolveOriginX(Rect32 rect, f32 drawWidth, u8 horizontal)
+        f32 ResolveOriginX(Physical::Rect rect, f32 drawWidth, u8 horizontal)
         {
             const f32 rectWidth = (f32)(rect.Right - rect.Left);
             if (horizontal == 1) return (f32)rect.Left + (rectWidth - drawWidth) / 2.0f;
@@ -29,7 +29,7 @@ namespace Renderer
             return (f32)rect.Left;
         }
 
-        f32 ResolveBaselineY(Rect32 rect, const FontMetrics& metrics, u8 vertical)
+        f32 ResolveBaselineY(Physical::Rect rect, const FontMetrics& metrics, u8 vertical)
         {
             const f32 top = (f32)rect.Top;
             const f32 rectHeight = (f32)(rect.Bottom - rect.Top);
@@ -47,7 +47,7 @@ namespace Renderer
             return top + metrics.Ascent;
         }
 
-        f32 ResolveIconBaselineY(Rect32 rect, const FontMetrics& metrics, u8 vertical)
+        f32 ResolveIconBaselineY(Physical::Rect rect, const FontMetrics& metrics, u8 vertical)
         {
             if (vertical == 1)
             {
@@ -61,26 +61,64 @@ namespace Renderer
             return Text::SanitizeDecorations(decorations) != 0;
         }
 
-        InlineMetrics ResolveInlineBox(Size16 natural, const FontMetrics& contentFace, u16 lineHeight, bool isIcon)
+        InlineMetrics ResolveInlineBox(Physical::Size lineBox, const FontMetrics& contentFace, bool isIcon)
         {
-            InlineMetrics result = {};
-            result.Natural = natural;
-            result.LineBox = { natural.Width, lineHeight };
-
-            const Rect32 box = { 0, 0, (i32)result.LineBox.Width, (i32)result.LineBox.Height };
+            const Physical::Rect box = { 0, 0, (i32)lineBox.Width, (i32)lineBox.Height };
             const f32 baseline = isIcon ? ResolveIconBaselineY(box, contentFace, 1) : ResolveBaselineY(box, contentFace, 1);
-            result.Baseline = Text::SaturateDimension(baseline);
-            return result;
+            return { lineBox, Text::SaturateDimension(baseline) };
         }
 
-        InlineMetrics ResolveTextBox(Size16 natural, const FontMetrics& contentFace, const FontMetrics& strutFace)
+        InlineMetrics ResolveTextBox(Physical::Size natural, const FontMetrics& contentFace, const FontMetrics& strutFace)
         {
-            return ResolveInlineBox(natural, contentFace, max(natural.Height, Text::SaturateDimension(strutFace.LineHeight)), false);
+            return ResolveInlineBox({ natural.Width, max(natural.Height, (u32)Text::SaturateDimension(strutFace.LineHeight)) }, contentFace, false);
         }
 
-        InlineMetrics ResolveIconBox(Size16 natural, const FontMetrics& contentFace, const FontMetrics& strutFace)
+        InlineMetrics ResolveIconBox(u32 width, const FontMetrics& contentFace, const FontMetrics& strutFace)
         {
-            return ResolveInlineBox(natural, contentFace, Text::SaturateDimension(strutFace.LineHeight), true);
+            return ResolveInlineBox({ width, Text::SaturateDimension(strutFace.LineHeight) }, contentFace, true);
+        }
+
+        FontMetrics ScaleMetrics(const FontMetrics& metrics, f32 scale)
+        {
+            return {
+                metrics.CharWidth * scale,
+                metrics.SpaceWidth * scale,
+                metrics.LineHeight * scale,
+                metrics.Ascent * scale,
+                metrics.Descent * scale,
+                metrics.Leading * scale,
+                metrics.CapHeight * scale,
+                metrics.UnderlineOffset * scale,
+                metrics.UnderlineThickness * scale,
+                metrics.StrikethroughOffset * scale,
+                metrics.StrikethroughThickness * scale,
+            };
+        }
+
+        void ScaleShape(Text::ShapedText& shaped, f32 scale)
+        {
+            if (scale == 1.0f) return;
+            for (u32 i = 0; i < shaped.GlyphCount; i++)
+            {
+                shaped.Glyphs[i].X *= scale;
+                shaped.Glyphs[i].Y *= scale;
+            }
+            for (u32 i = 0; i < shaped.ClusterCount; i++)
+            {
+                shaped.Clusters[i].X *= scale;
+                shaped.Clusters[i].Advance *= scale;
+            }
+            for (u32 i = 0; i < shaped.RunCount; i++)
+            {
+                shaped.Runs[i].Metrics = ScaleMetrics(shaped.Runs[i].Metrics, scale);
+                shaped.Runs[i].FontSize *= scale;
+            }
+            if (shaped.CaretOffsets)
+            {
+                for (u32 i = 0; i <= shaped.TextLength; i++) shaped.CaretOffsets[i] *= scale;
+            }
+            shaped.Width *= scale;
+            shaped.PrimaryMetrics = ScaleMetrics(shaped.PrimaryMetrics, scale);
         }
 
         template <u32 SlotCount> struct FixedHashIndex
@@ -281,6 +319,7 @@ namespace Renderer
             FixedHashIndex<c_shapeCacheIndexCapacity> Index;
             u32 Count;
             u32 FilledFrame;
+            f32 Scale;
             bool ResetPending;
         };
 
@@ -318,7 +357,9 @@ namespace Renderer
         bool ShapeUncached(const Text::ShapeRequest& request, SArena* arena, Text::ShapedText* outText)
         {
             Perf::CountText(Perf::Counter::TextShaped);
-            return Text::Backend::Shape(request, arena, outText);
+            if (!Text::Backend::Shape(request, arena, outText)) return false;
+            ScaleShape(*outText, g_frameState->DpiScale);
+            return true;
         }
 
         void BorrowShape(CachedShape& cached, Text::ShapedText* outText)
@@ -334,29 +375,28 @@ namespace Renderer
             bool CachedYValid = false;
             TextAntialiasing Antialiasing = TextAntialiasing::Grayscale;
             u32 RunStart = g_frameState->DrawList.Instances.Count;
-            f32 Dpi = 1.0f;
-            f32 CachedLogicalY = 0.0f;
+            f32 CachedSourceY = 0.0f;
             GlyphAtlas::Placement CachedY = {};
 
-            GlyphAtlas::Placement Resolve(f32 logicalX, f32 logicalY)
+            GlyphAtlas::Placement Resolve(f32 sourceX, f32 sourceY)
             {
                 const Matrix3x2& transform = g_frameState->CurrentTransform;
                 if (!TranslationOnly)
                 {
                     f32 x = 0.0f;
                     f32 y = 0.0f;
-                    TransformPoint(logicalX, logicalY, transform, x, y);
-                    return GlyphAtlas::ResolvePlacement(x * Dpi, y * Dpi);
+                    TransformPoint(sourceX, sourceY, transform, x, y);
+                    return GlyphAtlas::ResolvePlacement(x, y);
                 }
-                if (!CachedYValid || CachedLogicalY != logicalY)
+                if (!CachedYValid || CachedSourceY != sourceY)
                 {
                     CachedY = {};
-                    GlyphAtlas::ResolvePlacementY((logicalY + transform.M32) * Dpi, &CachedY);
-                    CachedLogicalY = logicalY;
+                    GlyphAtlas::ResolvePlacementY(sourceY + transform.M32, &CachedY);
+                    CachedSourceY = sourceY;
                     CachedYValid = true;
                 }
                 GlyphAtlas::Placement placement = CachedY;
-                GlyphAtlas::ResolvePlacementX((logicalX + transform.M31) * Dpi, &placement);
+                GlyphAtlas::ResolvePlacementX(sourceX + transform.M31, &placement);
                 return placement;
             }
 
@@ -471,8 +511,8 @@ namespace Renderer
         void DrawDashedDecorationLine(f32 x, f32 y, f32 width, f32 thickness, Color color)
         {
             if (width <= 0.0f || thickness <= 0.0f) return;
-            const f32 dash = max(3.0f, thickness * 3.0f);
-            const f32 gap = max(2.0f, thickness * 2.0f);
+            const f32 dash = max(ToPhysical(3.0f, g_frameState->DpiScale), thickness * 3.0f);
+            const f32 gap = max(ToPhysical(2.0f, g_frameState->DpiScale), thickness * 2.0f);
             const f32 step = dash + gap;
             const f32 endX = x + width;
             for (f32 cx = x; cx < endX; cx += step)
@@ -484,8 +524,8 @@ namespace Renderer
         void DrawWavyDecorationLine(f32 x, f32 y, f32 width, f32 thickness, Color color)
         {
             if (width <= 0.0f || thickness <= 0.0f) return;
-            const f32 halfWave = max(2.0f, thickness * 2.0f);
-            const f32 amplitude = max(1.1f, thickness * 1.1f);
+            const f32 halfWave = max(ToPhysical(2.0f, g_frameState->DpiScale), thickness * 2.0f);
+            const f32 amplitude = max(ToPhysical(1.1f, g_frameState->DpiScale), thickness * 1.1f);
             const f32 centerY = y + amplitude;
 
             const SArenaTemp scratch = SArena_BeginScratch();
@@ -583,11 +623,12 @@ namespace Renderer
                     end = max(end, cluster->X + cluster->Advance);
                 }
 
-                const f32 pad = max(deco.Thickness, 2.0f);
-                if (LogicalHorizontalRangeIntersectsClip(clip, originX + start - pad, originX + end + pad))
+                const f32 thickness = ToPhysical(deco.Thickness, g_frameState->DpiScale);
+                const f32 pad = max(thickness, 2.0f);
+                if (HorizontalRangeIntersectsClip(clip, originX + start - pad, originX + end + pad))
                 {
                     const Text::ShapedRun& run = runs[first->RunIndex];
-                    DrawRunDecorations(originX + start, baselineY, end - start, deco.Color, run.Metrics, deco.Decorations, deco.Thickness);
+                    DrawRunDecorations(originX + start, baselineY, end - start, deco.Color, run.Metrics, deco.Decorations, thickness);
                 }
                 drawIndex = next;
             }
@@ -640,7 +681,7 @@ namespace Renderer
             return faces;
         }
 
-        InlineMetrics InlineTextBox(Size16 natural, const InlineFaces& faces)
+        InlineMetrics InlineTextBox(Physical::Size natural, const InlineFaces& faces)
         {
             return ResolveTextBox(natural, faces.Content, faces.Strut);
         }
@@ -652,14 +693,14 @@ namespace Renderer
             return (f32)info.Width / (f32)info.Height;
         }
 
-        void DrawImageIcon(Image::Handle image, Rect32 rect, Color color, u16 size, u8 hAlign, u8 vAlign)
+        void DrawImageIcon(Image::Handle image, Physical::Rect rect, Color color, u16 size, u8 hAlign, u8 vAlign)
         {
             if (rect.Right <= rect.Left || rect.Bottom <= rect.Top) return;
             const f32 aspect = ImageIconAspect(image);
             if (!aspect) return;
 
             const f32 boxHeight = (f32)(rect.Bottom - rect.Top);
-            const f32 height = min((f32)size, min(boxHeight, (f32)(rect.Right - rect.Left) / aspect));
+            const f32 height = min(ToPhysical((f32)size, g_frameState->DpiScale), min(boxHeight, (f32)(rect.Right - rect.Left) / aspect));
             const f32 width = height * aspect;
             const f32 left = ResolveOriginX(rect, width, hAlign);
             f32 top = (f32)rect.Top + (boxHeight - height) / 2.0f;
@@ -736,6 +777,11 @@ namespace Renderer
             if (!arena || !request.Text || request.Length == 0) return true;
             Perf::CountText(Perf::Counter::TextRequests);
 
+            if (g_shapeCache.Scale != g_frameState->DpiScale)
+            {
+                ResetShapeCache();
+                g_shapeCache.Scale = g_frameState->DpiScale;
+            }
             if (mode == ShapeCacheMode::Shared && g_shapeCache.ResetPending && g_shapeCache.FilledFrame != CurrentFrame())
             {
                 Perf::Count(Perf::Counter::TextCacheResets);
@@ -976,7 +1022,7 @@ namespace Renderer
                     maxLineHeight = max(maxLineHeight, m.LineHeight);
                 }
                 const f32 verticalMargin = max(maxLineHeight, 16.0f);
-                if (!LogicalVerticalRangeIntersectsClip(clip, baselineY - maxAscent - verticalMargin,
+                if (!VerticalRangeIntersectsClip(clip, baselineY - maxAscent - verticalMargin,
                         baselineY + maxDescent + verticalMargin))
                 {
                     return;
@@ -994,7 +1040,7 @@ namespace Renderer
             };
 
             GlyphPlacer placer = { .TranslationOnly = translationOnly,
-                .Antialiasing = DrawListTextAntialiasing(translationOnly, clip.ScissorRect), .Dpi = g_frameState->DpiScale };
+                .Antialiasing = DrawListTextAntialiasing(translationOnly, clip.ScissorRect) };
             DrawListReserveGlyphs(shaped->GlyphCount);
 
             const ShapedRun* runs = shaped->Runs;
@@ -1023,7 +1069,7 @@ namespace Renderer
                     runIndex = cluster->RunIndex;
                     physicalSize64 = Backend::PhysicalSize64(run);
                     const f32 pad = max(run.Metrics.LineHeight * 0.5f, 4.0f);
-                    runVerticallyInside = LogicalVerticalRangeInsideClip(clip, baselineY - run.Metrics.Ascent - pad,
+                    runVerticallyInside = VerticalRangeInsideClip(clip, baselineY - run.Metrics.Ascent - pad,
                         baselineY + run.Metrics.Descent + pad);
                 }
                 if (paint.SpanCount)
@@ -1037,7 +1083,7 @@ namespace Renderer
                 }
                 if (clusterColor.A == 0) continue;
                 const bool cpuCull = !runVerticallyInside
-                    || !LogicalHorizontalRangeInsideClip(clip, originX + cluster->X, originX + cluster->X + cluster->Advance);
+                    || !HorizontalRangeInsideClip(clip, originX + cluster->X, originX + cluster->X + cluster->Advance);
 
                 if (cluster->IsColor && characters && cluster->TextLength > 0 && cluster->TextStart + cluster->TextLength <= shaped->TextLength)
                 {
@@ -1067,7 +1113,7 @@ namespace Renderer
             DrawDecorations(*shaped, filter, clip, originX, baselineY, paint);
         }
 
-        void DrawShaped(ShapedText* shaped, const SChar* characters, u32 start, u32 length, Rect32 rect, Color color, u8 decorations,
+        void DrawShaped(ShapedText* shaped, const SChar* characters, u32 start, u32 length, Physical::Rect rect, Color color, u8 decorations,
             const PaintSpan* paints, u32 paintCount, TextAlign align, TextOverflow overflow, const u32* visualClusters = nullptr,
             u32 visualClusterCount = 0, Opt<Color> decorationColor = {}, f32 decorationThickness = 0.0f)
         {
@@ -1094,7 +1140,7 @@ namespace Renderer
             if (clip) PopClipRect();
         }
 
-        void DrawRange(ShapedText* shaped, const SChar* characters, u32 start, u32 length, Rect32 rect, Color color, TextAlign align,
+        void DrawRange(ShapedText* shaped, const SChar* characters, u32 start, u32 length, Physical::Rect rect, Color color, TextAlign align,
             TextOverflow overflow, const u32* visualClusters, u32 visualClusterCount, u8 decorations, const PaintSpan* paints, u32 paintCount,
             Opt<Color> decorationColor, f32 decorationThickness)
         {
@@ -1105,7 +1151,7 @@ namespace Renderer
 
     namespace
     {
-        void DrawEllipsized(Text::ShapedText* shaped, const SChar* characters, Rect32 rect, Color color, u8 decorations,
+        void DrawEllipsized(Text::ShapedText* shaped, const SChar* characters, Physical::Rect rect, Color color, u8 decorations,
             const Text::PaintSpan* paints, u32 paintCount, const Text::ShapeRequest& request, TextAlign align,
             Opt<Color> decorationColor, f32 decorationThickness)
         {
@@ -1176,13 +1222,13 @@ namespace Renderer
         }
     }
 
-    void DrawString(SString text, Rect32 rect, Color color, FontSpec font, TextAlign align, TextOverflow overflow, u8 decorations,
+    void DrawString(SString text, Physical::Rect rect, Color color, FontSpec font, TextAlign align, TextOverflow overflow, u8 decorations,
         Opt<Color> decorationColor, f32 decorationThickness)
     {
         DrawString(text, rect, color, nullptr, 0, font, align, overflow, decorations, decorationColor, decorationThickness);
     }
 
-    void DrawString(SString text, Rect32 rect, Color defaultColor, const TextSpan* spans, u32 spanCount, FontSpec font,
+    void DrawString(SString text, Physical::Rect rect, Color defaultColor, const TextSpan* spans, u32 spanCount, FontSpec font,
         TextAlign align, TextOverflow overflow, u8 decorations, Opt<Color> decorationColor, f32 decorationThickness)
     {
         if (!text.Data || text.Data->Length == 0 || !g_frameState) return;
@@ -1270,13 +1316,18 @@ namespace Renderer
         SArena_EndTemp(temp);
     }
 
-    Size16 MeasureString(const SChar* characters, u32 length, FontSpec font)
+    FontMetrics MeasureFontMetrics(FontSpec font)
+    {
+        return g_frameState ? ScaleMetrics(Text::Backend::MeasureFont(font), g_frameState->DpiScale) : FontMetrics{};
+    }
+
+    Physical::Size MeasureString(const SChar* characters, u32 length, FontSpec font)
     {
         if (!characters || length == 0 || !g_frameState) return {};
         const SArenaTemp temp = SArena_BeginTemp(g_frameState->FrameArena);
         const Text::ShapeRequest request = { characters, min(length, c_maxDrawnTextLength), font, nullptr, 0 };
         Text::ShapedText shaped = {};
-        Size16 result = {};
+        Physical::Size result = {};
         if (Text::Shape(request, temp.Arena, &shaped))
         {
             result = { Text::SaturateDimension(shaped.Width), Text::SaturateDimension(shaped.PrimaryMetrics.LineHeight) };
@@ -1286,13 +1337,13 @@ namespace Renderer
         return result;
     }
 
-    Size16 MeasureString(SString text, FontSpec font)
+    Physical::Size MeasureString(SString text, FontSpec font)
     {
         if (!text.Data || text.Data->Length == 0) return {};
         return MeasureString(text.Data->Base, text.Data->Length, font);
     }
 
-    void DrawIcon(Icons::Icon icon, Rect32 rect, Color color, u16 fontSize, TextAlign align)
+    void DrawIcon(Icons::Icon icon, Physical::Rect rect, Color color, u16 fontSize, TextAlign align)
     {
         if (color.A == 0 || !g_frameState) return;
 
@@ -1375,13 +1426,13 @@ namespace Renderer
         {
             const f32 aspect = ImageIconAspect(symbol.Bitmap);
             if (!aspect) return {};
-            return ResolveIconBox({ Text::SaturateDimension(size * aspect), size }, strut, strut);
+            return ResolveIconBox(Text::SaturateDimension(ToPhysical((f32)size, g_frameState->DpiScale) * aspect), strut, strut);
         }
         if (symbol.Kind == Icons::SymbolKind::NamedSystemSymbol)
         {
-            Size16 natural = {};
+            Physical::Size natural = {};
             if (!Text::Backend::MeasureSystemSymbol(symbol.SystemName, size, &natural)) return {};
-            return ResolveIconBox(natural, strut, strut);
+            return ResolveIconBox(natural.Width, strut, strut);
         }
         if (symbol.Kind != Icons::SymbolKind::GlyphInFamily) return {};
 
@@ -1394,11 +1445,7 @@ namespace Renderer
             return {};
         }
 
-        const Size16 natural = {
-            Text::SaturateDimension(shaped.Width),
-            Text::SaturateDimension(shaped.PrimaryMetrics.LineHeight),
-        };
-        const InlineMetrics result = ResolveIconBox(natural, shaped.PrimaryMetrics, strut);
+        const InlineMetrics result = ResolveIconBox(Text::SaturateDimension(shaped.Width), shaped.PrimaryMetrics, strut);
         Text::Release(&shaped);
         SArena_EndTemp(temp);
         return result;
@@ -1408,7 +1455,7 @@ namespace Renderer
     {
         const InlineFaces faces = ResolveInlineFaces(font);
         font.Size = faces.Size;
-        const Size16 natural = string.Data ? MeasureString(string.Data->Base, string.Data->Length, font) : Size16{};
+        const Physical::Size natural = string.Data ? MeasureString(string.Data->Base, string.Data->Length, font) : Physical::Size{};
         return InlineTextBox(natural, faces);
     }
 

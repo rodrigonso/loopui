@@ -194,6 +194,7 @@ namespace UI::TextCore
         StyleProvider Styles = {};
         FlowCache Flow = {};
         Selection Sel = {};
+        f32 Scale = 0.0f;
         u32 PaintedFrame = 0;
     };
 
@@ -607,7 +608,7 @@ namespace UI::TextCore
                 return prepared;
             }
 
-            void DrawNative(const ShapedRange& range, Rect32 rect, Color color, Renderer::TextAlign align, Renderer::TextOverflow overflow,
+            void DrawNative(const ShapedRange& range, Physical::Rect rect, Color color, Renderer::TextAlign align, Renderer::TextOverflow overflow,
                 u8 decorations, const Renderer::Text::PaintSpan* paints, u32 paintCount, Opt<Color> decorationColor = {},
                 f32 decorationThickness = 0.0f)
             {
@@ -728,13 +729,13 @@ namespace UI::TextCore
             {
                 ShapedRange Prefix = {};
                 ShapedRange Marker = {};
-                Rect32 PrefixRect = {};
-                Rect32 MarkerRect = {};
+                Physical::Rect PrefixRect = {};
+                Physical::Rect MarkerRect = {};
                 Renderer::TextAlign LeftAlign = Renderer::TextAlign::MiddleLeft;
                 bool Ellipsized = false;
             };
 
-            bool ResolveEllipsisLayout(const ShapedRange& range, Rect32 rect, Renderer::TextAlign align, Renderer::TextOverflow overflow,
+            bool ResolveEllipsisLayout(const ShapedRange& range, Physical::Rect rect, Renderer::TextAlign align, Renderer::TextOverflow overflow,
                 bool forceEllipsis, EllipsisLayout* out)
             {
                 *out = {};
@@ -790,8 +791,8 @@ namespace UI::TextCore
                     rtl = logical < run->Shaped.ClusterCount
                         && (run->Shaped.Clusters[run->Shaped.LogicalClusters[logical]].BidiLevel & 1);
                 }
-                Rect32 prefixRect = rect;
-                Rect32 markerRect = rect;
+                Physical::Rect prefixRect = rect;
+                Physical::Rect markerRect = rect;
                 prefixRect.Left = left + (rtl ? markerWidth : 0);
                 prefixRect.Right = min(rect.Right, prefixRect.Left + prefixWidth);
                 markerRect.Left = rtl ? left : prefixRect.Right;
@@ -806,7 +807,7 @@ namespace UI::TextCore
                 return true;
             }
 
-            void DrawShaped(const ShapedRange& range, Rect32 rect, Color color, Renderer::TextAlign align, Renderer::TextOverflow overflow,
+            void DrawShaped(const ShapedRange& range, Physical::Rect rect, Color color, Renderer::TextAlign align, Renderer::TextOverflow overflow,
                 u8 decorations, const Renderer::Text::PaintSpan* paints = nullptr, u32 paintCount = 0, bool forceEllipsis = false,
                 Opt<Color> decorationColor = {}, f32 decorationThickness = 0.0f)
             {
@@ -990,7 +991,7 @@ namespace UI::TextCore
         }
     }
 
-    void Draw(const PreparedRange* range, Rect32 rect, Color color, Renderer::TextAlign align, Renderer::TextOverflow overflow,
+    void Draw(const PreparedRange* range, Physical::Rect rect, Color color, Renderer::TextAlign align, Renderer::TextOverflow overflow,
         u8 decorations, Opt<Color> decorationColor, f32 decorationThickness)
     {
         if (range) Shaping::DrawShaped(range->View, rect, color, align, overflow, decorations, nullptr, 0, false, decorationColor, decorationThickness);
@@ -1004,8 +1005,7 @@ namespace UI::TextCore
         if (!run->HasWholeMetrics)
         {
             run->WholeMetrics = Renderer::MeasureInlineFaceMetrics(request.Font);
-            run->WholeMetrics.Natural.Width = run->WholeMetrics.LineBox.Width =
-                (u16)min(ceilf(Measure(*run, 0, run->Request.Length)), (f32)UINT16_MAX);
+            run->WholeMetrics.LineBox.Width = (u16)min(ceilf(Measure(*run, 0, run->Request.Length)), (f32)UINT16_MAX);
             bool hasBreak = false;
             for (u32 i = 0; i < run->Request.Length; ++i)
             {
@@ -2601,7 +2601,7 @@ namespace UI::TextCore
         }
     }
 
-    Block PlaceBlock(const Layout* layout, const Rect32& content, f32 lineHeight, Renderer::TextAlign align, const Rect32* viewport,
+    Block PlaceBlock(const Layout* layout, const Physical::Rect& content, f32 lineHeight, Renderer::TextAlign align, const Physical::Rect* viewport,
         u32 maxLines)
     {
         constexpr Renderer::TextAlign c_lineAligns[] = {
@@ -2785,9 +2785,9 @@ namespace UI::TextCore
         return block.Top + (i32)floorf((f32)(visualRow - (i64)block.FirstLine) * block.LineHeight);
     }
 
-    Rect32 LineRect(const Block& block, u32 lineIndex)
+    Physical::Rect LineRect(const Block& block, u32 lineIndex)
     {
-        Rect32 rect = block.Content;
+        Physical::Rect rect = block.Content;
         const i64 row = (i64)VisualRowOfLine(block.Map, lineIndex);
         rect.Top = RowTop(block, row);
         rect.Bottom = RowTop(block, row + 1);
@@ -2829,19 +2829,19 @@ namespace UI::TextCore
         }
     }
 
-    Rect32 CaretRect(const Block& block, u32 index, const PreparedLines* prepared)
+    Physical::Rect CaretRect(const Block& block, u32 index, const PreparedLines* prepared)
     {
         const Caret caret = CaretFromIndex(block.Layout, index, prepared);
-        const Rect32 row = LineRect(block, caret.LineIndex);
+        const Physical::Rect row = LineRect(block, caret.LineIndex);
         const i32 x = block.Content.Left + (i32)caret.X;
-        return { x, row.Top, x + 1, row.Bottom };
+        return { x, row.Top, x + ToPhysical(1), row.Bottom };
     }
 
     VisibleLine ResolveVisibleLine(const Block& block, u32 lineIndex, const ShapedRange& range)
     {
         const bool forceEllipsis = (lineIndex == block.EllipsizedLine);
         const Renderer::TextOverflow overflow = forceEllipsis ? Renderer::TextOverflow::Ellipsis : block.Overflow;
-        const Rect32 rect = LineRect(block, lineIndex);
+        const Physical::Rect rect = LineRect(block, lineIndex);
         Shaping::EllipsisLayout el = {};
         if (Shaping::ResolveEllipsisLayout(range, rect, block.Align, overflow, forceEllipsis, &el))
             return { el.Prefix, (f32)el.PrefixRect.Left, true };
@@ -2858,7 +2858,7 @@ namespace UI::TextCore
         *outLast = count;
         if (!layout || block.LineHeight <= 0.0f) return;
 
-        const Rect32 view = block.Viewport;
+        const Physical::Rect view = block.Viewport;
         if (view.Right <= view.Left || view.Bottom <= view.Top)
         {
             *outFirst = 0;
@@ -2872,7 +2872,7 @@ namespace UI::TextCore
         VisibleLineRange(block.Map, firstVRow, lastVRow, count, outFirst, outLast);
     }
 
-    Opt<u32> OffsetAtPoint(const Block& block, Point32 point, bool clamp)
+    Opt<u32> OffsetAtPoint(const Block& block, Physical::Point point, bool clamp)
     {
         const Layout* layout = block.Layout;
         const u32 count = layout ? (block.LineCount > 0 ? min(layout->LineCount, block.LineCount) : layout->LineCount) : 0;
@@ -2913,12 +2913,12 @@ namespace UI::TextCore
         return index;
     }
 
-    u32 IndexAt(const Block& block, Point32 point)
+    u32 IndexAt(const Block& block, Physical::Point point)
     {
         return OffsetAtPoint(block, point, true).Or(0);
     }
 
-    Opt<u32> LinkAtPoint(const Block& block, const LinkMark* links, u32 linkCount, Point32 point)
+    Opt<u32> LinkAtPoint(const Block& block, const LinkMark* links, u32 linkCount, Physical::Point point)
     {
         if (!linkCount || !block.Layout || block.LineHeight <= 0.0f) return {};
         const i64 row = Geometry::RowAt(block, (f32)point.Y + block.ScrollY - (f32)block.Top);
@@ -2942,7 +2942,7 @@ namespace UI::TextCore
                 if (end <= start) continue;
                 const f32 x0 = visible.Left + XFromIndex(visible.Range, start - line.Start);
                 const f32 x1 = visible.Left + XFromIndex(visible.Range, end - line.Start);
-                const f32 padding = (f32)links[i].HorizontalPadding;
+                const f32 padding = (f32)ToPhysical(links[i].HorizontalPadding);
                 if (x >= min(x0, x1) - padding && x <= max(x0, x1) + padding) hit = links[i].LinkId;
             }
         }
@@ -2951,7 +2951,7 @@ namespace UI::TextCore
         return hit;
     }
 
-    Size32 MeasureBlock(LayoutNode* node, const Layout* layout, u32 lineHeight, u32 baseline, Renderer::TextAlign align,
+    Physical::Size MeasureBlock(LayoutNode* node, const Layout* layout, u32 lineHeight, u32 baseline, Renderer::TextAlign align,
         Constraints constraints, u32 maxLines)
     {
         if (!layout) return {};
@@ -2966,7 +2966,7 @@ namespace UI::TextCore
             constraints.MinContent ? height : min(height, constraints.MaxHeight) };
     }
 
-    Block FrameBlock(const Frame& frame, const Rect32& content)
+    Block FrameBlock(const Frame& frame, const Physical::Rect& content)
     {
         Block block = {};
         block.Layout = frame.Layout;
@@ -2987,7 +2987,7 @@ namespace UI::TextCore
     {
         namespace Painting
         {
-            void DrawLineRange(const Layout* layout, u32 lineIndex, const ShapedRange& range, Rect32 rect, Color color,
+            void DrawLineRange(const Layout* layout, u32 lineIndex, const ShapedRange& range, Physical::Rect rect, Color color,
                 Renderer::TextAlign align, Renderer::TextOverflow overflow, const Renderer::Text::PaintSpan* paints, u32 paintCount,
                 u8 decorations, bool forceEllipsis = false, Opt<Color> decorationColor = {}, f32 decorationThickness = 0.0f)
             {
@@ -3034,7 +3034,7 @@ namespace UI::TextCore
             }
 
             void FillLineRange(const Block& block, u32 lineIndex, const VisibleLine& visible, u32 start, u32 end, Color color,
-                u16 cornerRadius = 0, u16 padding = 0, bool markNewline = false)
+                const BackgroundBand* band = nullptr, bool markNewline = false)
             {
                 if (!block.Layout || lineIndex >= block.Layout->LineCount) return;
                 const Line line = block.Layout->LineAt(lineIndex);
@@ -3046,11 +3046,12 @@ namespace UI::TextCore
 
                 const f32 x0 = visible.Left + XFromIndex(visible.Range, from - line.Start);
                 const f32 x1 = visible.Left + XFromIndex(visible.Range, to - line.Start);
-                Rect32 rect = LineRect(block, lineIndex);
-                rect.Left = (i32)floorf(min(x0, x1) - (f32)padding);
-                rect.Right = (i32)ceilf(max(x0, x1) + (f32)padding);
+                Physical::Rect rect = LineRect(block, lineIndex);
+                const f32 padding = band ? (f32)ToPhysical(band->HorizontalPadding) : 0.0f;
+                rect.Left = (i32)floorf(min(x0, x1) - padding);
+                rect.Right = (i32)ceilf(max(x0, x1) + padding);
                 if (pastEnd) rect.Right = max(rect.Right, rect.Left + (i32)(block.LineHeight * 0.35f));
-                if (rect.Right > rect.Left) Renderer::FillRect(rect, color, cornerRadius, cornerRadius, cornerRadius, cornerRadius);
+                if (rect.Right > rect.Left) Renderer::FillRect(rect, color, band ? ToPhysical(band->CornerRadius) : (u16)0);
             }
 
             void DrawTabArrow(f32 left, f32 right, f32 y, f32 size, Color color)
@@ -3064,7 +3065,7 @@ namespace UI::TextCore
                     { Kind::MoveTo, left + inset, y }, { Kind::LineTo, tip, y },
                     { Kind::MoveTo, tip - head, y - head }, { Kind::LineTo, tip, y }, { Kind::LineTo, tip - head, y + head },
                 };
-                Renderer::DrawPath({ arrow, LoopUI::ArrayCount(arrow) }, Renderer::PathStyle{}.Stroke(color, max(1.0f, size / 14.0f)));
+                Renderer::DrawPath({ arrow, LoopUI::ArrayCount(arrow) }, Renderer::PathStyle{}.Stroke(color, max(ToPhysical(1.0f), size / 14.0f)));
             }
 
             Shaping::Range WhitespaceRange(const Layout& layout, u32 lineIndex, Run& run, const PaintLayers& layers)
@@ -3116,9 +3117,9 @@ namespace UI::TextCore
                     }
                 }
 
-                const Rect32 row = LineRect(block, lineIndex);
+                const Physical::Rect row = LineRect(block, lineIndex);
                 const f32 y = ((f32)row.Top + (f32)row.Bottom) * 0.5f;
-                const f32 size = min((f32)block.Layout->Font.Size, block.LineHeight);
+                const f32 size = min(ToPhysical((f32)block.Layout->Font.Size), block.LineHeight);
                 for (u32 pos = start; pos < range.Last; pos++)
                 {
                     if (!run.Shaped.HasRtl && carets[pos] >= right) break;
@@ -3132,7 +3133,7 @@ namespace UI::TextCore
                     if (text[pos] == u'\t') DrawTabArrow(origin + x0, origin + x1, y, size, layers.WhitespaceColor);
                     else
                     {
-                        const f32 radius = min((x1 - x0) * 0.3f, max(0.8f, size * 0.065f));
+                        const f32 radius = min((x1 - x0) * 0.3f, max(ToPhysical(0.8f), size * 0.065f));
                         Renderer::FillEllipse(origin + (x0 + x1) * 0.5f, y, radius, radius, layers.WhitespaceColor);
                     }
                 }
@@ -3145,7 +3146,7 @@ namespace UI::TextCore
                 for (u32 i = firstLine; i < lastLine; i++)
                 {
                     const u32 paragraph = layout->ParagraphAtLine(i);
-                    const Rect32 row = LineRect(block, i);
+                    const Physical::Rect row = LineRect(block, i);
                     for (u32 b = 0; b < bandCount; b++)
                     {
                         if (bands[b].LineIndex == paragraph)
@@ -3159,7 +3160,7 @@ namespace UI::TextCore
                 const LineMap& map = block.Map;
                 if (map.IsIdentity() || block.LineHeight <= 0.0f) return;
 
-                const Rect32 view = block.Viewport;
+                const Physical::Rect view = block.Viewport;
                 if (view.Right <= view.Left || view.Bottom <= view.Top) return;
 
                 i64 firstVRow = 0;
@@ -3234,8 +3235,7 @@ namespace UI::TextCore
                 {
                     const BackgroundBand& band = layers.Backgrounds[b];
                     if (band.Start >= visibleEnd) break;
-                    Painting::FillLineRange(block, i, visible, band.Start, band.Start + band.Length, band.Fill,
-                        band.CornerRadius, band.HorizontalPadding);
+                    Painting::FillLineRange(block, i, visible, band.Start, band.Start + band.Length, band.Fill, &band);
                 }
             }
 
@@ -3243,7 +3243,7 @@ namespace UI::TextCore
                 && (visible.Range.Length > 0 ? layers.SelectionEnd > line.Start
                                              : (layers.MarkSelectionNewline && !visible.Ellipsized && layers.SelectionEnd > visibleEnd)))
             {
-                Painting::FillLineRange(block, i, visible, layers.SelectionStart, layers.SelectionEnd, layers.SelectionColor, 0, 0,
+                Painting::FillLineRange(block, i, visible, layers.SelectionStart, layers.SelectionEnd, layers.SelectionColor, nullptr,
                     layers.MarkSelectionNewline);
             }
 
@@ -3265,7 +3265,7 @@ namespace UI::TextCore
         }
     }
 
-    void PaintGapBands(const EditRenderData& data, const Rect32& bandBounds, const Rect32& lineOrigin)
+    void PaintGapBands(const EditRenderData& data, const Physical::Rect& bandBounds, const Physical::Rect& lineOrigin)
     {
         if (!data.Frame.Layout || data.Frame.Map.IsIdentity()) return;
 
@@ -3283,7 +3283,7 @@ namespace UI::TextCore
         Renderer::PopClipRect();
     }
 
-    void PaintLineBands(const EditRenderData& data, const Rect32& bandBounds, const Rect32& lineOrigin)
+    void PaintLineBands(const EditRenderData& data, const Physical::Rect& bandBounds, const Physical::Rect& lineOrigin)
     {
         const Layout* layout = data.Frame.Layout;
         const PaintLayers& layers = data.Highlights;
@@ -3306,7 +3306,7 @@ namespace UI::TextCore
         Renderer::PopClipRect();
     }
 
-    void PaintEditContent(const EditRenderData& data, const Rect32& content)
+    void PaintEditContent(const EditRenderData& data, const Physical::Rect& content)
     {
         const Frame& frame = data.Frame;
         const Layout* layout = frame.Layout;
@@ -3376,7 +3376,7 @@ namespace UI::TextCore
         Renderer::PopClipRect();
     }
 
-    void PaintEdit(const EditRenderData& data, const Rect32& content)
+    void PaintEdit(const EditRenderData& data, const Physical::Rect& content)
     {
         PaintGapBands(data, content, content);
         PaintLineBands(data, content, content);
@@ -4530,7 +4530,7 @@ namespace UI::TextCore
     f32 ScrollCaretX(f32 caretX, f32 scrollX, f32 contentWidth, f32 viewportWidth)
     {
         if (viewportWidth <= 0.0f || contentWidth <= viewportWidth) return 0.0f;
-        const f32 margin = min(viewportWidth * 0.1f, 20.0f);
+        const f32 margin = min(viewportWidth * 0.1f, ToPhysical(20.0f));
         if (caretX - scrollX < margin) scrollX = caretX - margin;
         if (caretX - scrollX > viewportWidth - margin) scrollX = caretX - viewportWidth + margin;
         return max(0.0f, min(scrollX, contentWidth - viewportWidth));
@@ -4558,6 +4558,7 @@ namespace UI::TextCore
         config.MaxLength = maxLength;
         SetConfig(edit, config);
         ClampSelection(edit);
+        edit->Sel.DesiredX *= UI::Internal::TakeScaleChange(&edit->Scale);
     }
 
     void RequestEditFocus(EditSession* session, bool selectAll)

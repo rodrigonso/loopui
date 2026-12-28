@@ -53,7 +53,7 @@ namespace Renderer
         f32 Time = 0;
         f32 Delta = 0;
         f32 Hover = 0;
-        Corners CornerRadii = {};
+        Physical::Corners CornerRadii = {};
     };
 
     struct ShadowStyle
@@ -243,8 +243,7 @@ namespace Renderer
 
     struct InlineMetrics
     {
-        Size16 Natural = {};
-        Size16 LineBox = {};
+        Physical::Size LineBox = {};
         u16 Baseline = 0;
     };
 

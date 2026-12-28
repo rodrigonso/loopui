@@ -56,13 +56,13 @@ namespace UI::AppBar
 
         void AddGapDragAreas(const Element* content)
         {
-            const Rect32 bounds = content->Geometry.BorderRect;
+            const Physical::Rect bounds = content->Geometry.BorderRect;
             if (bounds.Right <= bounds.Left || bounds.Bottom <= bounds.Top) return;
             i32 cursor = bounds.Left;
             for (const Element* child = FirstChildOf(content); child; child = NextSiblingOf(child))
             {
                 if (child->Layout.Position == Position::Absolute) continue;
-                const Rect32 r = child->Geometry.BorderRect;
+                const Physical::Rect r = child->Geometry.BorderRect;
                 if (r.Right <= r.Left) continue;
                 if (r.Left > cursor) AddDragArea({ cursor, bounds.Top, min(r.Left, bounds.Right), bounds.Bottom });
                 cursor = max(cursor, r.Right);

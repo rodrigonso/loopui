@@ -36,7 +36,7 @@ namespace UI
 
     struct Environment
     {
-        Size32 Viewport = {};
+        Physical::Size Viewport = {};
         f32 Scale = 1.0f;
         Windowing::AppBarMetrics AppBar = {};
         UI::WindowMaterial WindowMaterial = UI::WindowMaterial::Solid;
@@ -45,7 +45,7 @@ namespace UI
         bool ReducedMotion = false;
         bool Maximized = false;
         bool Automated = false;
-        Size32 DragThreshold = { 4, 4 };
+        Logical::Size DragThreshold = { 4, 4 };
     };
 
     enum class WindowCommand : u8

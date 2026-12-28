@@ -19,16 +19,17 @@ namespace UI::TextEditor
     struct PlacedGutterColumn
     {
         GutterColumn Column = {};
-        f32 OffsetX = 0.0f;
+        i32 OffsetX = 0;
+        i32 Width = 0;
     };
 
     struct Result::Data
     {
         TextCore::EditRenderData Edit = {};
         Color GutterColor = {};
-        f32 GutterWidth = 0.0f;
-        f32 NumbersLeftOffset = 0.0f;
-        f32 NumbersRightOffset = 0.0f;
+        i32 GutterWidth = 0;
+        i32 NumbersLeftOffset = 0;
+        i32 NumbersRightOffset = 0;
         const PlacedGutterColumn* GutterColumns = nullptr;
         u32 GutterColumnCount = 0;
         ValidationState Status = ValidationState::None;
@@ -43,7 +44,7 @@ namespace UI::TextEditor
         Json::ObjectSet(arena, &value, S("gutterColumns"), Json::MakeNumber(data.GutterColumnCount));
         Json::ObjectSet(arena, &value, S("lineGaps"), Json::MakeNumber(data.Edit.Frame.Map.GapCount));
         Json::ObjectSet(arena, &value, S("firstVisibleLine"), Json::MakeNumber(data.Edit.Frame.ScrollLine));
-        Json::ObjectSet(arena, &value, S("scrollOffsetY"), Json::MakeNumber(data.Edit.Frame.ScrollOffsetY));
+        Json::ObjectSet(arena, &value, S("scrollOffsetY"), CaptureLength(data.Edit.Frame.ScrollOffsetY));
         Json::ObjectSet(arena, &value, S("status"), Json::MakeString(arena, Chrome::ValidationName(data.Status)));
         return value;
     }
@@ -62,6 +63,7 @@ namespace UI::TextEditor
             f32 PendingScrollY = 0.0f;
             f32 PendingScrollX = 0.0f;
             f32 MaxY = 0.0f;
+            f32 Scale = 0.0f;
             u32 LastBuildFrame = 0;
             ViewportInfo Frame = {};
             u8 ScrollPastEnd : 1 = true;
@@ -80,6 +82,14 @@ namespace UI::TextEditor
                 HasPendingScrollX = false;
                 HasBounds = false;
                 Frame = {};
+            }
+
+            void FollowScale()
+            {
+                const f32 ratio = UI::Internal::TakeScaleChange(&Scale);
+                ScrollCore::Rescale(&Vertical, ratio);
+                f32* const lengths[] = { &Horizontal, &Width, &Height, &PendingScrollY, &PendingScrollX, &MaxY };
+                for (f32* length : lengths) *length *= ratio;
             }
 
             void UpdateBounds(const TextCore::LineMap& map, u32 buildFrame)
@@ -531,19 +541,19 @@ namespace UI::TextEditor
             static constexpr const SChar* TypeName = S("textEditorViewport");
         };
 
-        Rect32 TextRect(const Rect32& content, f32 gutterWidth)
+        Physical::Rect TextRect(const Physical::Rect& content, i32 gutterWidth)
         {
-            Rect32 rect = content;
-            rect.Left = content.Left + (i32)gutterWidth;
+            Physical::Rect rect = content;
+            rect.Left = content.Left + gutterWidth;
             return rect;
         }
 
         struct GutterGeometry
         {
             const TextCore::Block* Block = nullptr;
-            Rect32 LaneRect = {};
+            Physical::Rect LaneRect = {};
 
-            static Rect32 LineRect(const void* ctx, u32 paragraphIndex)
+            static Physical::Rect LineRect(const void* ctx, u32 paragraphIndex)
             {
                 const auto* g = (const GutterGeometry*)ctx;
                 const TextCore::Layout* layout = g->Block->Layout;
@@ -552,7 +562,7 @@ namespace UI::TextEditor
                 u32 lastWrapped = firstWrapped;
                 while (lastWrapped + 1 < layout->LineCount && layout->ParagraphAtLine(lastWrapped + 1) == paragraphIndex)
                     lastWrapped++;
-                Rect32 r = TextCore::LineRect(*g->Block, firstWrapped);
+                Physical::Rect r = TextCore::LineRect(*g->Block, firstWrapped);
                 if (lastWrapped != firstWrapped) r.Bottom = TextCore::LineRect(*g->Block, lastWrapped).Bottom;
                 r.Left = g->LaneRect.Left;
                 r.Right = g->LaneRect.Right;
@@ -570,20 +580,20 @@ namespace UI::TextEditor
             }
         };
 
-        void RenderGutter(const Result::Data* d, const Rect32& bandBounds, const Rect32& content)
+        void RenderGutter(const Result::Data* d, const Physical::Rect& bandBounds, const Physical::Rect& content)
         {
             const TextCore::Layout* layout = d->Edit.Frame.Layout;
             const bool hasCols = d->GutterColumns && d->GutterColumnCount > 0;
             if (!layout || (!d->LineNumbers && !hasCols)) return;
 
-            i32 gutterRight = min(bandBounds.Right, content.Left + (i32)d->GutterWidth);
-            if (d->GutterWidth <= 0.0f && hasCols)
+            i32 gutterRight = min(bandBounds.Right, content.Left + d->GutterWidth);
+            if (d->GutterWidth <= 0 && hasCols)
             {
                 for (u32 i = 0; i < d->GutterColumnCount; i++)
                 {
-                    const GutterColumn& col = d->GutterColumns[i].Column;
-                    if (col.Side == GutterSide::LeftEdge && col.Width > 0)
-                        gutterRight = max(gutterRight, min(bandBounds.Right, bandBounds.Left + (i32)col.Width));
+                    const PlacedGutterColumn& placed = d->GutterColumns[i];
+                    if (placed.Column.Side == GutterSide::LeftEdge && placed.Width > 0)
+                        gutterRight = max(gutterRight, min(bandBounds.Right, bandBounds.Left + placed.Width));
                 }
             }
 
@@ -594,7 +604,7 @@ namespace UI::TextEditor
 
             const i32 drawTop = content.Top + (i32)floorf(scrollY);
             const i32 drawBottom = content.Bottom + (i32)ceilf(scrollY);
-            const Rect32 gutterBand = { bandBounds.Left, drawTop, gutterRight, drawBottom };
+            const Physical::Rect gutterBand = { bandBounds.Left, drawTop, gutterRight, drawBottom };
 
             const TextCore::Block block = TextCore::FrameBlock(d->Edit.Frame, content);
             u32 firstWrapped = 0;
@@ -613,12 +623,12 @@ namespace UI::TextEditor
                     const bool isLeftEdge = placed.Column.Side == GutterSide::LeftEdge;
                     if (isLeftEdge != leftEdgeOnly || !placed.Column.Draw) continue;
 
-                    Rect32 lane = { content.Left + (i32)placed.OffsetX, drawTop,
-                                    content.Left + (i32)(placed.OffsetX + (f32)placed.Column.Width), drawBottom };
+                    Physical::Rect lane = { content.Left + placed.OffsetX, drawTop,
+                                    content.Left + placed.OffsetX + placed.Width, drawBottom };
                     if (isLeftEdge)
                     {
                         lane.Left = bandBounds.Left;
-                        lane.Right = placed.Column.Width > 0 ? min(gutterRight, bandBounds.Left + (i32)placed.Column.Width) : gutterRight;
+                        lane.Right = placed.Width > 0 ? min(gutterRight, bandBounds.Left + placed.Width) : gutterRight;
                     }
 
                     GutterGeometry geom = { &block, lane };
@@ -641,8 +651,8 @@ namespace UI::TextEditor
 
             if (d->LineNumbers)
             {
-                const i32 numbersLeft = content.Left + (i32)d->NumbersLeftOffset;
-                const i32 numbersRight = content.Left + (i32)d->NumbersRightOffset;
+                const i32 numbersLeft = content.Left + d->NumbersLeftOffset;
+                const i32 numbersRight = content.Left + d->NumbersRightOffset;
                 for (u32 i = firstWrapped; i < lastWrapped; i++)
                 {
                     const u32 paragraph = layout->ParagraphAtLine(i);
@@ -650,7 +660,7 @@ namespace UI::TextEditor
                     {
                         SChar text[16] = {};
                         SStr_Format(text, S("%u"), paragraph + 1);
-                        Rect32 row = TextCore::LineRect(block, i);
+                        Physical::Rect row = TextCore::LineRect(block, i);
                         row.Left = numbersLeft;
                         row.Right = numbersRight;
                         Renderer::DrawString(SString_FromCStr(GetArena(), text), row, d->GutterColor, layout->Font,
@@ -676,9 +686,9 @@ namespace UI::TextEditor
             const Result::Data* d = EditorData(element);
             if (!d || !d->Edit.Frame.Layout) return;
 
-            const Rect32 content = element->Geometry.ContentRect;
-            const Rect32 fullWidth = element->Geometry.PaddingRect;
-            const Rect32 bandBounds = { fullWidth.Left, content.Top, fullWidth.Right, content.Bottom };
+            const Physical::Rect content = element->Geometry.ContentRect;
+            const Physical::Rect fullWidth = element->Geometry.PaddingRect;
+            const Physical::Rect bandBounds = { fullWidth.Left, content.Top, fullWidth.Right, content.Bottom };
 
             TextCore::PaintGapBands(d->Edit, bandBounds, content);
             TextCore::PaintLineBands(d->Edit, bandBounds, content);
@@ -694,7 +704,7 @@ namespace UI::TextEditor
             const TextCore::Layout* layout = TextCore::GetLayout(state->Edit);
             if (!data || !layout || !layout->LineCount || layout != data->Edit.Frame.Layout) return {};
 
-            const Rect32 rect = TextRect(viewport->Geometry.ContentRect, data->GutterWidth);
+            const Physical::Rect rect = TextRect(viewport->Geometry.ContentRect, data->GutterWidth);
             if (rect.Left >= rect.Right || rect.Top >= rect.Bottom) return {};
             TextCore::Block block = TextCore::FrameBlock(data->Edit.Frame, Internal::WindowRect(viewport, rect));
             block.Viewport = RectIntersection(block.Content, Internal::HitRect(viewport));
@@ -707,15 +717,15 @@ namespace UI::TextEditor
         return state ? state->View.Frame : ViewportInfo{};
     }
 
-    Opt<Rect32> CaretRect(const State* state, u32 offset)
+    Opt<Physical::Rect> CaretRect(const State* state, u32 offset)
     {
         const TextCore::Block block = WindowBlock(state);
         if (!block.Layout || offset > block.Layout->TextLength) return {};
         return TransformRect(TextCore::CaretRect(block, offset),
-            ScrollOffset{ -(i32)roundf(block.ScrollX), -(i32)roundf(block.ScrollY) });
+            Physical::Offset{ -(i32)roundf(block.ScrollX), -(i32)roundf(block.ScrollY) });
     }
 
-    Opt<u32> OffsetAtPoint(const State* state, Point32 point)
+    Opt<u32> OffsetAtPoint(const State* state, Physical::Point point)
     {
         return TextCore::OffsetAtPoint(WindowBlock(state), point);
     }
@@ -772,6 +782,7 @@ namespace UI::TextEditor
         TextCore::BeginEditFrame(&state->Session, state->Edit, true, options._ReadOnly, false, options._MaxLength);
         state->View.ScrollPastEnd = options._ScrollPastEnd;
         state->View.WrapText = options._WrapText;
+        state->View.FollowScale();
 
         const ElementText mergedText = IsComponentPart(id) ? options.Text : options.Text.WithDefaults(GetInheritedStyle().Text);
         const Renderer::FontSpec font = mergedText.ToFontSpec((u16)Theme::FontSize());
@@ -781,7 +792,7 @@ namespace UI::TextEditor
         if (resolvedLineHeight.IsSet())
         {
             const f32 naturalLineHeight = Renderer::MeasureFontMetrics(font).LineHeight;
-            lineHeightOverride = max(1.0f, ceilf(resolvedLineHeight.Resolve(naturalLineHeight, (f32)font.Size)));
+            lineHeightOverride = max(1.0f, ceilf(resolvedLineHeight.Resolve(naturalLineHeight, font.Size)));
         }
 
         ElementOptions defaults = Chrome::FieldFrame(options._Size, options._Style, options._Status)
@@ -818,9 +829,9 @@ namespace UI::TextEditor
 
         TextCore::LineMap lineMap = buildMap(layout);
 
-        f32 gutterWidth = 0.0f;
-        f32 numbersLeftOffset = 0.0f;
-        f32 numbersRightOffset = 0.0f;
+        i32 gutterWidth = 0;
+        i32 numbersLeftOffset = 0;
+        i32 numbersRightOffset = 0;
         PlacedGutterColumn* placedCols = nullptr;
         const u32 colCount = options._GutterColumns ? options._GutterColumnCount : 0;
         bool hasDedicatedCol = false;
@@ -829,30 +840,30 @@ namespace UI::TextEditor
             placedCols = SArena_PushArray<PlacedGutterColumn>(GetArena(), colCount);
             for (u32 i = 0; i < colCount; i++)
             {
-                placedCols[i] = { options._GutterColumns[i], 0.0f };
+                placedCols[i] = { options._GutterColumns[i], 0, ToPhysical(options._GutterColumns[i].Width) };
                 if (options._GutterColumns[i].Side != GutterSide::LeftEdge) hasDedicatedCol = true;
             }
         }
         const u16 defaultGutterPad = Sp(c_gutterGapDesign);
-        const u16 gutterLeftPad = options._GutterLeftPad.Or(defaultGutterPad);
-        const u16 gutterRightPad = options._GutterRightPad.Or(defaultGutterPad);
+        const u16 gutterLeftPad = ToPhysical(options._GutterLeftPad.Or(defaultGutterPad));
+        const u16 gutterRightPad = ToPhysical(options._GutterRightPad.Or(defaultGutterPad));
         if (options._LineNumbers || hasDedicatedCol)
         {
-            f32 cursorX = (f32)gutterLeftPad;
+            i32 cursorX = gutterLeftPad;
             bool hasBefore = false;
             u16 pendingGap = 0;
             for (u32 i = 0; i < colCount; i++)
             {
                 if (placedCols[i].Column.Side != GutterSide::BeforeNumbers) continue;
-                if (hasBefore) cursorX += (f32)pendingGap;
+                if (hasBefore) cursorX += ToPhysical(pendingGap);
                 placedCols[i].OffsetX = cursorX;
-                cursorX += (f32)placedCols[i].Column.Width;
+                cursorX += placedCols[i].Width;
                 pendingGap = placedCols[i].Column.Gap;
                 hasBefore = true;
             }
             if (options._LineNumbers)
             {
-                if (hasBefore) cursorX += (f32)pendingGap;
+                if (hasBefore) cursorX += ToPhysical(pendingGap);
                 u32 digits = 1;
                 for (u32 value = layout->ParagraphCount; value >= 10; value /= 10) digits++;
                 const u32 minDigits = min(max(1u, options._GutterMinDigits), 15u);
@@ -860,21 +871,21 @@ namespace UI::TextEditor
 
                 SChar sample[16] = {};
                 for (u32 i = 0; i < digits; i++) sample[i] = u'0';
-                const Size16 measured = Renderer::MeasureString(sample, digits, font);
+                const Physical::Size measured = Renderer::MeasureString(sample, digits, font);
                 numbersLeftOffset = cursorX;
-                cursorX += (f32)measured.Width;
+                cursorX += (i32)measured.Width;
                 numbersRightOffset = cursorX;
                 pendingGap = 0;
             }
             for (u32 i = 0; i < colCount; i++)
             {
                 if (placedCols[i].Column.Side != GutterSide::AfterNumbers) continue;
-                if (cursorX > (f32)gutterLeftPad) cursorX += (f32)max(pendingGap, placedCols[i].Column.Gap);
+                if (cursorX > gutterLeftPad) cursorX += ToPhysical(max(pendingGap, placedCols[i].Column.Gap));
                 pendingGap = 0;
                 placedCols[i].OffsetX = cursorX;
-                cursorX += (f32)placedCols[i].Column.Width;
+                cursorX += placedCols[i].Width;
             }
-            gutterWidth = cursorX + (f32)gutterRightPad;
+            gutterWidth = cursorX + gutterRightPad;
         }
 
         Result::Data* renderData = &outer.DataAs<Result>();
@@ -904,7 +915,7 @@ namespace UI::TextEditor
         contentOpts.Style.Cursor = Cursor::IBeam;
         contentOpts.Style.RenderBackground = RenderEditor;
         Element& content = MakeElement<ViewportResult>(S("__te_content"), contentOpts);
-        const Rect32 textRect = TextRect(content.Geometry.ContentRect, gutterWidth);
+        const Physical::Rect textRect = TextRect(content.Geometry.ContentRect, gutterWidth);
         state->View.Width = (f32)max(0, textRect.Right - textRect.Left);
 
         ConsumeScrollEvents(content.ID, scrollAxes, [&](const Event& evt, WheelDelta delta)

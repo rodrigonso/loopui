@@ -16,10 +16,11 @@ namespace UI::Popover
 
     namespace
     {
-        Opt<u16> PixelSize(const Opt<UI::Size>& size)
+        Opt<UI::Size> FixedSize(const Opt<UI::Size>& size)
         {
-            if (!size || size.Value.Kind != SizeKind::Pixels) return {};
-            return size.Value.Value;
+            if (!size) return {};
+            const UI::Size pixels = ToPhysical(*size);
+            return pixels.Kind == SizeKind::PhysicalPixels ? Opt<UI::Size>(pixels) : Opt<UI::Size>();
         }
     }
 
@@ -28,7 +29,7 @@ namespace UI::Popover
         return Begin(id, state, Overlay::ScreenRect(anchor.Box), options);
     }
 
-    Element& Begin(const SChar* id, State* state, Rect32 anchorRect, const Options& options)
+    Element& Begin(const SChar* id, State* state, Physical::Rect anchorRect, const Options& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const ElementOptions defaults =
@@ -38,12 +39,13 @@ namespace UI::Popover
         Overlay::FlyoutParams params = {};
         params.AnchorRect = anchorRect;
         params.Anchor = options._Side;
-        params.Width = PixelSize(options.Layout.Width);
-        params.Height = PixelSize(options.Layout.Height);
-        const u16 defaultMinWidth = params.Width ? min(*params.Width, Overlay::DefaultMinWidth()) : Overlay::DefaultMinWidth();
-        params.MinWidth = PixelSize(options.Layout.MinWidth).Or(defaultMinWidth);
-        params.MaxWidth = (u16)max((i32)params.MinWidth, (i32)PixelSize(options.Layout.MaxWidth).Or(Overlay::DefaultMaxWidth()));
-        params.MaxHeight = PixelSize(options.Layout.MaxHeight);
+        params.Width = FixedSize(options.Layout.Width);
+        params.Height = FixedSize(options.Layout.Height);
+        const u32 defaultMinWidth = ToPhysical(Overlay::DefaultMinWidth());
+        params.MinWidth = FixedSize(options.Layout.MinWidth).Or(SizePhysical(params.Width ? min((u32)params.Width->Value, defaultMinWidth) : defaultMinWidth));
+        const UI::Size maxWidth = FixedSize(options.Layout.MaxWidth).Or(ToPhysical(SizePixels(Overlay::DefaultMaxWidth())));
+        params.MaxWidth = SizePhysical(max((u32)params.MinWidth.Value, (u32)maxWidth.Value));
+        params.MaxHeight = FixedSize(options.Layout.MaxHeight);
         params.Gap = options._AnchorGap.Or(Sp(Theme::Spacing::XS));
         params.ViewportInset = Sp(Theme::Spacing::S);
         params.ScrollWhenConstrained = true;

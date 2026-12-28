@@ -31,15 +31,15 @@ namespace UI
         {
             DefaultRenderBackground(element);
             auto* d = &element->DataAs<ProgressBarResult>();
-            const Rect32 track = element->Geometry.BorderRect;
+            const Physical::Rect track = element->Geometry.BorderRect;
             const i32 w = track.Right - track.Left;
             const i32 h = track.Bottom - track.Top;
             if (w <= 0 || h <= 0) return;
 
             const u16 r = CapsuleCornerRadius(min(w, h));
-            Renderer::FillRect(track, Theme::GetColor(Theme::ColorToken::ControlTrack), r, r, r, r);
+            Renderer::FillRect(track, Theme::GetColor(Theme::ColorToken::ControlTrack), r);
 
-            Rect32 fill = track;
+            Physical::Rect fill = track;
             if (d->Indeterminate)
             {
                 const f32 segment = (f32)w * c_barSegment;
@@ -50,14 +50,14 @@ namespace UI
             else
             {
                 const f32 shown = Animation::To(&d->Shown, d->Value, Motion::State);
-                const i32 filled = (i32)(shown * (f32)w + 0.5f);
+                const i32 filled = (i32)RoundToPixel(shown * (f32)w);
                 if (filled <= 0) return;
                 fill.Right = track.Left + filled;
                 fill.Left = fill.Right - (filled > h ? filled : h);
             }
 
-            Renderer::PushClipRect(track, r, r, r, r);
-            Renderer::FillRect(fill, KindColor(d->Kind), r, r, r, r);
+            Renderer::PushClipRect(track, r);
+            Renderer::FillRect(fill, KindColor(d->Kind), r);
             Renderer::PopClipRect();
         }
 
@@ -65,14 +65,13 @@ namespace UI
         {
             DefaultRenderBackground(element);
             auto* d = &element->DataAs<ProgressRingResult>();
-            const Rect32 box = element->Geometry.ContentRect;
+            const Physical::Rect box = element->Geometry.ContentRect;
             const f32 w = (f32)(box.Right - box.Left);
             const f32 h = (f32)(box.Bottom - box.Top);
             const f32 dim = w < h ? w : h;
             if (dim <= 0.0f) return;
 
-            f32 thickness = (f32)d->Thickness;
-            if (thickness < 1.0f) thickness = 1.0f;
+            const f32 thickness = max(1.0f, (f32)ToPhysical(d->Thickness));
             const f32 radius = (dim - thickness) * 0.5f;
             if (radius <= 0.5f) return;
             const f32 cx = (f32)box.Left + w * 0.5f;

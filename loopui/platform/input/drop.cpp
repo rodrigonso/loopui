@@ -363,7 +363,7 @@ namespace Input::Internal::Drop
         NotePosted(posted);
     }
 
-    bool Feedback::PostDrop(Sink events, Point32 point, DropPayload* payload)
+    bool Feedback::PostDrop(Sink events, Physical::Point point, DropPayload* payload)
     {
         const bool hasData = payload->Kinds != 0;
         const bool posted = events.Drop(point.X, point.Y, payload);

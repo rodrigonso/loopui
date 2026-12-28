@@ -22,7 +22,7 @@ namespace UI
     {
         UI::Padding Padding = {};
         u16 Gap = 0;
-        u16 Height = 0;
+        Size Height = {};
         u16 CornerRadius = 0;
         u16 BorderWidth = 0;
     };
@@ -74,10 +74,10 @@ namespace UI
             ValidationState status = ValidationState::None, const ElementLayout& layout = {});
         ElementOptions Panel(Opt<ComponentSize> size = {});
 
-        Corners InnerCorners(const ElementOptionsData& surface);
+        Logical::Corners InnerCorners(const ElementOptionsData& surface);
         u16 ContentRadius(const Element& surface);
-        Padding SafePadding(Corners corners, Padding base = {});
-        Padding RowPadding(Corners corners, f32 height, u16 vertical = 0);
+        Padding SafePadding(Logical::Corners corners, Padding base = {});
+        Padding RowPadding(Logical::Corners corners, f32 height, u16 vertical = 0);
 
         struct RowRegion
         {

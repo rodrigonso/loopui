@@ -38,6 +38,7 @@ namespace UI::TextInput
     namespace
     {
         constexpr u16 c_minFieldWidthDesign = 120;
+        constexpr u16 c_caretRoom = 2;
 
         constexpr ComponentSize c_affixButtonSize = ComponentSize::Small;
         constexpr u16 c_affixDividerHeightDesign = 16;
@@ -87,6 +88,7 @@ namespace UI::TextInput
         f32 ScrollX = 0.0f;
         ScrollCore::LinearState ScrollY = {};
         f32 LastContentWidth = 0.0f;
+        f32 Scale = 0.0f;
         TextCore::EditSession Session = {};
         u8 Revealed : 1 = false;
 
@@ -205,8 +207,7 @@ namespace UI::TextInput
                 contentWidth = (f32)Renderer::MeasureString(placeholder, (u32)SStr_Length(placeholder), font).Width;
             }
 
-            f32 width = ceilf(max(contentWidth, 0.0f)) + 2.0f;
-            return SizePixels((u16)(width > (f32)UINT16_MAX ? (f32)UINT16_MAX : width));
+            return SizePhysical((u32)ceilf(max(contentWidth, 0.0f)) + ToPhysical(c_caretRoom));
         }
 
         u16 TextAreaHeight(const TextCore::Layout* layout, u16 lineHeight, u16 minLines, u16 maxLines)
@@ -296,7 +297,7 @@ namespace UI::TextInput
             }
             const u16 textAreaHeight = TextAreaHeight(layout, lineHeight, frame.MinLines, frame.MaxLines);
             const f32 maxScrollY = MaxScrollY(layout, (f32)textAreaHeight, multiline);
-            textAreaOpts.Layout.Height = SizePixels(textAreaHeight);
+            textAreaOpts.Layout.Height = SizePhysical(textAreaHeight);
             textAreaOpts.Style.RenderBackground = RenderTextArea;
             if (maxScrollY > 0.0f) textAreaOpts.Layout.Overflow = Overflow::Scroll;
             Element& textArea = MakeElement<TextAreaResult>(S("__text_input_text_area"), textAreaOpts);
@@ -425,6 +426,10 @@ namespace UI::TextInput
 
         bool fitToText = options.Layout.Width.Set && options.Layout.Width.Value.Kind == SizeKind::Fit;
 
+        const f32 scaleChange = UI::Internal::TakeScaleChange(&state->Scale);
+        state->ScrollX *= scaleChange;
+        state->LastContentWidth *= scaleChange;
+        ScrollCore::Rescale(&state->ScrollY, scaleChange);
         f32 wrapWidth = (multiline && options._WrapText && !fitToText) ? state->LastContentWidth : 0.0f;
 
         ElementOptions defaults = Chrome::FieldFrame(size, options._Style, options._Status, options.Layout)
@@ -458,8 +463,8 @@ namespace UI::TextInput
             {
                 const Icons::Icon measured = trailingLayoutIcon ? trailingLayoutIcon : options._LeadingButton;
                 const AffixFit fit = FitAffixButton(measured, fontSize, size, c_affixButtonSize);
-                padding.Top = padding.Bottom = fit.FieldPadV;
-                affixButtonPadding = fit.Button;
+                padding.Top = padding.Bottom = fit.Field;
+                affixButtonPadding = Padding(fit.Button);
             }
             if (options._LeadingButton) padding.Left = AffordanceInset(size);
             if (trailingButton) padding.Right = AffordanceInset(size);
@@ -572,7 +577,7 @@ namespace UI::TextInput
         TextCore::State* edit = state->Edit;
 
         ElementResult containerResult = EndContainer();
-        const u32 prevPerfScope = Perf::SetScope(container.PerfPlace);
+        const u32 prevPerfScope = Perf::SetScope(container.State.PerfPlace);
 
         f32 contentWidth = (f32)(textArea.Geometry.ContentRect.Right - textArea.Geometry.ContentRect.Left);
         f32 contentHeight = (f32)(textArea.Geometry.ContentRect.Bottom - textArea.Geometry.ContentRect.Top);
@@ -629,7 +634,7 @@ namespace UI::TextInput
         }
         Perf::SetScope(prevPerfScope);
         u16 textAreaHeight = TextAreaHeight(layout, frame.LineHeight, frame.MinLines, frame.MaxLines);
-        textArea.Layout.Height = SizePixels(textAreaHeight);
+        textArea.Layout.Height = SizePhysical(textAreaHeight);
         contentHeight = (f32)textAreaHeight;
 
         bool wraps = (multiline && frame.WrapWidth > 0.0f) || frame.FitToText;

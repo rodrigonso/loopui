@@ -725,16 +725,18 @@ namespace Automation
             *identity = Keep(Field(target, S("elementId")));
             return true;
         }
-        Point32 Physical(Point32 logical)
+        constexpr f64 c_reportingError = 0.01;
+        f64 Reported(f64 logical) { return round(logical * 1000.0) / 1000.0; }
+        Physical::Point PhysicalAt(Logical::Point logical)
         {
             const f64 scale = Number(Root(), S("scale"));
-            return { (i32)(logical.X * scale), (i32)(logical.Y * scale) };
+            return { (i32)floor(logical.X * scale + c_reportingError), (i32)floor(logical.Y * scale + c_reportingError) };
         }
-        bool Move(Point32 logical)
+        bool Move(Logical::Point logical)
         {
             Event event = {};
             event.Kind = EventKind::MouseMove;
-            event.Position = Physical(logical);
+            event.Position = PhysicalAt(logical);
             return Push(event);
         }
         bool Button(Input::PointerButton button, bool down, u16 modifiers)
@@ -753,11 +755,11 @@ namespace Automation
             return true;
         }
 
-        Json::Value Point(Point32 point)
+        Json::Value Point(Logical::Point point)
         {
             Json::Value value = Object();
-            Set(&value, S("x"), Json::MakeNumber(point.X));
-            Set(&value, S("y"), Json::MakeNumber(point.Y));
+            Set(&value, S("x"), Json::MakeNumber(Reported(point.X)));
+            Set(&value, S("y"), Json::MakeNumber(Reported(point.Y)));
             return value;
         }
 
@@ -784,13 +786,13 @@ namespace Automation
             {
                 const f64 need = fmin(elMax - clipMax, elMin - clipMin);
                 const f64 room = fmax(0.0, overflow - pos);
-                return room > 0 ? (i32)ceil(fmin(need, room)) : 0;
+                return (i32)ceil(fmin(need, room) - c_reportingError);
             }
             if (elMin < clipMin && elMax < clipMax)
             {
                 const f64 need = fmax(elMin - clipMin, elMax - clipMax);
                 const f64 room = fmax(0.0, pos);
-                return room > 0 ? (i32)floor(fmax(need, -room)) : 0;
+                return (i32)floor(fmax(need, -room) + c_reportingError);
             }
             return 0;
         }
@@ -848,9 +850,9 @@ namespace Automation
             ScrollAdjustment adj;
             if (!FindScrollAdjustment(element, &adj)) return;
             Detail(S("scrollTarget"), Describe(adj.Ancestor));
-            Detail(S("scrollDelta"), Point({ adj.DeltaX, adj.DeltaY }));
+            Detail(S("scrollDelta"), Point({ (f32)adj.DeltaX, (f32)adj.DeltaY }));
         }
-        const SChar* AimPoint(const Json::Value* element, Point32* point, const Point32* offset = nullptr)
+        const SChar* AimPoint(const Json::Value* element, Logical::Point* point, const Logical::Point* offset = nullptr)
         {
             if (Flag(Field(element, S("behavior")), S("disabled"))) return S("disabled_target");
             for (auto* ancestor = element; ancestor; ancestor = VisualParent(ancestor))
@@ -871,8 +873,8 @@ namespace Automation
                 Detail(S("hit"), Copy(hit));
                 return S("outside_target");
             }
-            const Point32 within = offset ? *offset : Point32{ (i32)width / 2, (i32)height / 2 };
-            *point = { (i32)Number(hit, S("x")) + within.X, (i32)Number(hit, S("y")) + within.Y };
+            const Logical::Point within = offset ? *offset : Logical::Point{ (f32)floor(width / 2), (f32)floor(height / 2) };
+            *point = { (f32)Number(hit, S("x")) + within.X, (f32)Number(hit, S("y")) + within.Y };
             return nullptr;
         }
         const SChar* Routed(const SChar* purpose, const Json::Value& identity)
@@ -887,15 +889,15 @@ namespace Automation
             Detail(S("blockedBy"), Describe(hit));
             return S("blocked_target");
         }
-        bool Aim(const Json::Value& identity, const SChar* purpose, Point32* at = nullptr, const Point32* offset = nullptr)
+        bool Aim(const Json::Value& identity, const SChar* purpose, Logical::Point* at = nullptr, const Logical::Point* offset = nullptr)
         {
-            Point32 aimed = {};
+            Logical::Point aimed = {};
             u32 restingFrames = 0;
             for (u32 attempt = 0; attempt < 5; ++attempt)
             {
                 const auto* target = ByIdentity(&identity);
                 if (!target) return Fail(S("missing_target"));
-                Point32 point;
+                Logical::Point point;
                 if (const auto* error = AimPoint(target, &point, offset)) return Fail(error);
                 if (attempt && point.X == aimed.X && point.Y == aimed.Y)
                 {
@@ -922,17 +924,18 @@ namespace Automation
             const auto* hit = GeometryBox(element, S("hit"));
             return Number(hit, S("width")) <= 0 || Number(hit, S("height")) <= 0;
         }
-        bool PointIn(Point32 point, const Json::Value* box)
+        bool PointIn(Logical::Point point, const Json::Value* box)
         {
             const f64 x = Number(box, S("x")), y = Number(box, S("y"));
-            return point.X >= x && point.Y >= y && point.X < x + Number(box, S("width")) && point.Y < y + Number(box, S("height"));
+            const f64 px = Reported(point.X), py = Reported(point.Y);
+            return px >= x && py >= y && px < x + Number(box, S("width")) && py < y + Number(box, S("height"));
         }
         bool Press(const Json::Value& identity, Input::PointerButton button = Input::PointerButton::Left, u32 count = 1, u16 modifiers = 0,
-            const Point32* offset = nullptr, bool* activated = nullptr)
+            const Logical::Point* offset = nullptr, bool* activated = nullptr)
         {
-            Point32 at = {};
+            Logical::Point at = {};
             if (!Aim(identity, S("press"), &at, offset)) return false;
-            NotifyInput({ .Kind = ActionKind::Click, .Modifiers = modifiers, .Click = { at, button, count } }, &identity);
+            NotifyInput({ .Kind = ActionKind::Click, .Modifiers = modifiers, .Click = { PhysicalAt(at), button, count } }, &identity);
             const Json::Value from = Copy(GeometryBox(ByIdentity(&identity), S("hit")));
             for (u32 i = 0; i < count; ++i)
             {
@@ -1134,16 +1137,17 @@ namespace Automation
             if (!target || !Field(target, S("scroll")) || Equal(routed, &identity)) return true;
 
             const auto* hit = GeometryBox(target, S("hit"));
-            const i32 w = hit ? (i32)Number(hit, S("width")) : 0;
-            const i32 h = hit ? (i32)Number(hit, S("height")) : 0;
+            const f32 w = hit ? floorf((f32)Number(hit, S("width"))) : 0;
+            const f32 h = hit ? floorf((f32)Number(hit, S("height"))) : 0;
             if (w <= 0 || h <= 0) return true;
-            const i32 mx = w > 8 ? 4 : w / 4;
-            const i32 my = h > 8 ? 4 : h / 4;
-            const Point32 margins[] = {
-                { mx, my }, { mx, h / 2 }, { w / 2, my }, { mx, h - 1 - my },
-                { w / 2, h - 1 - my }, { w - 1 - mx, my }, { w - 1 - mx, h / 2 }, { w - 1 - mx, h - 1 - my },
+            const f32 mx = w > 8 ? 4 : floorf(w / 4);
+            const f32 my = h > 8 ? 4 : floorf(h / 4);
+            const f32 midX = floorf(w / 2), midY = floorf(h / 2);
+            const Logical::Point margins[] = {
+                { mx, my }, { mx, midY }, { midX, my }, { mx, h - 1 - my },
+                { midX, h - 1 - my }, { w - 1 - mx, my }, { w - 1 - mx, midY }, { w - 1 - mx, h - 1 - my },
             };
-            for (const Point32& offset : margins)
+            for (const Logical::Point& offset : margins)
             {
                 if (Aim(identity, S("scroll"), nullptr, &offset) && Equal(Field(Pointer(), S("scroll")), &identity))
                     return true;
@@ -1156,6 +1160,12 @@ namespace Automation
         bool Scroll(const Json::Value& identity, Input::ScrollDelta delta, u16 modifiers)
         {
             if (!AimScroll(identity)) return false;
+            if (delta.Unit == Input::ScrollUnit::Pixel)
+            {
+                const f32 scale = (f32)Number(Root(), S("scale"));
+                delta.X = ToPhysical(delta.X, scale);
+                delta.Y = ToPhysical(delta.Y, scale);
+            }
             NotifyInput({ .Kind = ActionKind::Scroll, .Modifiers = modifiers, .Scroll = delta }, &identity);
             return Push(Input::Internal::ScrollEvent(delta, modifiers)) && Step() && Follow();
         }
@@ -1165,7 +1175,7 @@ namespace Automation
             action.Kind = ActionKind::ScrollIntoView;
             NotifyInput(action, &identity);
             bool scrolled = false;
-            i32 totalX = 0, totalY = 0;
+            f64 totalX = 0, totalY = 0;
             for (u32 pass = 0; pass < 16; ++pass)
             {
                 const auto* el = ByIdentity(&identity);
@@ -1198,8 +1208,8 @@ namespace Automation
                 const f64 afterY = Number(afterScroll, S("y"));
                 if (fabs(afterX - beforeX) < 0.5 && fabs(afterY - beforeY) < 0.5) break;
                 scrolled = true;
-                totalX += (i32)llround(afterX - beforeX);
-                totalY += (i32)llround(afterY - beforeY);
+                totalX += afterX - beforeX;
+                totalY += afterY - beforeY;
             }
 
             const auto* finalEl = ByIdentity(&identity);
@@ -1211,7 +1221,7 @@ namespace Automation
             }
 
             Set(&g->Result, S("scrolled"), Json::MakeBool(scrolled));
-            Set(&g->Result, S("delta"), Point({ totalX, totalY }));
+            Set(&g->Result, S("delta"), Point({ (f32)totalX, (f32)totalY }));
             return true;
         }
 
@@ -1405,7 +1415,7 @@ namespace Automation
         }
 
         const Json::Value* Target(const Command& c) { return Json::IsNull(&c.Target) ? nullptr : &c.Target; }
-        const Point32* AimOffset(const Command& c) { return c.HasAimOffset ? &c.AimOffset : nullptr; }
+        const Logical::Point* AimOffset(const Command& c) { return c.HasAimOffset ? &c.AimOffset : nullptr; }
 
         bool UserActiveError()
         {
@@ -1481,7 +1491,7 @@ namespace Automation
             return true;
         }
 
-        bool Region(const Json::Value* selector, const SChar* box, Rect32* region)
+        bool Region(const Json::Value* selector, const SChar* box, Physical::Rect* region)
         {
             *region = { 0, 0, 1 << 30, 1 << 30 };
             if (!selector) return true;
@@ -1491,24 +1501,21 @@ namespace Automation
             const auto* rect = GeometryBox(target, box);
             const f64 x = Number(rect, S("x"));
             const f64 y = Number(rect, S("y"));
-            const i32 frameWidth = (i32)(Number(Root(), S("width")) * scale + 0.5);
-            const i32 frameHeight = (i32)(Number(Root(), S("height")) * scale + 0.5);
-            i32 left = (i32)floor(x * scale), top = (i32)floor(y * scale);
-            i32 right = (i32)ceil((x + Number(rect, S("width"))) * scale), bottom = (i32)ceil((y + Number(rect, S("height"))) * scale);
-            if (left < 0) left = 0;
-            if (top < 0) top = 0;
-            if (right > frameWidth) right = frameWidth;
-            if (bottom > frameHeight) bottom = frameHeight;
-            if (right <= left || bottom <= top)
+            const Physical::Size frame = Host::GetEnvironment(g->Host).Viewport;
+            const Physical::Rect bounds = {
+                (i32)lround(x * scale), (i32)lround(y * scale),
+                (i32)lround((x + Number(rect, S("width"))) * scale), (i32)lround((y + Number(rect, S("height"))) * scale)
+            };
+            *region = RectIntersection(bounds, { 0, 0, (i32)frame.Width, (i32)frame.Height });
+            if (region->Right <= region->Left || region->Bottom <= region->Top)
             {
                 DescribeClipped(target);
                 return Fail(S("clipped_target"));
             }
-            *region = { left, top, right, bottom };
             return true;
         }
 
-        bool Capture(Rect32* region, Image::Pixels* pixels)
+        bool Capture(Physical::Rect* region, Image::Pixels* pixels)
         {
             if (Closed()) return FailFatal(S("app_closed"));
             SArena_Reset(g->PixelArena);
@@ -1537,7 +1544,7 @@ namespace Automation
             return true;
         }
 
-        void Include(Rect32* bounds, i32 x, i32 y)
+        void Include(Physical::Rect* bounds, i32 x, i32 y)
         {
             if (bounds->Right <= bounds->Left)
             {
@@ -1558,17 +1565,14 @@ namespace Automation
                 && FileSystem::Internal::NativeWriteEntireFileAtomic(path, png, size);
         }
 
-        Json::Value LogicalBounds(const Rect32& bounds)
+        Json::Value LogicalBounds(const Physical::Rect& bounds)
         {
             if (bounds.Right <= bounds.Left) return Json::MakeNull();
-            const f64 scale = Number(Root(), S("scale"));
-            const f64 left = floor(bounds.Left / scale);
-            const f64 top = floor(bounds.Top / scale);
             auto result = Object();
-            Set(&result, S("x"), Json::MakeNumber(left));
-            Set(&result, S("y"), Json::MakeNumber(top));
-            Set(&result, S("width"), Json::MakeNumber(ceil(bounds.Right / scale) - left));
-            Set(&result, S("height"), Json::MakeNumber(ceil(bounds.Bottom / scale) - top));
+            Set(&result, S("x"), UI::CaptureLength(bounds.Left));
+            Set(&result, S("y"), UI::CaptureLength(bounds.Top));
+            Set(&result, S("width"), UI::CaptureLength(bounds.Right - bounds.Left));
+            Set(&result, S("height"), UI::CaptureLength(bounds.Bottom - bounds.Top));
             return result;
         }
 
@@ -1743,13 +1747,13 @@ namespace Automation
             {
                 const auto* value = data.Child(position).Value();
                 if (!value) return;
-                const i32 axis = (i32)Json::AsNumber(value);
-                const Point32 center = {
-                    (i32)Number(content, S("x")) + (vertical ? (i32)Number(content, S("width")) / 2 : axis),
-                    (i32)Number(content, S("y")) + (vertical ? axis : (i32)Number(content, S("height")) / 2)
+                const f64 axis = Json::AsNumber(value);
+                const Logical::Point center = {
+                    (f32)(Number(content, S("x")) + (vertical ? Number(content, S("width")) / 2 : axis)),
+                    (f32)(Number(content, S("y")) + (vertical ? axis : Number(content, S("height")) / 2))
                 };
                 if (PointIn(center, hit))
-                    Set(result, offset, Point({ center.X - (i32)Number(hit, S("x")), center.Y - (i32)Number(hit, S("y")) }));
+                    Set(result, offset, Point({ floorf(center.X - (f32)Number(hit, S("x"))), floorf(center.Y - (f32)Number(hit, S("y"))) }));
             };
             thumb(S("thumbPosition"), S("thumbOffset"));
             thumb(S("lowPosition"), S("lowOffset"));
@@ -1899,19 +1903,18 @@ namespace Automation
 
         void InkAt(const Command& c)
         {
-            const f64 scale = Number(Root(), S("scale"));
-            const i32 x = (i32)floor((c.Point.X + 0.5) * scale), y = (i32)floor((c.Point.Y + 0.5) * scale);
-            Rect32 region = { x, y, x + 1, y + 1 };
+            const Physical::Point at = PhysicalAt(c.Point);
+            Physical::Rect region = { at.X, at.Y, at.X + 1, at.Y + 1 };
             Image::Pixels frame;
             if (!Capture(&region, &frame)) return;
-            Set(&g->Result, S("x"), Json::MakeNumber(c.Point.X));
-            Set(&g->Result, S("y"), Json::MakeNumber(c.Point.Y));
+            Set(&g->Result, S("x"), Json::MakeNumber(Reported(c.Point.X)));
+            Set(&g->Result, S("y"), Json::MakeNumber(Reported(c.Point.Y)));
             Set(&g->Result, S("color"), ColorText(frame.Data));
         }
 
         void CompareScreenshot(const Command& c)
         {
-            Rect32 region;
+            Physical::Rect region;
             Image::Pixels frame;
             SChar diffPath[c_maxPath];
             if (!Region(Target(c), S("border"), &region) || !ImagePath(c.Out, S("diff"), diffPath) || !Capture(&region, &frame)) return;
@@ -1948,7 +1951,7 @@ namespace Automation
             }
             Image::Pixels diff = { frame.Width, frame.Height, frame.Width * 4, nullptr };
             diff.Data = (byte*)SArena_AllocRaw(g->PixelArena, (size_t)diff.Stride * diff.Height, 16);
-            Rect32 bounds = {};
+            Physical::Rect bounds = {};
             u32 different = 0;
             for (u32 row = 0; row < frame.Height; ++row)
                 for (u32 column = 0; column < frame.Width; ++column)
@@ -2802,7 +2805,7 @@ namespace Automation
                 CompareScreenshot(c);
                 return;
             }
-            Rect32 region;
+            Physical::Rect region;
             Image::Pixels frame;
             SChar path[c_maxPath];
             if (!Region(Target(c), S("border"), &region) || !ImagePath(c.Out, S("screenshot"), path) || !Capture(&region, &frame)) return;
@@ -2824,7 +2827,7 @@ namespace Automation
                 InkAt(c);
                 return;
             }
-            Rect32 region;
+            Physical::Rect region;
             Image::Pixels frame;
             if (!Region(Target(c), S("content"), &region) || !Capture(&region, &frame)) return;
             const u32 edgeCount = frame.Width > 2 && frame.Height > 2 ? 2 * (frame.Width + frame.Height) - 4 : frame.Width * frame.Height;
@@ -2846,7 +2849,7 @@ namespace Automation
                 }
                 start = end;
             }
-            Rect32 bounds = {};
+            Physical::Rect bounds = {};
             for (u32 y = 0; y < frame.Height; ++y)
                 for (u32 x = 0; x < frame.Width; ++x)
                     if (!Similar(PixelAt(frame, x, y), (const byte*)&background, (i32)c.Tolerance))
@@ -2867,9 +2870,9 @@ namespace Automation
         void HoverCommand(const Command& c)
         {
             Json::Value identity;
-            Point32 at;
+            Logical::Point at;
             if (!ResolvePointerTarget(&c.Target, &identity) || !Aim(identity, S("hover"), &at, AimOffset(c))) return;
-            NotifyInput({ .Kind = ActionKind::Hover, .Hover = { at } }, &identity);
+            NotifyInput({ .Kind = ActionKind::Hover, .Hover = { PhysicalAt(at) } }, &identity);
             Follow();
         }
 
@@ -2878,14 +2881,14 @@ namespace Automation
             constexpr i32 c_dragSteps = 8;
             Json::Value sourceIdentity;
             if (!ResolvePointerTarget(&c.Target, &sourceIdentity)) return;
-            Point32 to = {};
+            Logical::Point to = {};
             if (!Json::IsNull(&c.Destination))
             {
                 const auto* target = Resolve(&c.Destination);
                 if (!target) return;
                 if (const auto* error = AimPoint(target, &to)) return (void)Fail(error);
             }
-            Point32 from = {};
+            Logical::Point from = {};
             if (!Aim(sourceIdentity, S("press"), &from, AimOffset(c))) return;
             if (Json::IsNull(&c.Destination)) to = { from.X + c.Offset.X, from.Y + c.Offset.Y };
             if (to.X < 0 || to.Y < 0 || to.X >= (i32)Number(Root(), S("width")) || to.Y >= (i32)Number(Root(), S("height")))
@@ -2893,7 +2896,7 @@ namespace Automation
                 Detail(S("to"), Point(to));
                 return (void)Fail(S("outside_frame"));
             }
-            NotifyInput({ .Kind = ActionKind::Drag, .Modifiers = c.Modifiers, .Drag = { from, to } }, &sourceIdentity);
+            NotifyInput({ .Kind = ActionKind::Drag, .Modifiers = c.Modifiers, .Drag = { PhysicalAt(from), PhysicalAt(to) } }, &sourceIdentity);
             if (!Button(Input::PointerButton::Left, true, c.Modifiers) || !Step()) return;
             for (i32 i = 1; i <= c_dragSteps; ++i)
                 if (!Move({ from.X + (to.X - from.X) * i / c_dragSteps, from.Y + (to.Y - from.Y) * i / c_dragSteps }) || !Step()) return;
@@ -2931,14 +2934,14 @@ namespace Automation
                 return;
             }
             const Json::Value identity = Keep(Field(aimed, S("elementId")));
-            Point32 at = {};
+            Logical::Point at = {};
             if (const auto* error = AimPoint(aimed, &at, AimOffset(c)))
             {
                 Input::Internal::Drop::Release(payload);
                 return (void)Fail(error);
             }
             if (carries) g->HeldDrop = payload;
-            const Point32 physical = Physical(at);
+            const Physical::Point physical = PhysicalAt(at);
             EventQueue::Queue* events = Host::GetEvents(g->Host);
             if (!g->Dragging) EventQueue::Sink(events).DropEnter(physical.X, physical.Y, Input::Internal::Drop::Summarize(g->HeldDrop));
             else EventQueue::Sink(events).DropMove(physical.X, physical.Y);
@@ -3053,7 +3056,7 @@ namespace Automation
             Event event = {};
             event.Kind = c.TouchKind;
             event.TouchId = c.TouchId;
-            event.Position = Physical(c.Point);
+            event.Position = PhysicalAt(c.Point);
             event.Modifiers = c.Modifiers;
             if (!Push(event) || !Step()) return;
             if (c.TouchKind == EventKind::TouchUp) ReportActivated(UI::Internal::ClickedElement(Input::PointerButton::Left).IsValid());

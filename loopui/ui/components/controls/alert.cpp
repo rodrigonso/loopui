@@ -62,8 +62,8 @@ namespace UI::Alert
 
         const u16 textPadV = (u16)(metrics.Padding.Top + metrics.Gap);
         const bool trailing = custom || hasAction || options._Dismissible;
-        const u16 firstRow = trailing ? metrics.Height : lineHeight;
-        const u16 lineInset = firstRow > lineHeight ? (u16)((firstRow - lineHeight) / 2) : (u16)0;
+        const u16 firstRow = trailing ? (u16)metrics.Height.Value : lineHeight;
+        const u16 lineInset = firstRow > lineHeight ? (u16)ToLogical((firstRow - lineHeight) / 2) : (u16)0;
         const u16 padV = textPadV > lineInset + Sp(Theme::Spacing::XS) ? (u16)(textPadV - lineInset) : Sp(Theme::Spacing::XS);
         const u16 padH = (u16)(metrics.Padding.Left + metrics.Gap);
         const u16 radius = banner ? (u16)0 : PanelCornerRadius(size);
@@ -92,7 +92,7 @@ namespace UI::Alert
             IconOptions{}
                 .FontColor(kindColor)
                 .FontSize((u16)Em(Theme::Type::Large))
-                .Height(SizePixels(lineHeight))
+                .Height(SizePhysical(lineHeight))
                 .Margin(Margin(lineInset, 0, 0, 0))
                 .FlexShrink(0));
 

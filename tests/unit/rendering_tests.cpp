@@ -29,7 +29,7 @@ namespace UnitTests
     {
         using Windowing::Internal::ResizeSync;
         Windowing::Internal::WindowState window;
-        const Size32 size = { 640, 480 };
+        const Physical::Size size = { 640, 480 };
         window.Metrics.ClientSize = size;
         window.Metrics.Token.Resize = 3;
         Expect(!window.BeginResizeWaitLocked(), "startup does not block on an inactive renderer");
@@ -150,31 +150,31 @@ namespace UnitTests
         const Color white(0xffffff);
         Internal::OpaqueFillRange panel, child;
         Internal::PushOpaqueFillScope(panel);
-        PushClipRect({ 10, 10, 120, 100 }, 12, 12, 12, 12);
-        FillRect({ 0, 0, 100, 100 }, white, 16, 16, 16, 16);
+        PushClipRect({ 15, 15, 180, 150 }, 18);
+        FillRect({ 0, 0, 150, 150 }, white, 24);
         PopClipRect();
 
         Internal::PushOpaqueFillScope(child);
-        FillRect({ 0, 0, 200, 200 }, Color(0, 0, 0, 128));
-        const Rect32 interior = { 30, 30, 120, 60 };
+        FillRect({ 0, 0, 300, 300 }, Color(0, 0, 0, 128));
+        const Physical::Rect interior = { 30, 30, 120, 60 };
         Expect(DrawListTextAntialiasing(true, interior) == TextAntialiasing::ClearType, "a covered clip resolves the whole text draw");
         Expect(DrawListTextAntialiasing(false, interior) == TextAntialiasing::Grayscale, "scaled text still uses grayscale");
         Expect(DrawListTextAntialiasing(true, { 0, 0, 120, 60 }) == TextAntialiasing::Adaptive, "partial coverage needs run bounds");
         Expect(!DrawListIsOpaque({ 12, 45, 24, 55 }), "the fill's original scissor still applies");
         Expect(!DrawListIsOpaque({ 15, 15, 22, 24 }), "rounded clip edges are not opaque");
         Expect(!DrawListIsOpaque({ 144, 144, 150, 150 }), "rounded fill edges are not opaque");
-        FillRect({ 120, 0, 160, 40 }, white);
-        const Rect32f childBounds = { 200, 10, 225, 45 };
+        FillRect({ 180, 0, 240, 60 }, white);
+        const Physical::RectF childBounds = { 200, 10, 225, 45 };
         Expect(DrawListIsOpaque(childBounds) && DrawListIsOpaque(PhysicalBounds(interior)), "a child fill keeps its parent's coverage");
         Internal::PopOpaqueFillScope(child);
         Expect(!DrawListIsOpaque(childBounds), "child coverage does not escape the paint scope");
         Internal::PopOpaqueFillScope(panel);
 
         PushOpacity(0.5f);
-        FillRect({ 0, 0, 400, 360 }, white);
+        FillRect({ 0, 0, 600, 540 }, white);
         PopOpacity();
         Expect(DrawListTextAntialiasing(true, interior) == TextAntialiasing::Grayscale, "inherited opacity prevents a guarantee");
-        FillRect({ 0, 0, 400, 360 }, white, 16, 16, 16, 16);
+        FillRect({ 0, 0, 600, 540 }, white, 24);
         Expect(DrawListIsOpaque({ 30, 30, 520, 440 }), "split fills retain opaque interiors");
         Internal::ShutdownFrameState();
     }
@@ -245,7 +245,7 @@ namespace UnitTests
     struct PathMesh
     {
         u32 Capacity;
-        Rect32 Clip;
+        Physical::Rect Clip;
         SArray<Renderer::PathInternal::MeshVertex> Vertices = {};
         SArray<u32> Indices = {};
 
@@ -254,7 +254,7 @@ namespace UnitTests
             Vertices = SArray_Make<Renderer::PathInternal::MeshVertex>(g_arena, Capacity);
             Indices = SArray_Make<u32>(g_arena, Capacity * 2);
             Renderer::PathInternal::MeshWriter writer(&Vertices, &Indices);
-            return Renderer::PathInternal::Tessellate(g_arena, view, style, Matrix3x2{}, 1.0f, 1.0f, Clip, &writer, snap);
+            return Renderer::PathInternal::Tessellate(g_arena, view, style, Matrix3x2{}, 1.0f, Clip, &writer, snap);
         }
     };
 

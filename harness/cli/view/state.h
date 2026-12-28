@@ -59,7 +59,7 @@ namespace Harness::Cli::ViewApp
         f32 PanX = 0.0f;
         f32 PanY = 0.0f;
         bool PanDragging = false;
-        Point32 PanDragAnchor = {};
+        Physical::Point PanDragAnchor = {};
         f32 PanDragStartX = 0.0f;
         f32 PanDragStartY = 0.0f;
         UI::Input::ActionHandle ActionZoomIn = {};

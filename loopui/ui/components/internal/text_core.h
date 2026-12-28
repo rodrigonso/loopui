@@ -43,7 +43,7 @@ namespace UI::TextCore
     const SChar* RunText(const Run& run);
     u32 RunLength(const Run& run);
 
-    void Draw(const PreparedRange* range, Rect32 rect, Color color,
+    void Draw(const PreparedRange* range, Physical::Rect rect, Color color,
         Renderer::TextAlign align = Renderer::TextAlign::MiddleLeft,
         Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible, u8 decorations = Renderer::TextDecoration_None,
         Opt<Color> decorationColor = {}, f32 decorationThickness = 0.0f);
@@ -196,7 +196,7 @@ namespace UI::TextCore
         void* Context = nullptr;
         void (*Update)(void* context, f32 wrapWidth) = nullptr;
         void (*Resolve)(void* context, const ParagraphText& paragraph, SArena* arena, ParagraphStyle* style) = nullptr;
-        u32 (*OffsetInRow)(void* context, const Block& block, u32 row, Point32 point) = nullptr;
+        u32 (*OffsetInRow)(void* context, const Block& block, u32 row, Physical::Point point) = nullptr;
     };
     void SetStyleProvider(State* state, const StyleProvider& provider);
     u32 ParagraphAt(State* state, u32 offset);
@@ -255,8 +255,8 @@ namespace UI::TextCore
     struct Block
     {
         const Layout* Layout = nullptr;
-        Rect32 Content = {};
-        Rect32 Viewport = {};
+        Physical::Rect Content = {};
+        Physical::Rect Viewport = {};
         i32 Top = 0;
         u32 FirstLine = 0;
         u32 LineCount = 0;
@@ -352,19 +352,19 @@ namespace UI::TextCore
     void FlattenSpans(SArena* arena, u32 rangeStart, u32 rangeEnd, const Renderer::FontSpec& baseFont,
         Opt<Color> defaultLinkColor, const SpanInput* spans, u32 spanCount, bool collectStyles, FlattenedSpans* out);
 
-    Block PlaceBlock(const Layout* layout, const Rect32& content, f32 lineHeight, Renderer::TextAlign align,
-        const Rect32* viewport = nullptr, u32 maxLines = 0);
+    Block PlaceBlock(const Layout* layout, const Physical::Rect& content, f32 lineHeight, Renderer::TextAlign align,
+        const Physical::Rect* viewport = nullptr, u32 maxLines = 0);
     i32 RowTop(const Block& block, i64 visualRow);
-    Rect32 LineRect(const Block& block, u32 lineIndex);
-    Rect32 CaretRect(const Block& block, u32 index, const PreparedLines* prepared = nullptr);
+    Physical::Rect LineRect(const Block& block, u32 lineIndex);
+    Physical::Rect CaretRect(const Block& block, u32 index, const PreparedLines* prepared = nullptr);
     VisibleLine ResolveVisibleLine(const Block& block, u32 lineIndex, const ShapedRange& range);
     void VisibleLines(const Block& block, u32* first, u32* last);
-    u32 IndexAt(const Block& block, Point32 point);
-    Opt<u32> OffsetAtPoint(const Block& block, Point32 point, bool clamp = false);
-    Opt<u32> LinkAtPoint(const Block& block, const LinkMark* links, u32 linkCount, Point32 point);
+    u32 IndexAt(const Block& block, Physical::Point point);
+    Opt<u32> OffsetAtPoint(const Block& block, Physical::Point point, bool clamp = false);
+    Opt<u32> LinkAtPoint(const Block& block, const LinkMark* links, u32 linkCount, Physical::Point point);
     void DrawLines(const Block& block, const PreparedLines& prepared, Color color, Renderer::TextOverflow overflow,
         const PaintLayers& layers = {}, u8 decorations = Renderer::TextDecoration_None);
-    Size32 MeasureBlock(LayoutNode* node, const Layout* layout, u32 lineHeight, u32 baseline, Renderer::TextAlign align,
+    Physical::Size MeasureBlock(LayoutNode* node, const Layout* layout, u32 lineHeight, u32 baseline, Renderer::TextAlign align,
         Constraints constraints, u32 maxLines = 0);
 
     struct Selection
@@ -426,7 +426,7 @@ namespace UI::TextCore
         ElementID FocusTarget = {};
         Element* TextElement = nullptr;
         Frame Frame = {};
-        Rect32 TextRect = {};
+        Physical::Rect TextRect = {};
         f32 ViewportHeight = 0.0f;
     };
 
@@ -452,11 +452,11 @@ namespace UI::TextCore
         PaintLayers Highlights = {};
         const EditHooks* Hooks = nullptr;
     };
-    Block FrameBlock(const Frame& frame, const Rect32& content);
-    void PaintGapBands(const EditRenderData& data, const Rect32& bandBounds, const Rect32& lineOrigin);
-    void PaintLineBands(const EditRenderData& data, const Rect32& bandBounds, const Rect32& lineOrigin);
-    void PaintEditContent(const EditRenderData& data, const Rect32& content);
-    void PaintEdit(const EditRenderData& data, const Rect32& content);
+    Block FrameBlock(const Frame& frame, const Physical::Rect& content);
+    void PaintGapBands(const EditRenderData& data, const Physical::Rect& bandBounds, const Physical::Rect& lineOrigin);
+    void PaintLineBands(const EditRenderData& data, const Physical::Rect& bandBounds, const Physical::Rect& lineOrigin);
+    void PaintEditContent(const EditRenderData& data, const Physical::Rect& content);
+    void PaintEdit(const EditRenderData& data, const Physical::Rect& content);
     Palette PaletteFor(Color text);
     void CaptureEditData(SArena* arena, Json::Value* value, const EditRenderData& data, bool masked = false);
     f32 ScrollCaretX(f32 caretX, f32 scrollX, f32 contentWidth, f32 viewportWidth);

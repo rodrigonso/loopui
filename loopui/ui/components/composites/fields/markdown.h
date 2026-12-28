@@ -173,7 +173,7 @@ namespace UI::Markdown
     TextEditor::TextView Text(const State* state);
 
     void ScrollToOffset(State* state, u32 offset, ScrollAlignment alignment = ScrollAlignment::Nearest);
-    Opt<Rect32> OffsetRect(const State* state, u32 offset);
+    Opt<Physical::Rect> OffsetRect(const State* state, u32 offset);
 
     void SelectAll(State* state);
     void ClearSelection(State* state);

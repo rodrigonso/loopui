@@ -258,12 +258,15 @@ namespace UI::TimePicker
 
         Outcome BuildColumn(State* state, Column column, const Clock& clock, ComponentSize size, u16 radius)
         {
-            const u16 rowHeight = ControlMinHeight(size).Value;
+            const Size rowHeight = ControlMinHeight(size);
             const u16 rowGap = Sp(Theme::Spacing::XXS);
             const u16 inset = Sp(Theme::Spacing::XXS);
             const u32 count = RowCount(column, clock);
             const u32 visible = min(count, c_visibleRows);
-            const u16 height = (u16)(visible * rowHeight + (visible - 1) * rowGap + 2 * inset);
+            const i32 rowExtent = (i32)rowHeight.Value;
+            const i32 rowStride = rowExtent + ToPhysical(rowGap);
+            const i32 columnInset = ToPhysical(inset);
+            const i32 height = (i32)visible * rowStride - ToPhysical(rowGap) + 2 * columnInset;
 
             Element& element = BeginContainer<ColumnResult>(ColumnID(column),
                 ElementOptions{}
@@ -271,7 +274,7 @@ namespace UI::TimePicker
                     .Width(SizeFill())
                     .FlexGrow(1)
                     .MinWidth(SizePixels(Em(c_columnWidthEm)))
-                    .Height(SizePixels(height))
+                    .Height(SizePhysical((u32)height))
                     .Padding(Padding(inset))
                     .Gap(rowGap)
                     .Overflow(Overflow::Scroll)
@@ -295,8 +298,8 @@ namespace UI::TimePicker
                 if (viewHeight > 0)
                 {
                     const i32 row = RowOf(column, state->Pending, clock);
-                    const i32 centre = (i32)inset + (row < 0 ? 0 : row) * (i32)(rowHeight + rowGap) + rowHeight / 2;
-                    ScrollTo(element.ID, { .TranslateY = centre - viewHeight / 2 });
+                    const i32 centre = columnInset + max(row, 0) * rowStride + rowExtent / 2;
+                    ScrollTo(element.ID, { .Y = centre - viewHeight / 2 });
                     state->Reveal[(u32)column] = false;
                 }
                 else
@@ -318,7 +321,7 @@ namespace UI::TimePicker
                 if (selected) pickedLabel = label;
                 ElementOptions rowOptions = ElementOptions{}
                                                 .Width(SizeFill())
-                                                .Height(SizePixels(rowHeight))
+                                                .Height(rowHeight)
                                                 .AlignItems(AlignItems::Center)
                                                 .JustifyContent(JustifyContent::Center)
                                                 .BorderRadius(BorderRadius(rowRadius))
@@ -430,7 +433,7 @@ namespace UI::TimePicker
             }
 
             Overlay::FlyoutParams params = PickerCore::FlyoutParams(triggerResult, options._Anchor);
-            params.MinWidth = (u16)max(0, params.AnchorRect.Right - params.AnchorRect.Left);
+            params.MinWidth = SizePhysical((u32)max(0, params.AnchorRect.Right - params.AnchorRect.Left));
             const Element& flyout = PickerCore::BeginFlyout(id, &state->Core, params, size, Theme::Spacing::XS);
             Outcome outcome = {};
             if (Overlay::AcceptsContent(&state->Core)) outcome = BuildContent(state, clock, size, Chrome::ContentRadius(flyout));

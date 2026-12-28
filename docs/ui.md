@@ -122,7 +122,7 @@ See [styling](styling.md) and the [composition contract](composition.md).
 Style rows with `.Row({ ... })`, `.Divider(thickness, color)` and `.AlternatingRows()`; options on
 `BeginRow` win. Tables and trees also take `.Header(...)`, `.DividerSpacing(...)` and `.ColumnDivider(...)`.
 `.Bare()` removes the surface and inset, and `.Padding(...)` replaces the inset. Pass the same options to
-`FilterableListView::ComputeHeight` and `Begin`.
+`FilterableListView::ComputeHeight`, which returns physical pixels, and `Begin`.
 
 ### Options do something
 
@@ -285,6 +285,35 @@ so its result must depend only on its arguments.
 `AlignItems::Baseline` aligns text in rows. It acts as `Start` in columns and for items with a fill or
 percentage height. Custom content sets its own with `SetContentBaseline`.
 
+### Logical and physical pixels
+
+**Options are logical; elements are physical.** Give sizes, padding, borders and fonts in logical pixels.
+LoopUI rounds each one to whole physical pixels before layout, so at 125% or 150% equal sizes stay equal and
+neighbours share an edge. Everything it gives back is physical: `element->Geometry`, `Layout`, `Style` and
+`Scroll`, `VisualTransform`, event positions, wheel deltas, `UI::GetMousePosition()` and what a `LayoutMeasureFn`
+or render callback receives. `Renderer` draws in physical pixels, except for font sizes, text decoration
+thickness and shadows.
+
+| To | Use |
+|---|---|
+| Mix a design value with geometry | `UI::ToPhysical(UI::Sp(8))`. Integers round to at least 1; a `float` isn't rounded. |
+| Size an element from geometry | `UI::SizePhysical(rect.Right - rect.Left)` |
+| Turn geometry into an option | `UI::ToLogical(pixels)`, or set it on the element after `BeginContainer` |
+| Measure the window | `UI::GetWindowSize()` in logical pixels, `UI::GetWindowPixels()` in physical ones |
+| Round a computed position | `RoundToPixel(x)` |
+
+```cpp
+void DrawUnderline(UI::Element* element)
+{
+    const Physical::Rect box = element->Geometry.BorderRect;
+    const i32 thickness = UI::ToPhysical(1);
+    Renderer::FillRect({ box.Left, box.Bottom - thickness, box.Right, box.Bottom }, accent);
+}
+```
+
+Add physical values, not logical ones, when the sum has to meet an edge: rounding two parts can differ from
+rounding their total.
+
 ## Spinners
 
 ```cpp
@@ -373,7 +402,7 @@ UI::Image(S("photo"), photo, UI::ImageOptions{}.Shader(dim));
 - `shade` takes the context, optional flat settings and up to four textures. They become C++ fields in
   order. An input can be another shader, which chains passes. `MODULES a.wgsl ...` adds shared files.
 - `ctx.uv` runs from the top left. `position`, `pointer` and `resolution` are in pass pixels, and
-  `hostOrigin`, `hostSize` and `cornerRadii` in window pixels. `ctx.hover` is 0 or 1.
+  `hostOrigin`, `hostSize` and `cornerRadii` in physical window pixels. `ctx.hover` is 0 or 1.
 - Reading `ctx.time` or `ctx.delta` animates the shader. Both are 0 under reduced motion.
 - `sample_image` reads straight RGBA; `textureSample` reads premultiplied. Return straight RGBA in
   `[0, 1]`, or `discard;`.
@@ -578,5 +607,6 @@ while drawing, so its `userData` must last until the frame ends.
 - `EditsSince(editor, revision, edits, capacity)` returns the edits since a revision, up to 64. An empty
   result means resync from the full text.
 - After `Begin` or `Build`, `CaretRect(editor, offset)` and `OffsetAtPoint(editor, point)` convert between
-  offsets and window positions. They are empty until the text is laid out.
+  offsets and physical window positions. They are empty until the text is laid out. `Viewport` and `SetScroll`
+  are physical too.
 - A `GutterColumn`'s `UserData` must last until the frame has rendered.

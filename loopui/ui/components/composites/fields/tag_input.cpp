@@ -287,7 +287,7 @@ namespace UI::TagInput
         const u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
 
         const u16 lineHeight = Renderer::MeasureInlineLineHeight(options.Text.ToFontSpec(fontSize));
-        const Padding padding = Chrome::ChipFieldPadding(size, max(Chip::Height(size), lineHeight));
+        const Padding padding = Chrome::ChipFieldPadding(size, max((u16)Chip::Height(size).Value, lineHeight));
 
         ElementOptions defaults = Chrome::FieldFrame(size, options._Style, options._Status, options.Layout)
                                       .Width(SizeFill())

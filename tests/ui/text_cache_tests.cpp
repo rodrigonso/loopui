@@ -77,7 +77,7 @@ namespace UiTests
 
         static void Render(UI::Element*)
         {
-            const Size16 size = Renderer::MeasureString(Blocks, 4, { nullptr, 40 });
+            const Physical::Size size = Renderer::MeasureString(Blocks, 4, { nullptr, 40 });
             CellWidth = size.Width / 4.0f;
             LineHeight = size.Height;
             DrawBlocks(10, Color(255, 0, 0), Color(0, 0, 255));
@@ -117,32 +117,22 @@ namespace UiTests
         DO(engine, "perf text.cacheResets >= 2");
         CHECK(ShapeCacheResetApp::KeptShapeIntact);
 
-        auto channels = [&](f32 x, f32 y, u32* red, u32* blue)
-        {
-            SChar command[48];
-            SStr_Format(command, S("ink --at %u,%u"), (u32)x, (u32)y);
-            const Json::Value* color = Json::Get(Automation::Result(Automation::Run(engine, command)), S("color"));
-            const SChar* hex = color && Json::IsString(color) ? Json::AsString(color) : S("#00000000");
-            auto channel = [hex](u32 at)
-            {
-                u32 value = 0;
-                for (u32 i = at; i < at + 2; i++) value = value * 16 + (u32)(hex[i] <= u'9' ? hex[i] - u'0' : (hex[i] | 0x20) - u'a' + 10);
-                return value;
-            };
-            *red = channel(1);
-            *blue = channel(5);
-        };
         const f32 firstX = ShapeCacheResetApp::c_left + ShapeCacheResetApp::CellWidth * 0.5f;
         const f32 lastX = ShapeCacheResetApp::c_left + ShapeCacheResetApp::CellWidth * 3.5f;
-        u32 red = 0, blue = 0;
-        channels(firstX, 10 + ShapeCacheResetApp::LineHeight * 0.5f, &red, &blue);
-        CHECK(red > 200 && blue < 60);
-        channels(lastX, 10 + ShapeCacheResetApp::LineHeight * 0.5f, &red, &blue);
-        CHECK(blue > 200 && red < 60);
-        channels(firstX, 80 + ShapeCacheResetApp::LineHeight * 0.5f, &red, &blue);
-        CHECK(blue > 200 && red < 60);
-        channels(lastX, 80 + ShapeCacheResetApp::LineHeight * 0.5f, &red, &blue);
-        CHECK(red > 200 && blue < 60);
+        const auto red = [&](f32 x, f32 y)
+        {
+            const Color ink = InkAt(engine, (i32)x, (i32)(y + ShapeCacheResetApp::LineHeight * 0.5f));
+            return ink.R > 200 && ink.B < 60;
+        };
+        const auto blue = [&](f32 x, f32 y)
+        {
+            const Color ink = InkAt(engine, (i32)x, (i32)(y + ShapeCacheResetApp::LineHeight * 0.5f));
+            return ink.B > 200 && ink.R < 60;
+        };
+        CHECK(red(firstX, 10));
+        CHECK(blue(lastX, 10));
+        CHECK(blue(firstX, 80));
+        CHECK(red(lastX, 80));
         Close(app);
     }
 

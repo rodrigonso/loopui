@@ -70,9 +70,7 @@ namespace UI::Button
         Options& Toggled(bool v = true) { _Toggled = v; return *this; }
     };
 
-    Padding ResolveIconPadding(Icons::Icon icon, const Options& options = {});
-
-    u16 IconExtent(Icons::Icon icon, const Options& options = {});
+    Size IconExtent(Icons::Icon icon, const Options& options = {});
 
     struct Result : ElementResult
     {

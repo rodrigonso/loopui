@@ -14,7 +14,7 @@ namespace UI
             Renderer::DrawIcon(d->Icon, element->Geometry.ContentRect, d->IconColor, d->FontSize);
         }
 
-        Size32 MeasureIcon(LayoutNode* node, Constraints constraints)
+        Physical::Size MeasureIcon(LayoutNode* node, Constraints constraints)
         {
             auto* d = &AsElement(node)->DataAs<IconResult>();
             const u32 metricsGeneration = Renderer::GetFontMetricsGeneration();

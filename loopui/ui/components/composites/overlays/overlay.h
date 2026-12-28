@@ -36,14 +36,14 @@ namespace UI::Overlay
 
     struct FlyoutParams
     {
-        Rect32 AnchorRect = {};
+        Physical::Rect AnchorRect = {};
         Overlay::Anchor Anchor = Overlay::Anchor::Auto;
 
-        Opt<u16> Width = {};
-        u16 MinWidth = 0;
-        Opt<u16> MaxWidth = {};
-        Opt<u16> Height = {};
-        Opt<u16> MaxHeight = {};
+        Opt<Size> Width = {};
+        Size MinWidth = {};
+        Opt<Size> MaxWidth = {};
+        Opt<Size> Height = {};
+        Opt<Size> MaxHeight = {};
         u16 Gap = 0;
         u16 ViewportInset = 0;
         u8 ScrollWhenConstrained : 1 = false;
@@ -54,17 +54,17 @@ namespace UI::Overlay
 
     struct Placement
     {
-        Inset PanelOffset = {};
-        Opt<u16> Width = {};
-        u16 MinWidth = 1;
-        u16 MaxWidth = 1;
-        Opt<u16> Height = {};
-        u16 MaxHeight = 1;
+        Physical::Inset PanelOffset = {};
+        Opt<Size> Width = {};
+        Size MinWidth = SizePhysical(1);
+        Size MaxWidth = SizePhysical(1);
+        Opt<Size> Height = {};
+        Size MaxHeight = SizePhysical(1);
         Overlay::Anchor Side = Overlay::Anchor::Bottom;
     };
 
-    Placement ResolvePlacement(const FlyoutParams& params, Size32 measured, Size32 window);
-    Placement ResolvePlacement(const FlyoutParams& params, Size32 measured);
+    Placement ResolvePlacement(const FlyoutParams& params, Physical::Size measured, Physical::Size window);
+    Placement ResolvePlacement(const FlyoutParams& params, Physical::Size measured);
 
     struct FlyoutOptions : OptionsBase<FlyoutOptions, OptionCap::Flow | OptionCap::Box | OptionCap::Surface | OptionCap::Interaction | OptionCap::Size>
     {
@@ -105,8 +105,8 @@ namespace UI::Overlay
     bool WasDismissed(const FlyoutState* state);
     bool WasCancelled(const FlyoutState* state);
 
-    Rect32 ScreenRect(const Element* element);
-    Rect32 PanelRect(const FlyoutState* state);
+    Physical::Rect ScreenRect(const Element* element);
+    Physical::Rect PanelRect(const FlyoutState* state);
 
     const SChar* SuffixedID(const SChar* id, const SChar* suffix);
     ElementOptions SurfaceDefaults(Opt<ComponentSize> size = {});

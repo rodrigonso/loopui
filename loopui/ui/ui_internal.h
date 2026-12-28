@@ -24,7 +24,7 @@ namespace UI::Internal
     void ShutdownProcess();
     void RegisterTextCleanup(void (*onFrameEnd)(), void (*onShutdown)());
     void PrepareFrame(bool systemAppearanceChanged);
-    void BeginFrame(Size32 windowSize, f32 scale, u32 doubleClickTimeMs);
+    void BeginFrame(Physical::Size windowSize, f32 scale, u32 doubleClickTimeMs);
     void Build();
     void EndFrame();
     void EndFrameData();
@@ -40,7 +40,7 @@ namespace UI::Internal
     void ApplyFocusedBorder(Element& element, bool active);
     Renderer::ShaderContext ShaderInputs(Renderer::Shader shader, const Element* element);
     void DrawElementShader(const Element* element, Renderer::Shader shader, Renderer::Internal::BackdropScope* backdrop = nullptr);
-    Theme::ElevationShadow EffectiveShadow(const ElementStyle& style, Rect32 rect);
+    Theme::ElevationShadow EffectiveShadow(const ElementStyle& style, Physical::Rect rect);
 
     struct SnapshotField
     {
@@ -111,7 +111,7 @@ namespace UI::Internal
     struct FrameContext
     {
         SArena* Arena = nullptr;
-        Size32 WindowSize = {};
+        Physical::Size WindowSize = {};
         f32 Scale = 1.0f;
         SArray<Renderer::Shader> Backdrops = {};
         Renderer::Internal::BackdropFrame BackdropFrame = {};
@@ -183,9 +183,9 @@ namespace UI::Internal
     {
         const Element* PlatformControlsBar = nullptr;
         Opt<u16> PlatformControlsInset = {};
-        Rect32 ControlAreas[Windowing::AppBarLayout::MaxAreas] = {};
+        Physical::Rect ControlAreas[Windowing::AppBarLayout::MaxAreas] = {};
         u32 ControlCount = 0;
-        Rect32 DragAreas[Windowing::AppBarLayout::MaxAreas] = {};
+        Physical::Rect DragAreas[Windowing::AppBarLayout::MaxAreas] = {};
         u32 DragCount = 0;
 
         void Reset()
@@ -200,7 +200,7 @@ namespace UI::Internal
     {
         static constexpr u32 MAX_FRAME_DROPS = 4;
         bool Active = false;
-        Point32 Position = {};
+        Physical::Point Position = {};
         ::Input::DropSummary Summary = {};
         ElementID TargetID = {};
         u32 TargetKinds = 0;
@@ -240,7 +240,7 @@ namespace UI::Internal
     {
         enum class Phase : u8 { Idle, Pressed, Dragging, Released, Cancelled };
         ElementID SourceID = {};
-        Point32 PressPosition = {}, Position = {};
+        Physical::Point PressPosition = {}, Position = {};
         f32 StartValue = 0;
         Phase State = Phase::Idle;
         bool Threshold = false;
@@ -291,13 +291,13 @@ namespace UI::Internal
 
         ElementID ActiveID[MOUSE_BUTTON_COUNT] = {};
         ElementID HotID = {};
-        Point32 Position = {};
+        Physical::Point Position = {};
         MouseEdges Mouse[MOUSE_BUTTON_COUNT] = {};
         TouchState* Touch = nullptr;
 
         ElementID PressIDHistory[MOUSE_BUTTON_COUNT][PRESS_HISTORY_DEPTH] = {};
         u64 PressTimestampHistory[MOUSE_BUTTON_COUNT][PRESS_HISTORY_DEPTH] = {};
-        Point32 PressPositionHistory[MOUSE_BUTTON_COUNT][PRESS_HISTORY_DEPTH] = {};
+        Physical::Point PressPositionHistory[MOUSE_BUTTON_COUNT][PRESS_HISTORY_DEPTH] = {};
 
         PointerDrag Drag = {};
         InputModality Modality = InputModality::Pointer;
@@ -310,7 +310,7 @@ namespace UI::Internal
         void ResetGestures() { ScrollGesture.Reset(); MagnifyGesture.Reset(); }
     };
 
-    using ScrollRectFn = bool (*)(void* context, Rect32 rectInContent, ScrollAlignment alignment, Point32* scrolled);
+    using ScrollRectFn = bool (*)(void* context, Physical::Rect rectInContent, ScrollAlignment alignment, Physical::Point* scrolled);
     struct ScrollRectHandler
     {
         ElementID ID = {};
@@ -409,15 +409,15 @@ namespace UI::Internal
         return true;
     }
 
-    bool HitTest(const Element* el, Point32 position, Point32* local = nullptr);
+    bool HitTest(const Element* el, Physical::Point position, Physical::Point* local = nullptr);
 
-    S_FORCEINLINE Rect32 WindowRect(const Element* el, Rect32 rect)
+    S_FORCEINLINE Physical::Rect WindowRect(const Element* el, Physical::Rect rect)
     {
-        const ScrollOffset s = el->Geometry.CumulativeScrollTransform;
-        return TransformRect(rect, ScrollOffset{ -s.TranslateX, -s.TranslateY });
+        const Physical::Offset s = el->Geometry.CumulativeScrollTransform;
+        return TransformRect(rect, -s);
     }
 
-    S_FORCEINLINE Rect32 HitRect(const Element* el)
+    S_FORCEINLINE Physical::Rect HitRect(const Element* el)
     {
         return WindowRect(el, RectIntersection(el->Geometry.BorderRect, el->Geometry.ClipRect));
     }
@@ -433,7 +433,7 @@ namespace UI::Internal
     }
     void RegisterScrollRectHandler(ElementID id, ScrollRectFn fn, void* context);
     void UnregisterScrollRectHandler(ElementID id);
-    bool ScrollRectIntoView(ElementID id, Rect32 rect, ScrollAlignment alignment = ScrollAlignment::Nearest, ElementID outermost = {});
+    bool ScrollRectIntoView(ElementID id, Physical::Rect rect, ScrollAlignment alignment = ScrollAlignment::Nearest, ElementID outermost = {});
 
     void InitInput(SArena* permanentArena);
     void DestroyInput(Context* ctx);

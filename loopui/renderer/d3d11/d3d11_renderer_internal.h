@@ -85,7 +85,7 @@ namespace Renderer
         ID3D11ShaderResourceView* SRV = nullptr;
         IPresentationBuffer* PresentationBuffer = nullptr;
         HANDLE AvailableEvent = nullptr;
-        Size32 AllocatedSize = {};
+        Physical::Size AllocatedSize = {};
     };
 
     struct TextRenderingState
@@ -116,8 +116,8 @@ namespace Renderer
 
         TextRenderingState TextRendering = {};
 
-        Size32 CompletedSize = {};
-        Size32 AllocatedSize = {};
+        Physical::Size CompletedSize = {};
+        Physical::Size AllocatedSize = {};
     };
 
     struct DrawBuffer

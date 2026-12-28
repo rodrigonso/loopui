@@ -132,14 +132,14 @@ The gallery has [an example](../harness/cli/gallery/agent.cpp).
 | `Authorized` | Access is granted. Use it for a **Stop sharing** button. |
 | `Connected` | A connection is open. `config.Driven(bool)` reports changes, even between frames. |
 | `Activity` | `Idle`, `Acting`, `Yielding` to the person, or `Observing` until the agent looks again |
-| `HasPointer`, `PointerPosition`, `PointerButtons` | The agent's pointer, in logical window pixels |
+| `HasPointer`, `PointerPosition`, `PointerButtons` | The agent's pointer, in physical window pixels |
 
 **Actions.** `config.OnAutomationAction` runs once per command, on the frame thread outside `Build`.
 Copy the action to draw it next frame, and read only the member that matches `Kind`:
 
 | `Kind` | Member |
 |---|---|
-| `Click`, `Hover`, `Drag` | Positions in logical window pixels, and the button and count |
+| `Click`, `Hover`, `Drag` | Positions in physical window pixels, and the button and count |
 | `Type` | `Type.CharacterCount`. The text is never included. |
 | `Key` | `Key` and `Modifiers` |
 | `Scroll`, `Magnify` | The delta and gesture phase |

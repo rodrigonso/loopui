@@ -74,14 +74,14 @@ namespace UI::Avatar
             const auto* d = &element->DataAs<Result>();
             if (d->Presence == Avatar::Presence::None) return;
 
-            const Rect32 box = element->Geometry.BorderRect;
+            const Physical::Rect box = element->Geometry.BorderRect;
             const f32 w = (f32)(box.Right - box.Left);
             const f32 h = (f32)(box.Bottom - box.Top);
             const f32 diameter = w < h ? w : h;
             if (diameter <= 0.0f) return;
 
             const f32 dot = diameter * c_dotScale * 0.5f;
-            const f32 ring = (f32)Sp(Theme::Spacing::XXS);
+            const f32 ring = (f32)ToPhysical(Sp(Theme::Spacing::XXS));
             const f32 cx = (f32)box.Right - dot - ring * 0.5f;
             const f32 cy = (f32)box.Bottom - dot - ring * 0.5f;
             Renderer::FillEllipse(cx, cy, dot + ring, dot + ring, Theme::GetColor(Theme::ColorToken::Background));

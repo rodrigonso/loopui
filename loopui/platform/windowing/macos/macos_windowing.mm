@@ -97,7 +97,7 @@ namespace
     LoopUIContentView* ContentView();
     NSCursor* CursorForKind(Windowing::Cursor cursor);
     f32 BackingScaleForView(NSView* view);
-    Point32 BackingPoint(NSView* view, NSPoint location);
+    Physical::Point BackingPoint(NSView* view, NSPoint location);
     bool PushText(NSString* text);
     void PushMouseMove(NSView* view, NSEvent* event, bool wake = true);
     void PushMouseButton(NSView* view, NSEvent* event, Input::PointerButton button, bool down);
@@ -119,7 +119,7 @@ namespace
 
     struct WindowButtonLayout
     {
-        Windowing::AppBarMetrics Update(NSView* view, u32 height, u32 insetOverride)
+        Windowing::AppBarMetrics Update(NSView* view, CGFloat height, u32 insetOverride)
         {
             NSWindow* window = view.window;
             NSButton* buttons[Count] = {
@@ -128,7 +128,7 @@ namespace
                 [window standardWindowButton:NSWindowZoomButton],
             };
             NSView* parent = buttons[0].superview;
-            const bool canPosition = height && parent && parent.window == window && !window.toolbar
+            const bool canPosition = height > 0 && parent && parent.window == window && !window.toolbar
                 && buttons[1].superview == parent && buttons[2].superview == parent
                 && parent != window.contentView.superview && ![parent isDescendantOf:window.contentView];
             if (!canPosition || parent != ActiveParent) Restore();
@@ -253,7 +253,7 @@ namespace
     WindowButtonLayout _windowButtons;
     NSTrackingArea* _trackingArea;
     BOOL _dragInside;
-    Point32 _lastDragPoint;
+    Physical::Point _lastDragPoint;
     Input::Key _pressedKeys[128];
 }
 
@@ -307,8 +307,8 @@ namespace
 
 - (Windowing::AppBarMetrics)layoutWindowButtons
 {
-    return _windowButtons.Update(self, g_state->InFullScreen ? 0 : SAtomicLoad(&g_state->AppBarHeight),
-        SAtomicLoad(&g_state->AppBarControlInset));
+    const CGFloat height = g_state->InFullScreen ? 0 : SAtomicLoad(&g_state->AppBarHeight) / BackingScaleForView(self);
+    return _windowButtons.Update(self, height, SAtomicLoad(&g_state->AppBarControlInset));
 }
 
 - (NSView*)hitTest:(NSPoint)point
@@ -394,8 +394,7 @@ namespace
 
 - (void)mouseDown:(NSEvent*)event
 {
-    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
-    if (g_state->IsDragPoint({ (i32)point.x, (i32)point.y }))
+    if (g_state->IsDragPoint(BackingPoint(self, event.locationInWindow)))
     {
         [self.window performWindowDragWithEvent:event];
         return;
@@ -433,8 +432,9 @@ namespace
 {
     PushMouseMove(self, event, false);
     bool precise = event.hasPreciseScrollingDeltas;
-    f64 deltaX = precise ? event.scrollingDeltaX : event.deltaX;
-    f64 deltaY = precise ? event.scrollingDeltaY : event.deltaY;
+    const f64 scale = BackingScaleForView(self);
+    f64 deltaX = precise ? event.scrollingDeltaX * scale : event.deltaX;
+    f64 deltaY = precise ? event.scrollingDeltaY * scale : event.deltaY;
     Input::GesturePhase phase = Input::Internal::TranslateEventPhase((u64)event.phase, (u64)event.momentumPhase);
     Input::ScrollDelta delta = Input::Internal::TranslateScrollDelta(deltaX, deltaY, precise, phase);
     Events().Scroll(delta, Input::Internal::TranslateModifierFlags(event.modifierFlags));
@@ -490,7 +490,7 @@ namespace
 
 - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender
 {
-    const Point32 point = BackingPoint(self, sender.draggingLocation);
+    const Physical::Point point = BackingPoint(self, sender.draggingLocation);
     if (point.X != _lastDragPoint.X || point.Y != _lastDragPoint.Y)
         g_state->DropFeedback.NotePosted(Events().DropMove(point.X, point.Y));
     _lastDragPoint = point;
@@ -508,7 +508,7 @@ namespace
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender
 {
     _dragInside = NO;
-    const Point32 point = BackingPoint(self, sender.draggingLocation);
+    const Physical::Point point = BackingPoint(self, sender.draggingLocation);
     auto* payload = ReadPasteboard(sender.draggingPasteboard, g_state->DropFeedback.Kinds());
     return g_state->DropFeedback.PostDrop(Events(), point, payload);
 }
@@ -969,7 +969,7 @@ namespace
 
         NSSize pointSize = view.bounds.size;
         f32 scale = BackingScaleForView(view);
-        Size32 size = {
+        Physical::Size size = {
             (u32)std::max(1.0, round(pointSize.width * scale)),
             (u32)std::max(1.0, round(pointSize.height * scale)),
         };
@@ -1042,7 +1042,7 @@ namespace
         return window ? (f32)std::max<CGFloat>(1.0, window.backingScaleFactor) : 1.0f;
     }
 
-    Point32 BackingPoint(NSView* view, NSPoint location)
+    Physical::Point BackingPoint(NSView* view, NSPoint location)
     {
         NSPoint point = [view convertPoint:location fromView:nil];
         f32 scale = BackingScaleForView(view);

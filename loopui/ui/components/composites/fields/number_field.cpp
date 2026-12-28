@@ -213,7 +213,7 @@ namespace UI::NumberField
 
         const AffixFit fit = FitAffixButton(IconId::Add, fontSize, size, c_stepperSize);
         Padding fieldPadding = ComponentPadding(size);
-        fieldPadding.Top = fieldPadding.Right = fieldPadding.Bottom = fit.FieldPadV;
+        fieldPadding.Top = fieldPadding.Right = fieldPadding.Bottom = fit.Field;
 
         State::BuildFrame& frame = *SArena_Push<State::BuildFrame>(GetArena());
         state->Frame = &frame;
@@ -222,7 +222,7 @@ namespace UI::NumberField
         frame.Max = hi;
         frame.Step = step;
         frame.PageStep = pageStep;
-        frame.StepperPadding = fit.Button;
+        frame.StepperPadding = Padding(fit.Button);
         frame.FontSize = fontSize;
         frame.Decimals = decimals;
         frame.Status = options._Status;

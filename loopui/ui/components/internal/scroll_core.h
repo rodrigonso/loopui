@@ -31,6 +31,12 @@ namespace UI::ScrollCore
         f32 Debt = 0.0f;
     };
 
+    inline void Rescale(State* state, f32 ratio)
+    {
+        state->Target.Off *= ratio;
+        state->Debt *= ratio;
+    }
+
     f32 RowExtentAt(const Metrics& metrics, i64 rowIndex);
     Pt Normalize(const Metrics& metrics, Pt pt);
     Pt MaxPt(const Metrics& metrics);
@@ -54,6 +60,12 @@ namespace UI::ScrollCore
         f32 Target = 0.0f;
         f32 Debt = 0.0f;
     };
+
+    inline void Rescale(LinearState* state, f32 ratio)
+    {
+        state->Target *= ratio;
+        state->Debt *= ratio;
+    }
 
     f32 Displayed(const LinearState& state);
     f32 ApplyDelta(LinearState* state, f32 delta, f32 minValue, f32 maxValue, bool animate);

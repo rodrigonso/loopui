@@ -10,15 +10,14 @@ namespace UI::Checkbox
 {
     namespace
     {
-        void DrawCheckboxBox(Element* outer, Rect32 boxRect)
+        void DrawCheckboxBox(Element* outer, Physical::Rect boxRect)
         {
             auto* data = &outer->DataAs<Result>();
             const bool active = data->State != Checkbox::CheckState::Unchecked;
-            const Border border = ControlBorder();
-            const u16 radius = CornerRadiusForHeight((f32)data->BoxSize);
+            const u16 radius = CornerRadiusForHeight((f32)(boxRect.Bottom - boxRect.Top));
             const Color bgColor = Animation::To(&data->BackgroundColor, active ? data->CheckedColor : data->UncheckedColor, Motion::State);
             const Color borderColor = active ? data->CheckedColor : Chrome::EdgeColor(Chrome::Edge::Indicator);
-            Renderer::DrawBorder(boxRect, bgColor, borderColor, border.Left, border.Top, border.Right, border.Bottom, radius, radius, radius, radius);
+            Renderer::DrawBorder(boxRect, bgColor, borderColor, ToPhysical(ControlBorder()), radius);
             Chrome::DrawStateOverlays(outer, boxRect, radius, bgColor);
 
             const f32 checkOpacity = Animation::To(&data->CheckOpacity, active ? 1.0f : 0.0f, Motion::State);
@@ -38,19 +37,20 @@ namespace UI::Checkbox
         {
             DefaultRenderBackground(row);
             const auto& data = row->DataAs<Result>();
-            const Rect32 content = row->Geometry.ContentRect;
+            const Physical::Rect content = row->Geometry.ContentRect;
             const Element* label = FirstChildOf(row);
-            const i32 box = data.BoxSize;
+            const i32 box = ToPhysical(data.BoxSize);
             const i32 left = label && data.LabelSide == Checkbox::LabelSide::Left ? label->Geometry.BorderRect.Right + row->Layout.Gap : content.Left - box - (label ? row->Layout.Gap : 0);
             const i32 top = content.Top + max(0, content.Bottom - content.Top - box) / 2;
             DrawCheckboxBox(row, { left, top, left + box, top + box });
         }
 
-        Size32 MeasureCheckboxRow(LayoutNode* node, Constraints)
+        Physical::Size MeasureCheckboxRow(LayoutNode* node, Constraints)
         {
             const auto& data = AsElement(node)->DataAs<Result>();
-            if (!node->Hierarchy.First || data.LabelSide != Checkbox::LabelSide::Left) SetContentBaseline(node, data.BoxSize, data.BoxSize, BaselineAnchor::Center);
-            return { 0, data.BoxSize };
+            const u16 box = ToPhysical(data.BoxSize);
+            if (!node->Hierarchy.First || data.LabelSide != Checkbox::LabelSide::Left) SetContentBaseline(node, box, box, BaselineAnchor::Center);
+            return { 0, box };
         }
 
         void Box(u16 size)
@@ -82,8 +82,8 @@ namespace UI::Checkbox
             checkboxDefaults.Width(SizeFit()).Clickable().Hoverable().KeyboardFocusable();
             if (framed && !options.Layout.Padding)
             {
-                const u16 innerHeight = ControlMinHeight(size, Border(0)).Value;
-                const u16 boxInset = innerHeight > metrics.Box ? (u16)((innerHeight - metrics.Box) / 2) : (u16)0;
+                const i32 room = ControlMinHeight(size, Border(0)).Value - ToPhysical(metrics.Box);
+                const u16 boxInset = room > 0 ? (u16)ToLogical(room / 2) : (u16)0;
                 Padding& padding = *checkboxDefaults.Layout.Padding;
                 padding.Top = padding.Bottom = min(padding.Top, boxInset);
                 if (!labelLeft) padding.Left = boxInset;
@@ -99,14 +99,17 @@ namespace UI::Checkbox
                                 !layout.Wrap.Or(0) && !layout.Reverse.Or(0) && (overflow == Overflow::Visible || overflow == Overflow::Hidden) && !outerOpts.Style.MeasureContent;
             if (folded)
             {
-                Padding& padding = *outerOpts.Layout.Padding;
-                (labelLeft ? padding.Right : padding.Left) += metrics.Box + (hasLabel ? *layout.ColumnGap : 0);
                 outerOpts.Style.RenderBackground = RenderCheckboxRow;
                 outerOpts.Style.MeasureContent = MeasureCheckboxRow;
             }
 
             Element& outer = BeginContainer<Result>(id, outerOpts);
-            if (folded) outer.ContentMinHeightIsNatural = 1;
+            if (folded)
+            {
+                Physical::Edges& padding = outer.Layout.Padding;
+                (labelLeft ? padding.Right : padding.Left) += ToPhysical(metrics.Box) + (hasLabel ? outer.Layout.Gap : 0);
+                outer.ContentMinHeightIsNatural = 1;
+            }
             auto& data = outer.DataAs<Result>();
             data.CheckedColor = checkedColor;
             data.UncheckedColor = uncheckedColor;

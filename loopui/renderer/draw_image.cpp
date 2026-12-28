@@ -8,7 +8,7 @@ namespace Renderer
 {
     namespace
     {
-        bool PrepareImageUV(DrawInstance& quad, Rect32f destination, const Image::Info& info, const ImageDrawOptions& options)
+        bool PrepareImageUV(DrawInstance& quad, Physical::RectF destination, const Image::Info& info, const ImageDrawOptions& options)
         {
             if (options.Repeat)
             {
@@ -32,7 +32,7 @@ namespace Renderer
                 return true;
             }
 
-            const Rect32f& source = *options.Source;
+            const Physical::RectF& source = *options.Source;
             const f32 left = fmaxf(0.0f, source.Left);
             const f32 top = fmaxf(0.0f, source.Top);
             const f32 right = fminf(source.Right, (f32)info.Width);
@@ -47,7 +47,7 @@ namespace Renderer
         }
     }
 
-    void DrawImage(Image::Handle image, Rect32f destination, const ImageDrawOptions& options)
+    void DrawImage(Image::Handle image, Physical::RectF destination, const ImageDrawOptions& options)
     {
         S_FAIL_IF(options.Source && options.Repeat, S("An image cannot specify both Source and Repeat"));
         const Image::Info info = Image::GetInfo(image);

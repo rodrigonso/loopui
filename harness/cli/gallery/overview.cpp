@@ -39,10 +39,10 @@ namespace Harness::Cli::GalleryApp
 
         void RenderHero(UI::Element* element)
         {
-            const Rect32 rect = element->Geometry.BorderRect;
-            const u16 r = UI::PanelCornerRadius();
+            const Physical::Rect rect = element->Geometry.BorderRect;
+            const u16 radius = UI::ToPhysical(UI::PanelCornerRadius());
             const bool dark = UI::Settings::IsEffectiveThemeDark();
-            Renderer::PushClipRect(rect, r, r, r, r);
+            Renderer::PushClipRect(rect, radius);
             Renderer::FillGradient(rect, { dark ? Color(0x1c2133) : Color(0xf2f5ff), dark ? Color(0x3c376c) : Color(0xcfd4ff), 12.0f });
             const f32 width = (rect.Right - rect.Left) * 0.54f;
             const auto ribbon = Image::GetInfo(g->Ribbon);
@@ -56,14 +56,15 @@ namespace Harness::Cli::GalleryApp
         void RenderSlider(UI::Element* element)
         {
             auto rect = element->Geometry.BorderRect;
-            const u16 radius = UI::Sp(3);
+            const u16 radius = UI::ToPhysical(UI::Sp(3));
             const Color accent = UI::Theme::GetColor(UI::Theme::ColorToken::Accent);
-            Renderer::FillRect(rect, UI::Theme::GetColor(UI::Theme::ColorToken::ControlTrack), radius, radius, radius, radius);
+            Renderer::FillRect(rect, UI::Theme::GetColor(UI::Theme::ColorToken::ControlTrack), radius);
             rect.Right = rect.Left + (rect.Right - rect.Left) * 65 / 100;
-            Renderer::FillRect(rect, accent, radius, radius, radius, radius);
+            Renderer::FillRect(rect, accent, radius);
             const f32 y = (rect.Top + rect.Bottom) * 0.5f;
-            Renderer::FillEllipse((f32)rect.Right, y, UI::Sp(9), UI::Sp(9), UI::Theme::GetColor(UI::Theme::ColorToken::Surface));
-            Renderer::FillEllipse((f32)rect.Right, y, UI::Sp(6), UI::Sp(6), accent);
+            const f32 thumb = UI::ToPhysical((f32)UI::Sp(9)), dot = UI::ToPhysical((f32)UI::Sp(6));
+            Renderer::FillEllipse((f32)rect.Right, y, thumb, thumb, UI::Theme::GetColor(UI::Theme::ColorToken::Surface));
+            Renderer::FillEllipse((f32)rect.Right, y, dot, dot, accent);
         }
 
         void BuildSample(PageId page)
@@ -150,7 +151,7 @@ namespace Harness::Cli::GalleryApp
 
         void BuildOverview()
         {
-            const Size32 window = UI::GetWindowSize();
+            const Logical::Size window = UI::GetWindowSize();
             const bool compact = window.Height < UI::Sp(740) || window.Width < UI::Sp(940);
             const u16 pad = UI::Sp(compact ? 18 : 28);
             const u16 heroHeight = (u16)clamp(window.Height / 4, (u32)UI::Sp(144), (u32)UI::Sp(232));
@@ -303,8 +304,9 @@ namespace Harness::Cli::GalleryApp
                 auto panel = options.WithDefaults(UI::Chrome::Panel(options._Size).Row().Width(UI::SizeFit()).Gap(0));
                 const auto region = UI::Chrome::InsetRegion(panel);
                 const auto height = UI::ControlMinHeight(panel._Size);
-                const u16 radius = region.RowRadius(height.Value);
-                const auto padding = UI::Chrome::RowPadding(radius, height.Value);
+                const f32 rowHeight = UI::ToLogical((f32)height.Value);
+                const u16 radius = region.RowRadius(rowHeight);
+                const auto padding = UI::Chrome::RowPadding(radius, rowHeight);
                 UI::BeginContainer<Result>(id, panel.Padding(region.Insets));
                 Opt<u32> picked;
                 auto preset = [&](const SChar* key, const SChar* label, u32 value) {

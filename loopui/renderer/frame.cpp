@@ -29,7 +29,7 @@ namespace Renderer
         Internal::ShutdownFrameState();
     }
 
-    void BeginFrame(Target* target, Size32 size, f32 scale, FrameBackground background)
+    void BeginFrame(Target* target, Physical::Size size, f32 scale, FrameBackground background)
     {
         S_FAIL_IF(!g_frameState, S("Graphics is not initialized"));
         Internal::BeginRecording(size, scale, background);

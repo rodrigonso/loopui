@@ -243,7 +243,7 @@ namespace UiTests
             const bool tall = CommandPalette::CurrentPage(Palette) == 1;
             const u32 count = tall ? 20 : 2;
             ListView::RowInfo* rows = SArena_PushArray<ListView::RowInfo>(arena, count);
-            const f32 rowHeight = GetControlMetrics(ComponentSize::Medium).Height;
+            const f32 rowHeight = (f32)GetControlMetrics(ComponentSize::Medium).Height.Value;
             for (u32 i = 0; i < count; ++i) rows[i] = { .Key = i + 1, .Height = rowHeight };
 
             CommandPalette::Params params = {};

@@ -20,8 +20,8 @@ namespace UI
         {
             const ComponentSize size = *options._Size;
             const bool row = element.Layout.Direction == FlexDirection::Row;
-            if (!(row ? options.Layout.ColumnGap : options.Layout.RowGap)) element.Layout.Gap = ComponentGap(size);
-            if (!options.Layout.Padding) element.Layout.Padding = ComponentPadding(size);
+            if (!(row ? options.Layout.ColumnGap : options.Layout.RowGap)) element.Layout.Gap = ToPhysical(ComponentGap(size));
+            if (!options.Layout.Padding) element.Layout.Padding = ToPhysical(ComponentPadding(size));
 
             style.Size = size;
         }

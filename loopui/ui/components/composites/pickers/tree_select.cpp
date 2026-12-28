@@ -327,7 +327,7 @@ namespace UI::TreeSelect
         tvParams.Nodes = activeNodes;
         tvParams.NodeCount = activeCount;
         tvParams.NodesRevision = frame.SearchActive ? 0 : params.NodesRevision;
-        tvParams.RowHeight = frame.RowHeight;
+        tvParams.RowHeight = ToLogical(frame.RowHeight);
         tvParams.ForceExpanded = frame.SearchActive ? 1u : 0u;
         tvParams.RevealCursor = reseed;
         tvParams.Submit = popup.Nav.Submitted;

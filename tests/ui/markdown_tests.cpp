@@ -190,7 +190,7 @@ namespace UiTests
 
         static i32 Height(Session* app)
         {
-            const Rect32 doc = QueryBorderBox(app->Engine, S("doc"));
+            const Physical::Rect doc = QueryBorderBox(app->Engine, S("doc"));
             return doc.Bottom - doc.Top;
         }
 
@@ -206,7 +206,7 @@ namespace UiTests
         static bool LooksFresh(Session* app)
         {
             const SArenaTemp scratch = SArena_BeginScratch();
-            const Rect32 window = { 0, 0, 360, 900 };
+            const Physical::Rect window = { 0, 0, 360, 900 };
             if (ViewMode != UI::Markdown::Mode::ReadOnly)
             {
                 UI::ClearKeyboardFocus();
@@ -377,8 +377,8 @@ namespace UiTests
         MarkdownApp::CodeHeaders = true;
         const SChar* code = S("```c\nlast;\n```");
         MarkdownApp::Load(app, code);
-        const Rect32 shortDoc = QueryBorderBox(engine, S("doc"));
-        const Rect32 expected = QueryBorderBox(engine, S("__copy_code:0"));
+        const Physical::Rect shortDoc = QueryBorderBox(engine, S("doc"));
+        const Physical::Rect expected = QueryBorderBox(engine, S("__copy_code:0"));
         CHECK(expected.Right < shortDoc.Right && expected.Right > shortDoc.Right - 20);
 
         UI::Markdown::SetText(MarkdownApp::View, S(""), 0);
@@ -391,8 +391,8 @@ namespace UiTests
         {
             Do(engine, resize, __LINE__);
             for (u32 i = 0; i < 10; ++i) DO(engine, "scroll scroll --by 0,10000 --wait");
-            const Rect32 doc = QueryBorderBox(engine, S("doc"));
-            const Rect32 button = QueryBorderBox(engine, S("__copy_code:27500"));
+            const Physical::Rect doc = QueryBorderBox(engine, S("doc"));
+            const Physical::Rect button = QueryBorderBox(engine, S("__copy_code:27500"));
             CHECK(doc.Right - button.Right == shortDoc.Right - expected.Right && doc.Bottom - button.Top == shortDoc.Bottom - expected.Top);
             Clipboard::SetText(S("none"), 4);
             DO(engine, "click __copy_code:27500");
@@ -408,7 +408,7 @@ namespace UiTests
         MarkdownApp::CodeHeaders = true;
         MarkdownApp::Load(app, S("```\none\n```\n\n```\ntwo\n```\n\nend"));
         DO(engine, "wait");
-        const Rect32 window = { 0, 0, 360, 300 };
+        const Physical::Rect window = { 0, 0, 360, 300 };
         DO(engine, "click doc");
         DO(engine, "key tab");
         DO(engine, "wait");
@@ -457,7 +457,7 @@ namespace UiTests
         CHECK(text[s_code.Start] == 0x2588 && s_code.End == s_code.Start + 2);
         CHECK(s_code.Visible.Start == s_code.Start && s_code.Visible.Length == 2);
         CHECK(s_code.Visible.FirstLine == 2 && s_code.Visible.LastLine == 3);
-        const Rect32 doc = QueryBorderBox(app->Engine, S("doc"));
+        const Physical::Rect doc = QueryBorderBox(app->Engine, S("doc"));
         const Color ink = InkAt(app->Engine, doc.Left + 16, (doc.Top + doc.Bottom) / 2);
         CHECK(ink.R > 200 && ink.G < 60);
         Close(app);
@@ -478,7 +478,7 @@ namespace UiTests
             MarkdownApp::ViewMode = mode;
             MarkdownApp::Load(app, S("\u2588\u2588\n> ```\n> a\n> b\n> ```\n\n\u2588\u2588"));
             CHECK(s_indent == 2);
-            const Rect32 doc = QueryBorderBox(app->Engine, S("doc"));
+            const Physical::Rect doc = QueryBorderBox(app->Engine, S("doc"));
             u32 blue = 0;
             for (i32 y = doc.Top; y < doc.Bottom; ++y)
             {
@@ -563,21 +563,20 @@ namespace UiTests
         DO(engine, "click doc --offset 12,14");
         CHECK(MarkdownApp::TextIs(S("- [ ] task\n\n[link](https://a.example)")));
 
-        const Opt<Rect32> linkBox = UI::Markdown::OffsetRect(MarkdownApp::View, 6);
+        const Opt<Physical::Rect> linkBox = UI::Markdown::OffsetRect(MarkdownApp::View, 6);
         CHECK(linkBox.Set);
-        const Rect32 docBox = QueryBorderBox(engine, S("doc"));
-        const i32 lx = linkBox->Left - docBox.Left + 2;
-        const i32 ly = (linkBox->Top + linkBox->Bottom) / 2 - docBox.Top;
+        const Physical::Rect docBox = QueryBorderBox(engine, S("doc"));
+        const Logical::Point link = UI::ToLogical(Physical::Point{ linkBox->Left - docBox.Left + 2, (linkBox->Top + linkBox->Bottom) / 2 - docBox.Top });
         SChar cmd[96];
         DO(engine, "step 60");
-        SStr_Format(cmd, S("hover doc --offset %d,%d"), lx, ly);
+        SStr_Format(cmd, S("hover doc --offset %g,%g"), link.X, link.Y);
         Do(engine, cmd, __LINE__);
         DO(engine, "assert doc hoveredLink == https://a.example");
-        SStr_Format(cmd, S("click doc --offset %d,%d"), lx, ly);
+        SStr_Format(cmd, S("click doc --offset %g,%g"), link.X, link.Y);
         Do(engine, cmd, __LINE__);
         CHECK(MarkdownApp::WasClicked(S("")));
         DO(engine, "step 60");
-        SStr_Format(cmd, S("click doc --offset %d,%d --modifiers primary"), lx, ly);
+        SStr_Format(cmd, S("click doc --offset %g,%g --modifiers primary"), link.X, link.Y);
         Do(engine, cmd, __LINE__);
         CHECK(MarkdownApp::WasClicked(S("https://a.example")));
 
@@ -952,22 +951,21 @@ namespace UiTests
         DO(engine, "key --action edit.selectAll");
         CHECK(MarkdownApp::Copies(app, S("Name\tLink\none | two\tthere and back again\na|b\tc")));
 
-        const Rect32 doc = QueryBorderBox(engine, S("doc"));
-        const i32 row = (doc.Bottom - doc.Top) / 3;
-        const auto at = [&](const SChar* command, i32 x, i32 line)
+        const u64 row = QueryBorderDim(engine, S("doc"), S("height")) / 3;
+        const auto at = [&](const SChar* command, u64 x, u64 line)
         {
             SChar text[96];
             SStr_Format(text, command, x, row * line + row / 2);
             Do(engine, text, __LINE__);
         };
-        at(S("click doc --count 2 --offset %d,%d"), 8, 1);
+        at(S("click doc --count 2 --offset %llu,%llu"), 8, 1);
         CHECK(MarkdownApp::Copies(app, S("one")));
-        at(S("click doc --offset %d,%d"), 140, 1);
+        at(S("click doc --offset %llu,%llu"), 140, 1);
         CHECK(MarkdownApp::WasClicked(S("https://t.example")));
-        at(S("hover doc --offset %d,%d"), 8, 1);
+        at(S("hover doc --offset %llu,%llu"), 8, 1);
         DO(engine, "assert doc hoveredLink == null");
         DO(engine, "step 60");
-        at(S("drag doc --offset %d,%d --by 0,40"), 1, 1);
+        at(S("drag doc --offset %llu,%llu --by 0,40"), 1, 1);
         CHECK(MarkdownApp::Copies(app, S("one | two\tthere and back again\n")));
         Close(app);
     }
@@ -1023,7 +1021,7 @@ namespace UiTests
         MarkdownApp::Picture.Handle = MarkdownApp::MakePicture();
         DO(app->Engine, "step 2");
         CHECK(MarkdownApp::Height(app) == reserved);
-        const Rect32 doc = QueryBorderBox(app->Engine, S("doc"));
+        const Physical::Rect doc = QueryBorderBox(app->Engine, S("doc"));
         const Color ink = InkAt(app->Engine, doc.Left + 90, doc.Top + 70);
         CHECK(ink.R > 200 && ink.B < 60);
         const u32 requests = MarkdownApp::Requests;
@@ -1167,7 +1165,7 @@ namespace UiTests
             MarkdownApp::ViewMode = mode;
             MarkdownApp::Load(app, text);
             CHECK(s_textLength == SStr_Length(text));
-            const Rect32 doc = QueryBorderBox(app->Engine, S("doc"));
+            const Physical::Rect doc = QueryBorderBox(app->Engine, S("doc"));
             const SArenaTemp scratch = SArena_BeginScratch();
             const Image::Pixels pixels = Host::ReadFrame(app->Host, { doc.Left, doc.Top, doc.Left + 80, doc.Bottom }, scratch.Arena);
             u32 greenBands = 0;
@@ -1214,24 +1212,24 @@ namespace UiTests
         UI::Markdown::SetText(MarkdownApp::View, body, bodyLen);
         UI::Markdown::ScrollToOffset(MarkdownApp::View, target, UI::ScrollAlignment::Start);
         DO(app->Engine, "step 3");
-        const Rect32 v = view();
-        const Opt<Rect32> atStart = UI::Markdown::OffsetRect(MarkdownApp::View, target);
+        const Physical::Rect v = view();
+        const Opt<Physical::Rect> atStart = UI::Markdown::OffsetRect(MarkdownApp::View, target);
         CHECK(atStart && abs(atStart->Top - (v.Top + 8)) <= 4);
 
         UI::Markdown::ScrollToOffset(MarkdownApp::View, target, UI::ScrollAlignment::Center);
         DO(app->Engine, "step 2");
-        const Opt<Rect32> atCenter = UI::Markdown::OffsetRect(MarkdownApp::View, target);
+        const Opt<Physical::Rect> atCenter = UI::Markdown::OffsetRect(MarkdownApp::View, target);
         const i32 mid = (v.Top + v.Bottom) / 2;
         CHECK(atCenter && abs((atCenter->Top + atCenter->Bottom) / 2 - mid) <= 12);
 
         UI::Markdown::ScrollToOffset(MarkdownApp::View, target, UI::ScrollAlignment::End);
         DO(app->Engine, "step 2");
-        const Opt<Rect32> atEnd = UI::Markdown::OffsetRect(MarkdownApp::View, target);
+        const Opt<Physical::Rect> atEnd = UI::Markdown::OffsetRect(MarkdownApp::View, target);
         CHECK(atEnd && abs(atEnd->Bottom - (v.Bottom - 8)) <= 6);
 
         UI::Markdown::ScrollToOffset(MarkdownApp::View, second, UI::ScrollAlignment::Nearest);
         DO(app->Engine, "step 2");
-        const Opt<Rect32> atNearest = UI::Markdown::OffsetRect(MarkdownApp::View, second);
+        const Opt<Physical::Rect> atNearest = UI::Markdown::OffsetRect(MarkdownApp::View, second);
         CHECK(atNearest && atNearest->Top >= v.Top && atNearest->Bottom <= v.Bottom);
 
         MarkdownApp::ViewMode = UI::Markdown::Mode::Source;
@@ -1240,12 +1238,12 @@ namespace UiTests
         UI::Markdown::SetText(MarkdownApp::View, body, bodyLen);
         UI::Markdown::ScrollToOffset(MarkdownApp::View, target, UI::ScrollAlignment::Start);
         DO(app->Engine, "step 3");
-        const Opt<Rect32> editAtStart = UI::Markdown::OffsetRect(MarkdownApp::View, target);
+        const Opt<Physical::Rect> editAtStart = UI::Markdown::OffsetRect(MarkdownApp::View, target);
         CHECK(editAtStart && editAtStart->Top >= v.Top && editAtStart->Top <= v.Top + 24);
 
         UI::Markdown::ScrollToOffset(MarkdownApp::View, second, UI::ScrollAlignment::Center);
         DO(app->Engine, "step 2");
-        const Opt<Rect32> editAtCenter = UI::Markdown::OffsetRect(MarkdownApp::View, second);
+        const Opt<Physical::Rect> editAtCenter = UI::Markdown::OffsetRect(MarkdownApp::View, second);
         CHECK(editAtCenter && abs((editAtCenter->Top + editAtCenter->Bottom) / 2 - mid) <= 16);
 
         Close(app);
@@ -1284,18 +1282,18 @@ namespace UiTests
         UI::Markdown::SetText(WysiwygScrollApp::View, body, SStr_Length(body));
         DO(engine, "step 3");
 
-        const Opt<Rect32> start0 = UI::Markdown::OffsetRect(WysiwygScrollApp::View, 0);
+        const Opt<Physical::Rect> start0 = UI::Markdown::OffsetRect(WysiwygScrollApp::View, 0);
         CHECK(start0.Set);
         DO(engine, "assert __md_canvas layout.overflow == scroll");
         DO(engine, "assert page scroll.y == 0");
 
         DO(engine, "scroll doc --by 0,120 --wait");
-        const Opt<Rect32> afterDown = UI::Markdown::OffsetRect(WysiwygScrollApp::View, 0);
+        const Opt<Physical::Rect> afterDown = UI::Markdown::OffsetRect(WysiwygScrollApp::View, 0);
         CHECK(afterDown && afterDown->Top < start0->Top - 40);
         DO(engine, "assert page scroll.y == 0");
 
         DO(engine, "scroll doc --by 0,-120 --wait");
-        const Opt<Rect32> afterUp = UI::Markdown::OffsetRect(WysiwygScrollApp::View, 0);
+        const Opt<Physical::Rect> afterUp = UI::Markdown::OffsetRect(WysiwygScrollApp::View, 0);
         CHECK(afterUp && abs(afterUp->Top - start0->Top) <= 2);
         DO(engine, "assert page scroll.y == 0");
 
@@ -1336,6 +1334,26 @@ namespace UiTests
 
         DO(app->Engine, "scroll doc --by 0,-10000 --wait");
         CHECK(UI::Markdown::OffsetRect(App::View, 0)->Top >= QueryBorderBox(app->Engine, S("doc")).Top);
+        Close(app);
+    }
+
+    void Markdown_WysiwygScaleChange_KeepsTextInPlace()
+    {
+        using App = WysiwygScrollApp;
+        Session* app = OpenFor<App>({ 360, 260 });
+        SChar body[4096] = {};
+        for (u32 i = 0; i < 40; ++i) SStr_Append(body, S("# A long heading that wraps\n\nA line of text\n\n"));
+        const u32 middle = SStr_Length(body) / 2;
+        UI::Markdown::SetText(App::View, body, SStr_Length(body));
+        DO(app->Engine, "step 2");
+        UI::Markdown::ScrollToOffset(App::View, middle, UI::ScrollAlignment::Start);
+        DO(app->Engine, "wait");
+        const f32 top = UI::ToLogical((f32)UI::Markdown::OffsetRect(App::View, middle)->Top);
+        for (const SChar* prefer : { S("prefer scale 2 --wait"), S("prefer scale 1 --wait") })
+        {
+            Do(app->Engine, prefer, __LINE__);
+            CHECK(fabsf(UI::ToLogical((f32)UI::Markdown::OffsetRect(App::View, middle)->Top) - top) <= 4.0f);
+        }
         Close(app);
     }
 

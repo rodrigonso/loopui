@@ -54,7 +54,7 @@ namespace UiTests
         return result && Json::IsArray(result) ? result->ArrayValue.Count : 0;
     }
 
-    Session* OpenApp(const Host::Config& app, Size32 size, bool reducedMotion, const SChar* dataDirectory, const SChar* imageDirectory)
+    Session* OpenApp(const Host::Config& app, Logical::Size size, bool reducedMotion, const SChar* dataDirectory, const SChar* imageDirectory)
     {
         auto* session = new Session();
         session->App = app;
@@ -129,16 +129,16 @@ namespace UiTests
         return QueryNumber(engine, cmd, { S("geometry"), S("border"), dim });
     }
 
-    Rect32 ShownRect(UI::ElementID id)
+    Physical::Rect ShownRect(UI::ElementID id)
     {
         const UI::Element* element = UI::GetElement(id);
         if (!element) return {};
-        const i32 scrolled = element->Geometry.CumulativeScrollTransform.TranslateY;
-        const Rect32 box = element->Geometry.BorderRect;
+        const i32 scrolled = element->Geometry.CumulativeScrollTransform.Y;
+        const Physical::Rect box = element->Geometry.BorderRect;
         return { box.Left, box.Top - scrolled, box.Right, box.Bottom - scrolled };
     }
 
-    Rect32 QueryBorderBox(Automation::Engine* engine, const SChar* selector)
+    Physical::Rect QueryBorderBox(Automation::Engine* engine, const SChar* selector)
     {
         const auto box = QueryBox(engine, selector);
         return { box.X, box.Y, box.X + box.Width, box.Y + box.Height };
@@ -155,7 +155,7 @@ namespace UiTests
     Color InkAt(Automation::Engine* engine, i32 x, i32 y)
     {
         SChar cmd[64];
-        SStr_Format(cmd, S("ink --at %d,%d"), x, y);
+        SStr_Format(cmd, S("ink --at %g,%g"), UI::ToLogical((f32)x), UI::ToLogical((f32)y));
         return JsonColor(Json::Get(Automation::Result(Do(engine, cmd, __LINE__)), S("color")));
     }
 
@@ -166,16 +166,17 @@ namespace UiTests
         const auto* element = SingleResult(Do(engine, line, __LINE__));
         const auto* border = Json::Get(Json::Get(element, S("geometry")), S("border"));
         if (!CHECK(border)) return {};
-        auto dim = [&](const SChar* key) { return (i32)Json::AsNumber(Json::Get(border, key)); };
-        return { dim(S("x")), dim(S("y")), dim(S("width")), dim(S("height")),
-            (i32)Json::AsNumber(Json::Get(Json::Get(element, S("style")), S("borderRadius")), -1) };
+        auto dim = [&](const SChar* key) { return (i32)RoundToPixel(UI::ToPhysical((f32)Json::AsNumber(Json::Get(border, key)))); };
+        const f32 radius = UI::ToPhysical((f32)Json::AsNumber(Json::Get(Json::Get(element, S("style")), S("borderRadius")), -1));
+        return { dim(S("x")), dim(S("y")), dim(S("width")), dim(S("height")), (i32)RoundToPixel(radius) };
     }
 
-    void Pointer(Automation::Engine* engine, const SChar* action, Point32 at, const SChar* button)
+    void Pointer(Automation::Engine* engine, const SChar* action, Physical::Point at, const SChar* button)
     {
+        const Logical::Point point = UI::ToLogical(at);
         SChar line[96];
-        if (!SStr_Compare(action, S("move"))) SStr_Format(line, S("pointer move %d,%d"), at.X, at.Y);
-        else SStr_Format(line, S("pointer %s %d,%d --button %s"), action, at.X, at.Y, button);
+        if (!SStr_Compare(action, S("move"))) SStr_Format(line, S("pointer move %g,%g"), point.X, point.Y);
+        else SStr_Format(line, S("pointer %s %g,%g --button %s"), action, point.X, point.Y, button);
         Do(engine, line, __LINE__);
     }
 

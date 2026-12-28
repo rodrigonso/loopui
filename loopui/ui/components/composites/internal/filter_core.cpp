@@ -6,11 +6,11 @@ namespace UI::FilterCore
 {
     static constexpr Border c_border(0, 0, c_controlBorderWidth, 0);
 
-    Metrics Measure(ComponentSize size, Corners corners)
+    Metrics Measure(ComponentSize size, Logical::Corners corners)
     {
         const Padding safe = Chrome::SafePadding({ corners.TopLeft, corners.TopRight, 0, 0 }, {});
         const u16 extra = (u16)max(0, safe.Top - ComponentPadding(size).Top);
-        return { corners, extra, (u16)(ControlMinHeight(size, c_border).Value + extra) };
+        return { corners, extra, SizePhysical(ControlMinHeight(size, c_border).Value + ToPhysical(extra)) };
     }
 
     Result Build(const SChar* id, TextInput::State* input, Session* session, const Params& params)
@@ -45,10 +45,11 @@ namespace UI::FilterCore
         Result out = {};
         out.Input = TextInput::Build(id, input, inputOpts);
         auto& field = out.Input.Box->Layout;
-        field.Padding.Top += params.Bar.ExtraTop;
-        field.Padding.Left = max(field.Padding.Left, Chrome::CornerClearance(params.Bar.PanelCorners.TopLeft, field.Padding.Top));
-        field.Padding.Right = max(field.Padding.Right, Chrome::CornerClearance(params.Bar.PanelCorners.TopRight, field.Padding.Top));
-        field.MinHeight = SizePixels(params.Bar.Height);
+        const Physical::Corners corners = ToPhysical(params.Bar.PanelCorners);
+        field.Padding.Top += ToPhysical(params.Bar.ExtraTop);
+        field.Padding.Left = max(field.Padding.Left, Chrome::CornerClearance(corners.TopLeft, field.Padding.Top));
+        field.Padding.Right = max(field.Padding.Right, Chrome::CornerClearance(corners.TopRight, field.Padding.Top));
+        field.MinHeight = params.Bar.Height;
 
         const bool firstAppearance = !session->AppearanceApplied;
         const bool requestFocus = session->FocusRequested || (firstAppearance && params.AutoFocus);

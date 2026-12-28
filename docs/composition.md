@@ -42,6 +42,6 @@ selected or collapsed, during the scope.
 - [ ] Keyboard, focus, disabled state, capture and IDs are checked with the [harness](harness.md).
 - [ ] It is built from `UI::Chrome`, `ColorToken` and `UI::Motion`, following the
       [design rules](styling.md#design-rules). Both themes, small and large sizes, square and round
-      corners, and reduced motion look right.
+      corners, display scales of 125% and 150%, and reduced motion look right.
 - [ ] It is in `tests/options_tests.cpp`, which fails for any option without an effect.
 - [ ] It is in the gallery, `tests/controls` and the docs.

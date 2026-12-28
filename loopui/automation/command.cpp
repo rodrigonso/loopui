@@ -290,16 +290,24 @@ namespace Automation
                 return true;
             }
 
-            bool Pair(const SChar* text, i64 low, i64 high, Point32* point)
+            bool Coordinate(const Json::Value& text, i64 low, i64 high, i32* out)
+            {
+                i64 value = 0;
+                if (!ParseInteger(Json::AsString(&text), low, high, &value)) return false;
+                *out = (i32)value;
+                return true;
+            }
+
+            bool Coordinate(const Json::Value& text, i64 low, i64 high, f32* out)
+            {
+                return ParseSignedDecimal(Json::AsString(&text), (f32)low, (f32)high, out);
+            }
+
+            template <typename Point> bool Pair(const SChar* text, i64 low, i64 high, Point* point)
             {
                 Json::Value parts;
-                i64 x = 0, y = 0;
-                if (!SplitText(text, u',', &parts) || parts.ArrayValue.Count != 2
-                    || !ParseInteger(Json::AsString(&parts.ArrayValue.Items[0]), low, high, &x)
-                    || !ParseInteger(Json::AsString(&parts.ArrayValue.Items[1]), low, high, &y))
-                    return false;
-                *point = { (i32)x, (i32)y };
-                return true;
+                return SplitText(text, u',', &parts) && parts.ArrayValue.Count == 2
+                    && Coordinate(parts.ArrayValue.Items[0], low, high, &point->X) && Coordinate(parts.ArrayValue.Items[1], low, high, &point->Y);
             }
 
             bool Resize()
@@ -699,13 +707,10 @@ namespace Automation
                     return Invalid(S("scroll direction takes up, down, left or right."));
                 }
 
-                Point32 delta = {};
-                if (Has(OBy) && !Pair(Value(OBy), -10000, 10000, &delta))
+                if (Has(OBy) && !Pair(Value(OBy), -10000, 10000, &scroll))
                     return Invalid(S("--by takes DX,DY scroll deltas from -10000 to 10000."));
                 if (!Has(OBy) && !ZeroDeltaPhase(scroll.Phase))
                     return Invalid(S("scroll needs --by DX,DY, a direction (up/down/left/right), or --into-view."));
-                scroll.X = (f32)delta.X;
-                scroll.Y = (f32)delta.Y;
                 return true;
             }
 
@@ -924,7 +929,7 @@ namespace Automation
         return true;
     }
 
-    bool ParseSize(const SChar* text, Size32* size)
+    bool ParseSize(const SChar* text, Logical::Size* size)
     {
         SChar width[16];
         u32 split = 0;

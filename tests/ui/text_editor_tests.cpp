@@ -16,7 +16,7 @@ namespace UiTests
         static inline UI::TextEditor::State* Editor = nullptr;
         static inline Mode Whitespace = Mode::None;
         static inline bool Wrap = true;
-        static inline Rect32 Carets[LoopUI::ArrayCount(Sample)] = {};
+        static inline Physical::Rect Carets[LoopUI::ArrayCount(Sample)] = {};
 
         static void Initialize(SArena*, SArena*, const SChar*)
         {
@@ -34,7 +34,7 @@ namespace UiTests
             UI::TextEditor::Build(S("editor"), Editor, UI::TextEditor::Options{}
                 .Width(UI::SizePixels(280)).Height(UI::SizePixels(200)).LineNumbers().LineGaps(&gap, 1)
                 .FontSize(20).TabWidth(4).WrapText(Wrap).RenderWhitespace(Whitespace).WhitespaceColor(Color(255, 0, 255, 255)));
-            for (u32 i = 0; i < LoopUI::ArrayCount(Carets); i++) Carets[i] = UI::TextEditor::CaretRect(Editor, i).Or(Rect32{});
+            for (u32 i = 0; i < LoopUI::ArrayCount(Carets); i++) Carets[i] = UI::TextEditor::CaretRect(Editor, i).Or(Physical::Rect{});
         }
 
         static Image::Pixels Capture(Session* app, Mode mode, SArena* arena)
@@ -44,7 +44,7 @@ namespace UiTests
             return Host::ReadFrame(app->Host, { 0, 0, 300, 220 }, arena);
         }
 
-        static u32 MarkerColumns(const Image::Pixels& frame, Rect32 rect)
+        static u32 MarkerColumns(const Image::Pixels& frame, Physical::Rect rect)
         {
             rect = RectIntersection(rect, { 0, 0, (i32)frame.Width, (i32)frame.Height });
             u32 columns = 0;
@@ -74,7 +74,7 @@ namespace UiTests
             for (u32 i = 0; i + 1 < LoopUI::ArrayCount(App::Carets); i++)
             {
                 if (App::Sample[i] == u'\n') continue;
-                Rect32 cell = App::Carets[i];
+                Physical::Rect cell = App::Carets[i];
                 cell.Right = App::Carets[i + 1].Left;
                 const u32 columns = App::MarkerColumns(frame, cell);
                 const SChar actual = columns == 0 ? u' ' : columns > 8 ? u'>' : u'.';
@@ -102,9 +102,9 @@ namespace UiTests
         DO(app->Engine, "step 3");
 
         const SArenaTemp scratch = SArena_BeginScratch();
-        Rect32 spaces = App::Carets[10];
+        Physical::Rect spaces = App::Carets[10];
         spaces.Right = 280;
-        const Rect32 next = App::Carets[12];
+        const Physical::Rect next = App::Carets[12];
         CHECK(App::Carets[11].Left == spaces.Left && next.Top > spaces.Top);
         for (auto mode : { App::Mode::Boundary, App::Mode::Trailing })
         {
@@ -201,7 +201,7 @@ namespace UiTests
         }
 
         static u32 Cursor() { return UI::TextCore::GetCursor(UI::TextEditor::EditState(Editor)); }
-        static Rect32 Caret(u32 offset) { return UI::TextEditor::CaretRect(Editor, offset).Or(Rect32{}); }
+        static Physical::Rect Caret(u32 offset) { return UI::TextEditor::CaretRect(Editor, offset).Or(Physical::Rect{}); }
     };
 
     void TextEditor_HiddenMarkers_TakeNoSpaceAndRevealOnActiveLine()
@@ -216,7 +216,7 @@ namespace UiTests
         CHECK(App::Caret(marked).Left == App::Caret(marked + 2).Left && App::Caret(marked).Left == App::Caret(0).Left + 24);
         const SArenaTemp scratch = SArena_BeginScratch();
         const Image::Pixels frame = Host::ReadFrame(app->Host, { 0, 0, 220, 320 }, scratch.Arena);
-        const Rect32 row = App::Caret(marked);
+        const Physical::Rect row = App::Caret(marked);
         const i32 below = App::Caret(plain).Top - row.Top;
         for (i32 y = row.Top; y < row.Bottom; ++y)
             CHECK(memcmp(frame.Data + y * frame.Stride, frame.Data + (y + below) * frame.Stride, frame.Width * 4) == 0);
@@ -250,12 +250,12 @@ namespace UiTests
         const u32 length = SStr_Length(text);
         for (u32 i = 0; i <= length; ++i)
         {
-            const Rect32 caret = App::Caret(i);
+            const Physical::Rect caret = App::Caret(i);
             const Opt<u32> hit = UI::TextEditor::OffsetAtPoint(App::Editor, { caret.Left, (caret.Top + caret.Bottom) / 2 });
             if (caret.Bottom > caret.Top) CHECK(hit && App::Caret(hit.Value).Left == caret.Left && App::Caret(hit.Value).Top == caret.Top);
         }
-        const Rect32 plain = App::Caret(0);
-        const Rect32 heading = App::Caret(8);
+        const Physical::Rect plain = App::Caret(0);
+        const Physical::Rect heading = App::Caret(8);
         CHECK(heading.Bottom - heading.Top > plain.Bottom - plain.Top);
         CHECK(heading.Top == plain.Bottom + 12);
 
@@ -1038,14 +1038,14 @@ namespace UiTests
     struct TextEditorGutterScrollApp
     {
         static inline UI::TextEditor::State* Editor = nullptr;
-        static inline Rect32 LeftEdgeLane = {};
-        static inline Rect32 LeftEdgeBand = {};
-        static inline Rect32 BeforeNumLane = {};
-        static inline Rect32 AfterNumLane = {};
-        static inline Rect32 Line0Rect = {};
-        static inline Rect32 Line1Rect = {};
-        static inline Rect32 Line2Rect = {};
-        static inline Rect32 Line9Rect = {};
+        static inline Physical::Rect LeftEdgeLane = {};
+        static inline Physical::Rect LeftEdgeBand = {};
+        static inline Physical::Rect BeforeNumLane = {};
+        static inline Physical::Rect AfterNumLane = {};
+        static inline Physical::Rect Line0Rect = {};
+        static inline Physical::Rect Line1Rect = {};
+        static inline Physical::Rect Line2Rect = {};
+        static inline Physical::Rect Line9Rect = {};
         static inline i32 Bnd0 = 0;
         static inline i32 BndEnd = 0;
         static inline u32 DrawCalls = 0;
@@ -1055,7 +1055,7 @@ namespace UiTests
         static inline bool OnlyBeforeNum = false;
         static inline bool PinOutOfRangeScroll = false;
         static inline bool Wrap = false;
-        static inline Opt<Rect32> Anchor = {};
+        static inline Opt<Physical::Rect> Anchor = {};
         static inline Opt<u32> Hit = {};
 
         static void DrawLeftEdge(void*, const UI::TextEditor::GutterDrawContext& ctx)
@@ -1253,10 +1253,7 @@ namespace UiTests
         {
             const i32 probeX = TextEditorGutterScrollApp::LeftEdgeLane.Left + 3;
             const i32 probeY = TextEditorGutterScrollApp::LeftEdgeLane.Bottom - (i32)ceilf(vpFrac.ScrollOffsetY) - 2;
-            SChar cmd[64] = {};
-            SStr_Format(cmd, S("ink --at %d,%d"), probeX, probeY);
-            const Json::Value* color = Json::Get(Automation::Result(Automation::Run(engine, cmd)), S("color"));
-            CHECK(color && Json::IsString(color) && SStr_Compare(Json::AsString(color), S("#10c040ff")) == 0);
+            CHECK(InkAt(engine, probeX, probeY) == Color(0x10C040));
         }
 
         const f32 smallTarget = vpFrac.ScrollY + 0.15f;

@@ -143,7 +143,7 @@ namespace UI::RichText
             return len;
         }
 
-        Size32 MeasureRichText(LayoutNode* node, Constraints constraints)
+        Physical::Size MeasureRichText(LayoutNode* node, Constraints constraints)
         {
             auto* data = &AsElement(node)->DataAs<Result>();
             return Internal::MeasureTextBlock(node, &data->Text, data->Spans, constraints);
@@ -167,13 +167,13 @@ namespace UI::RichText
 
         void ProcessPointer(Element& element, Result::Data* data, Result* result)
         {
-            const Rect32 content = element.Geometry.ContentRect;
+            const Physical::Rect content = element.Geometry.ContentRect;
             const bool pointer = (result->Flags & (LeftPressed | LeftDragging | LeftClicked | LeftDoubleClicked | LeftTripleClicked)) != 0;
             if (content.Right <= content.Left || content.Bottom <= content.Top || (!element.State.IsHot && !pointer)) return;
 
             const TextCore::Block block = Internal::PlaceTextBlock(&data->Text, data->Spans, content);
             if (!block.Layout || block.Layout->LineCount == 0) return;
-            const Point32 mouse = GetMousePositionInScrollSpace(&element);
+            const Physical::Point mouse = GetMousePositionInScrollSpace(&element);
             data->HoveredLink = TextCore::LinkAtPoint(block, data->Spans.Links, data->Spans.LinkCount, mouse);
 
             result->ClickedLink = Internal::ApplyLinkedTextPointer(element, &data->Press, data->Selectable ? &data->Selection : nullptr,
@@ -185,7 +185,7 @@ namespace UI::RichText
         {
             if (data.Text.Overflow == Renderer::TextOverflow::Ellipsis)
             {
-                if (!options.Layout.MinWidth) element.Layout.MinWidth = SizePixels(0);
+                if (!options.Layout.MinWidth) element.Layout.MinWidth = SizePhysical(0);
                 if (!options.Layout.Overflow) element.Layout.Overflow = Overflow::Hidden;
             }
             const u32 length = TextLength(data);

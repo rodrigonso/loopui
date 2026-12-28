@@ -6,7 +6,7 @@ namespace Windowing::Internal
     struct SurfaceFrame
     {
         void* Surface = nullptr;
-        Size32 Size = {};
+        Physical::Size Size = {};
         Color Background = {};
         FrameToken Token = {};
     };

@@ -311,7 +311,7 @@ namespace UiTests
                     UI::EndContainer();
 
                     BuildTree(S("tree"), g->Tree, g->Nodes[0], 0.0f);
-                    BuildTree(S("sized_tree"), g->SizedTree, g->Nodes[1], UI::GetControlMetrics(UI::ComponentSize::Medium).Height);
+                    BuildTree(S("sized_tree"), g->SizedTree, g->Nodes[1], UI::ToLogical((f32)UI::GetControlMetrics(UI::ComponentSize::Medium).Height.Value));
 
                     UI::TableView::Column column = {};
                     UI::TableView::Params tableParams = {};

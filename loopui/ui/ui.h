@@ -61,7 +61,20 @@ namespace UI
 
     namespace Internal
     {
-        Corners InsetCorners(Corners radii, Edges border);
+        template <PixelSpace Space> CornersIn<Space> InsetCorners(CornersIn<Space> radii, EdgesIn<Space> border)
+        {
+            const auto inner = [](u16 radius, u16 edgeA, u16 edgeB) -> u16
+            {
+                const u16 inset = LoopUI::Max(edgeA, edgeB);
+                return radius > inset ? (u16)(radius - inset) : (u16)0;
+            };
+            return {
+                inner(radii.TopLeft, border.Left, border.Top),
+                inner(radii.TopRight, border.Right, border.Top),
+                inner(radii.BottomRight, border.Right, border.Bottom),
+                inner(radii.BottomLeft, border.Left, border.Bottom),
+            };
+        }
         void ValidateElementData(const Element& element, const ElementType& type);
         inline f32 SampleState(f32 value, bool settling)
         {
@@ -77,7 +90,7 @@ namespace UI
         Active
     };
 
-    using BorderRadius = Corners;
+    using BorderRadius = Logical::Corners;
     using Cursor = Windowing::Cursor;
 
     enum class Layer : u8
@@ -158,7 +171,7 @@ namespace UI
         UI::Layer Layer = UI::Layer::Normal;
         Color BackgroundColor = {};
         Color BorderColor = {};
-        UI::BorderRadius BorderRadius = {};
+        Physical::Corners BorderRadius = {};
         f32 Opacity = 1.0f;
 
         u8 HasShadow : 1 = false;
@@ -172,6 +185,7 @@ namespace UI
         ElementID FloatingRootID = {};
 
         u32 LastFrameUsed = 0;
+        u32 PerfPlace = 0;
         f32 HotT = 0.0f;
         f32 ActiveT = 0.0f;
         f32 FocusT = 0.0f;
@@ -217,7 +231,6 @@ namespace UI
         u8 ScrollEnds : 4 = 0;
         u8 MayHavePointerDescendants : 1 = true;
         u8 ChildLayerMask = 0;
-        u32 PerfPlace = 0;
 
         template <typename TResult> bool Is() const { return Type == &ElementTypeOf<TResult>; }
 
@@ -234,7 +247,7 @@ namespace UI
         }
     };
     static_assert(__is_trivially_copyable(Element));
-    static_assert(sizeof(Element) <= 488, "Element layout grew; audit hot-element padding");
+    static_assert(sizeof(Element) == 448, "Element layout changed; audit hot-element padding");
 
     inline Element* AsElement(LayoutNode* node) { return static_cast<Element*>(node); }
     inline Element* FirstChildOf(const LayoutNode* n) { return n ? AsElement(n->Hierarchy.First) : nullptr; }
@@ -342,7 +355,7 @@ namespace UI
         Element* Box = nullptr;
         u32 Flags = 0;
         u16 Modifiers = 0;
-        Point32 PressPosition = {};
+        Physical::Point PressPosition = {};
         f32 ScrollX = 0;
         f32 ScrollY = 0;
         KeyboardFocusState KeyboardFocus = KeyboardFocusState::None;
@@ -455,16 +468,7 @@ namespace UI
         static constexpr LineHeight Pixels(f32 px) { return { px > 0.0f ? px : 0.0f }; }
 
         bool IsSet() const { return Encoded != 0.0f; }
-        f32 Resolve(f32 naturalLineHeight, f32 fontSize) const
-        {
-            if (Encoded > 0.0f) return Encoded;
-            if (Encoded < 0.0f)
-            {
-                const f32 factor = -Encoded;
-                return fontSize > 0.0f ? fontSize * factor : naturalLineHeight * factor;
-            }
-            return naturalLineHeight;
-        }
+        f32 Resolve(f32 naturalHeight, u16 fontSize) const;
         bool operator==(const LineHeight& other) const = default;
     };
     static_assert(sizeof(LineHeight) == 4);
@@ -869,8 +873,8 @@ namespace UI
 
     void DefaultRenderBackground(Element* element);
     void DefaultRenderForeground(Element* element);
-    void DrawFocusRing(Rect32 rect, BorderRadius radius, f32 t, i32 offset = 2);
-    Corners InnerClipRadii(const Element* element);
+    void DrawFocusRing(Physical::Rect rect, Physical::Corners radius, f32 t, i32 width = 0);
+    Physical::Corners InnerClipRadii(const Element* element);
 
     Element& MakeElement(const SChar* id, const ElementOptionsData& options = {},
         const ElementType& type = ElementTypeOf<ElementResult>);
@@ -891,6 +895,7 @@ namespace UI
     const SChar* CopyFrameText(const SChar* text);
 
     Json::Value CaptureString(SArena* arena, SString value);
+    Json::Value CaptureLength(f64 pixels);
     Json::Value CaptureColor(SArena* arena, Color color);
     Json::Value CaptureIcon(SArena* arena, const Icons::Icon& icon);
     struct FrameSnapshot
@@ -947,8 +952,8 @@ namespace UI
     void ConsumeEvent(Event* evt);
     bool CancelPressed();
 
-    Point32 GetMousePosition();
-    Point32 GetMousePositionInScrollSpace(const Element* element);
+    Physical::Point GetMousePosition();
+    Physical::Point GetMousePositionInScrollSpace(const Element* element);
     ElementID GetHotID();
     ElementID GetActiveID(::Input::PointerButton button = ::Input::PointerButton::Left);
 
@@ -957,7 +962,7 @@ namespace UI
 
     enum class ScrollAlignment : u8 { Nearest, Start, Center, End };
 
-    void ScrollTo(ElementID ID, ScrollOffset target);
+    void ScrollTo(ElementID ID, Physical::Offset target);
     bool ScrollIntoView(ElementID ID, ElementID outermost = {});
     void ReportScrollEnds(Element* element, bool atTop, bool atBottom, bool atLeft, bool atRight);
     f32 ScrollPixelsFromDelta(f32 delta, ::Input::ScrollUnit unit);
@@ -1037,7 +1042,7 @@ namespace UI
 
     struct DragSample
     {
-        Point32 Position = {};
+        Physical::Point Position = {};
         DragSample* Next = nullptr;
     };
 
@@ -1046,8 +1051,8 @@ namespace UI
         ElementID DragID = {};
         f32 DragStartValue = 0.0f;
         ElementID SourceID = {};
-        Point32 PressPosition = {};
-        Point32 Position = {};
+        Physical::Point PressPosition = {};
+        Physical::Point Position = {};
         const DragSample* Samples = nullptr;
         u8 Started : 1 = false;
         u8 Released : 1 = false;
@@ -1060,7 +1065,7 @@ namespace UI
     struct DropState
     {
         bool Active = false;
-        Point32 Position = {};
+        Physical::Point Position = {};
         ::Input::DropSummary Summary = {};
         ElementID TargetID = {};
     };
@@ -1159,7 +1164,11 @@ namespace UI
 
     SArena* GetArena();
     SArena* GetPermanentArena();
-    Size32 GetWindowSize();
+    Logical::Size GetWindowSize();
+    Physical::Size GetWindowPixels();
+    f32 GetScale();
+    template <typename T> auto ToPhysical(T logical) { return ToPhysical(logical, GetScale()); }
+    template <typename T> auto ToLogical(T physical) { return ToLogical(physical, GetScale()); }
     Layer GetCurrentFloatingLayer();
     u32 GetCurrentFrame();
 

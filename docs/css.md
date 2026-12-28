@@ -39,6 +39,8 @@ UI::EndContainer();
 - **Text with an ellipsis shrinks** without `min-width: 0`.
 - **There is no stylesheet.** Share a look with a function that returns options, and take colours from
   `UI::Theme::GetColor`.
+- **Sizes are whole device pixels.** `1px` at 150% is 2 device pixels everywhere, and layout never leaves an
+  element on a fraction of one.
 - **Scrollbars overlay the content** and take no space.
 - **Gradient angles start from the left:** 0 runs left to right, and 90 top to bottom.
 

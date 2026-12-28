@@ -518,23 +518,18 @@ namespace Renderer
                 HashFont(ctFont), MetricsOfFont(ctFont), IsColorFont(ctFont) });
         }
 
-        u16 PhysicalSize64ForLogicalSize(f32 logicalSize)
-        {
-            const f32 physical = logicalSize * (g_frameState ? g_frameState->DpiScale : 1.0f);
-            return (u16)min(65535u, (u32)lroundf(physical * 64.0f));
-        }
+        u16 FontSize64(f32 size) { return (u16)min(65535u, (u32)lroundf(size * 64.0f)); }
 
         constexpr u32 c_symbolPadding = 2;
         f32 SymbolContentExtent(u16 rasterExtent) { return (f32)(rasterExtent > 2u * c_symbolPadding ? rasterExtent - 2u * c_symbolPadding : 0u); }
 
-        void RecordSystemSymbol(const GlyphAtlas::Entry* entry, f32 logicalX, f32 logicalY, Color color)
+        void RecordSystemSymbol(const GlyphAtlas::Entry* entry, f32 x, f32 y, Color color)
         {
             if (!entry) return;
             f32 transformedX;
             f32 transformedY;
-            TransformPoint(logicalX, logicalY, g_frameState->CurrentTransform, transformedX, transformedY);
-            const f32 dpi = g_frameState->DpiScale;
-            DrawListPushGlyph(*entry, transformedX * dpi, transformedY * dpi, PackGlyphColor(color, g_frameState->CurrentOpacity),
+            TransformPoint(x, y, g_frameState->CurrentTransform, transformedX, transformedY);
+            DrawListPushGlyph(*entry, transformedX, transformedY, PackGlyphColor(color, g_frameState->CurrentOpacity),
                 TextAntialiasing::Grayscale, true);
         }
 
@@ -1096,50 +1091,49 @@ namespace Renderer
 
         void RetainOwner(void* owner) { RetainCoreTextOwner((CoreTextShapedOwner*)owner); }
         void ReleaseOwner(void* owner) { ReleaseCoreTextOwner((CoreTextShapedOwner*)owner); }
-        u16 PhysicalSize64(const ShapedRun& run) { return PhysicalSize64ForLogicalSize(run.FontSize); }
+        u16 PhysicalSize64(const ShapedRun& run) { return FontSize64(run.FontSize); }
+        FontMetrics MeasureFont(FontSpec font) { return GetFont(font)->Metrics; }
 
         bool ShapeInkBounds(const ShapedText& shaped, f32* outLeft, f32* outTop, f32* outRight, f32* outBottom)
         {
             CoreTextShapedOwner* owner = (CoreTextShapedOwner*)shaped.BackendOwner;
             if (!owner || !owner->Line) return false;
             const CGRect inkBounds = CTLineGetBoundsWithOptions(owner->Line, kCTLineBoundsUseGlyphPathBounds);
-            *outLeft = (f32)CGRectGetMinX(inkBounds);
-            *outTop = -(f32)CGRectGetMaxY(inkBounds);
-            *outRight = (f32)CGRectGetMaxX(inkBounds);
-            *outBottom = -(f32)CGRectGetMinY(inkBounds);
+            const f32 scale = g_frameState->DpiScale;
+            *outLeft = (f32)CGRectGetMinX(inkBounds) * scale;
+            *outTop = -(f32)CGRectGetMaxY(inkBounds) * scale;
+            *outRight = (f32)CGRectGetMaxX(inkBounds) * scale;
+            *outBottom = -(f32)CGRectGetMinY(inkBounds) * scale;
             return true;
         }
 
-        bool DrawSystemSymbol(const SChar* systemName, Rect32 rect, Color color, u16 size, u8 horizontalAlign, u8 verticalAlign)
+        bool DrawSystemSymbol(const SChar* systemName, Physical::Rect rect, Color color, u16 size, u8 horizontalAlign, u8 verticalAlign)
         {
             @autoreleasepool
             {
-                const GlyphAtlas::Entry* entry = GlyphAtlas::AcquireSymbol(systemName, PhysicalSize64ForLogicalSize(size));
+                const GlyphAtlas::Entry* entry = GlyphAtlas::AcquireSymbol(systemName, FontSize64(ToPhysical((f32)size, g_frameState->DpiScale)));
                 if (!entry) return false;
-                const f32 dpi = g_frameState->DpiScale;
-                const f32 width = SymbolContentExtent(entry->Width) / dpi;
-                const f32 height = SymbolContentExtent(entry->Height) / dpi;
+                const f32 width = SymbolContentExtent(entry->Width);
+                const f32 height = SymbolContentExtent(entry->Height);
                 f32 x = (f32)rect.Left;
                 f32 y = (f32)rect.Top;
                 if (horizontalAlign == 1) x = rect.Left + ((f32)(rect.Right - rect.Left) - width) * 0.5f;
                 else if (horizontalAlign == 2) x = rect.Right - width;
                 if (verticalAlign == 1) y = rect.Top + ((f32)(rect.Bottom - rect.Top) - height) * 0.5f;
                 else if (verticalAlign == 2) y = rect.Bottom - height;
-                const f32 padding = (f32)c_symbolPadding / dpi;
-                RecordSystemSymbol(entry, x - padding, y - padding, color);
+                RecordSystemSymbol(entry, x - (f32)c_symbolPadding, y - (f32)c_symbolPadding, color);
                 return true;
             }
         }
 
-        bool MeasureSystemSymbol(const SChar* systemName, u16 size, Size16* outNatural)
+        bool MeasureSystemSymbol(const SChar* systemName, u16 size, Physical::Size* outNatural)
         {
             @autoreleasepool
             {
                 GlyphAtlas::Metrics metrics = {};
-                if (!GlyphAtlas::GetSymbolMetrics(systemName, PhysicalSize64ForLogicalSize(size), &metrics)) return false;
-                const f32 dpi = g_frameState->DpiScale;
-                outNatural->Width = Text::SaturateDimension(SymbolContentExtent(metrics.Width) / dpi);
-                outNatural->Height = Text::SaturateDimension(SymbolContentExtent(metrics.Height) / dpi);
+                if (!GlyphAtlas::GetSymbolMetrics(systemName, FontSize64(ToPhysical((f32)size, g_frameState->DpiScale)), &metrics)) return false;
+                outNatural->Width = Text::SaturateDimension(SymbolContentExtent(metrics.Width));
+                outNatural->Height = Text::SaturateDimension(SymbolContentExtent(metrics.Height));
                 return true;
             }
         }
@@ -1276,11 +1270,6 @@ namespace Renderer
             Text::OnFontsChanged();
             return true;
         }
-    }
-
-    FontMetrics MeasureFontMetrics(FontSpec font)
-    {
-        return GetFont(font)->Metrics;
     }
 
     namespace GlyphAtlas::Backend

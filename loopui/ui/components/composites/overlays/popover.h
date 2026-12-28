@@ -46,7 +46,7 @@ namespace UI::Popover
     bool IsOpen(const State* state);
 
     Element& Begin(const SChar* id, State* state, const ElementResult& anchor, const Options& options = {});
-    Element& Begin(const SChar* id, State* state, Rect32 anchorRect, const Options& options = {});
+    Element& Begin(const SChar* id, State* state, Physical::Rect anchorRect, const Options& options = {});
     bool AcceptsContent(const State* state);
     Result End(State* state);
 }

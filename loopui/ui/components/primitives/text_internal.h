@@ -5,26 +5,26 @@
 namespace UI::Internal
 {
     bool PrepareLabel(TextResult::Data* data, SString string, const ElementText& text);
-    Size32 MeasureLabel(LayoutNode* node, TextResult::Data* data, Constraints constraints);
-    void DrawLabel(TextResult::Data* data, const Rect32& rect);
+    Physical::Size MeasureLabel(LayoutNode* node, TextResult::Data* data, Constraints constraints);
+    void DrawLabel(TextResult::Data* data, const Physical::Rect& rect);
 
     void TextSliceOf(const TextResult::Data* data, const SChar** outText, u32* outLength);
-    Rect32 VisibleClipRect(const Element* element);
+    Physical::Rect VisibleClipRect(const Element* element);
 
     void InitText(TextResult::Data* data, SString frameString, const ElementOptionsData& options, const InheritedStyle* inherited);
     void InitRetainedText(TextResult::Data* data, TextCore::State* retained, const ElementOptionsData& options,
         const InheritedStyle* inherited);
     bool TryReuseTextBlockInPlace(TextResult::Data* slot, SString string, const ElementOptionsData& options,
         const InheritedStyle* inherited, const TextCore::FlattenedSpans& spans);
-    TextCore::Block PlaceTextBlock(TextResult::Data* data, const TextCore::FlattenedSpans& spans, const Rect32& content,
-        const Rect32* viewport = nullptr);
-    Size32 MeasureTextBlock(LayoutNode* node, TextResult::Data* data, const TextCore::FlattenedSpans& spans, Constraints constraints);
-    u32 DrawTextBlock(TextResult::Data* data, const TextCore::FlattenedSpans& spans, const Rect32& content, const Rect32& viewport,
+    TextCore::Block PlaceTextBlock(TextResult::Data* data, const TextCore::FlattenedSpans& spans, const Physical::Rect& content,
+        const Physical::Rect* viewport = nullptr);
+    Physical::Size MeasureTextBlock(LayoutNode* node, TextResult::Data* data, const TextCore::FlattenedSpans& spans, Constraints constraints);
+    u32 DrawTextBlock(TextResult::Data* data, const TextCore::FlattenedSpans& spans, const Physical::Rect& content, const Physical::Rect& viewport,
         const TextCore::PaintLayers& layers = {});
 
     void ApplyTextInteractionBehavior(ElementBehaviorOptions* behavior, bool interactive);
     void ApplySelectableTextPointer(Element& element, TextCore::Selection* selection, const ElementResult& result,
-        const TextResult::Data* data, const TextCore::Block& block, Point32 mouse);
+        const TextResult::Data* data, const TextCore::Block& block, Physical::Point mouse);
 
     struct LinkPress
     {
@@ -33,7 +33,7 @@ namespace UI::Internal
     };
 
     Opt<u32> ApplyLinkedTextPointer(Element& element, LinkPress* press, TextCore::Selection* selection, const ElementResult& result,
-        const TextResult::Data* data, const TextCore::Block& block, Point32 mouse, Opt<u32> hoveredLink);
+        const TextResult::Data* data, const TextCore::Block& block, Physical::Point mouse, Opt<u32> hoveredLink);
     void HandleSelectableTextKeys(TextCore::Selection* selection, const ElementResult& result,
         const TextResult::Data* data, u32 textLength);
 

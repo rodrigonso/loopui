@@ -23,7 +23,7 @@ namespace UI::Modal
         constexpr u16 c_defaultPanelWidthDesign = 420;
         constexpr u16 c_defaultTopOffsetDesign = 100;
 
-        ElementOptions ResolvePanelOptions(const Options& options, ComponentSize size, Size32 window)
+        ElementOptions ResolvePanelOptions(const Options& options, ComponentSize size, Logical::Size window)
         {
             const u16 top = (u16)min((i32)Sp(c_defaultTopOffsetDesign), (i32)window.Height / 8);
             const u16 maxHeight = (u16)max(1, (i32)window.Height - 2 * (i32)top);
@@ -42,7 +42,7 @@ namespace UI::Modal
 
         ElementOptions BodyOptions(const State* state, const Overlay::Internal::PanelFrame* frame, const Options& options, bool header)
         {
-            const Edges inset = frame->Inset;
+            const Logical::Edges inset = frame->Inset;
             const u16 top = header ? frame->Gap : inset.Top;
             const u16 bottom = state->HadFooter ? frame->Gap : inset.Bottom;
             return Overlay::Internal::BodyViewport(options).Height(SizeFit()).FlexShrink(1)
@@ -71,7 +71,7 @@ namespace UI::Modal
         const bool header = !SString_IsEmpty(frame->Title);
         if (header)
         {
-            const Edges inset = frame->Inset;
+            const Logical::Edges inset = frame->Inset;
             BeginContainer(S("__header"), ElementOptions{}
                                               .Width(SizeFill())
                                               .Height(SizeFit())
@@ -90,7 +90,7 @@ namespace UI::Modal
     {
         Overlay::Internal::PanelFrame* frame = Overlay::Internal::GetPanelFrame(state);
         S_FAIL_IF(!frame || !frame->AcceptsContent(), S("Panel: BeginFooter outside an active panel"));
-        const Edges inset = frame->Inset;
+        const Logical::Edges inset = frame->Inset;
         const ElementOptions defaults = ElementOptions{}
                                             .Width(SizeFill())
                                             .Height(SizeFit())

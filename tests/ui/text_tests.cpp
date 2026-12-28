@@ -606,8 +606,8 @@ namespace UiTests
 
         CHECK(QueryBorderDim(app->Engine, S("tab_8"), S("width")) > QueryBorderDim(app->Engine, S("tab_2"), S("width")));
         {
-            const Size16 s2 = Renderer::MeasureString(S("a\tb"), 3, { nullptr, 16, 0, Renderer::FontWeight::Default, 0, 2, 0.0f });
-            const Size16 s8 = Renderer::MeasureString(S("a\tb"), 3, { nullptr, 16, 0, Renderer::FontWeight::Default, 0, 8, 0.0f });
+            const Physical::Size s2 = Renderer::MeasureString(S("a\tb"), 3, { nullptr, 16, 0, Renderer::FontWeight::Default, 0, 2, 0.0f });
+            const Physical::Size s8 = Renderer::MeasureString(S("a\tb"), 3, { nullptr, 16, 0, Renderer::FontWeight::Default, 0, 8, 0.0f });
             CHECK(s8.Width > s2.Width);
         }
 
@@ -618,10 +618,10 @@ namespace UiTests
         {
             const SChar surrogate[3] = { 0xD83D, 0xDE00, 0 };
             const SChar combining[3] = { u'e', 0x0301, 0 };
-            const Size16 sur0 = Renderer::MeasureString(surrogate, 2, { nullptr, 16, 0, Renderer::FontWeight::Default, 0, 0, 0.0f });
-            const Size16 sur12 = Renderer::MeasureString(surrogate, 2, { nullptr, 16, 0, Renderer::FontWeight::Default, 0, 0, 12.0f });
-            const Size16 comb0 = Renderer::MeasureString(combining, 2, { nullptr, 16, 0, Renderer::FontWeight::Default, 0, 0, 0.0f });
-            const Size16 comb12 = Renderer::MeasureString(combining, 2, { nullptr, 16, 0, Renderer::FontWeight::Default, 0, 0, 12.0f });
+            const Physical::Size sur0 = Renderer::MeasureString(surrogate, 2, { nullptr, 16, 0, Renderer::FontWeight::Default, 0, 0, 0.0f });
+            const Physical::Size sur12 = Renderer::MeasureString(surrogate, 2, { nullptr, 16, 0, Renderer::FontWeight::Default, 0, 0, 12.0f });
+            const Physical::Size comb0 = Renderer::MeasureString(combining, 2, { nullptr, 16, 0, Renderer::FontWeight::Default, 0, 0, 0.0f });
+            const Physical::Size comb12 = Renderer::MeasureString(combining, 2, { nullptr, 16, 0, Renderer::FontWeight::Default, 0, 0, 12.0f });
             CHECK(sur0.Width == sur12.Width);
             CHECK(comb0.Width == comb12.Width);
         }

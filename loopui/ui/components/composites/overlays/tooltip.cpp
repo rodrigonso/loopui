@@ -21,13 +21,13 @@ namespace UI::Tooltip
     {
         constexpr u16 c_maxWidthDesign = 280;
 
-        Inset PlaceBubble(Rect32 anchor, Size32 size, Tooltip::Placement preferred, Tooltip::Placement* resolved)
+        Physical::Inset PlaceBubble(Physical::Rect anchor, Physical::Size size, Tooltip::Placement preferred, Tooltip::Placement* resolved)
         {
             constexpr Overlay::Anchor c_sides[] = { Overlay::Anchor::Bottom, Overlay::Anchor::Top, Overlay::Anchor::Right, Overlay::Anchor::Left };
             Overlay::FlyoutParams params = {};
             params.AnchorRect = anchor;
             params.Anchor = c_sides[(u8)preferred];
-            if (size.Height > 0) params.Height = (u16)size.Height;
+            if (size.Height > 0) params.Height = SizePhysical(size.Height);
             params.Gap = Sp(Theme::Spacing::XS);
             params.ViewportInset = Sp(Theme::Spacing::S);
             params.Centered = true;
@@ -49,20 +49,19 @@ namespace UI::Tooltip
             return pointerOver || keyboardFocus;
         }
 
-        ElementOptions ResolveBubbleOptions(const Options& options, Inset offset)
+        ElementOptions ResolveBubbleOptions(const Options& options)
         {
-            const i32 inset = Sp(Theme::Spacing::S);
-            const u16 maxWidth = (u16)max(1, min((i32)Sp(c_maxWidthDesign), (i32)GetWindowSize().Width - 2 * inset));
+            const i32 room = (i32)GetWindowPixels().Width - 2 * ToPhysical(Sp(Theme::Spacing::S));
+            const u32 maxWidth = (u32)max(1, min((i32)ToPhysical(Sp(c_maxWidthDesign)), room));
             ElementOptions defaults = Overlay::SurfaceDefaults(options._Size)
                                                 .Padding(Padding(Sp(Theme::Spacing::XS), Sp(Theme::Spacing::S)))
                                                 .Width(SizeFit())
                                                 .Height(SizeFit())
-                                                .MaxWidth(SizePixels(maxWidth));
+                                                .MaxWidth(SizePhysical(maxWidth));
             defaults.Text.FontSize = Em(Theme::Type::Small);
             defaults.Text.FontColor = Theme::GetColor(Theme::ColorToken::Text);
             ElementOptions resolved = options.WithDefaults(defaults);
             resolved.Layout.Position = Position::Absolute;
-            resolved.Layout.Inset = offset;
             resolved.Behavior.MouseClickable = false;
             resolved.Behavior.Hoverable = false;
             resolved.Behavior.KeyboardFocusable = false;
@@ -106,14 +105,14 @@ namespace UI::Tooltip
             return;
         }
 
-        const Size32 size = measured ? measured->Geometry.DesiredSize : Size32{};
+        const Physical::Size size = measured ? measured->Geometry.DesiredSize : Physical::Size{};
         Tooltip::Placement placement = options._Placement;
-        const ElementOptions bubbleOptions =
-            ResolveBubbleOptions(options, PlaceBubble(Overlay::ScreenRect(anchor.Box), size, options._Placement, &placement));
+        const Physical::Inset offset = PlaceBubble(Overlay::ScreenRect(anchor.Box), size, options._Placement, &placement);
 
         const Layer layer = GetCurrentFloatingLayer();
         BeginFloatingLayer(layer == Layer::Normal ? Layer::Popup : layer);
-        Element& bubble = BeginContainer(KeyedID(S("__tooltip"), sink.ID.Value), bubbleOptions);
+        Element& bubble = BeginContainer(KeyedID(S("__tooltip"), sink.ID.Value), ResolveBubbleOptions(options));
+        bubble.Layout.Inset = offset;
         data.BubbleID = bubble.ID;
         if (!measured)
         {

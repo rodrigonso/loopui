@@ -127,9 +127,9 @@ Containers route the wheel themselves, and Shift scrolls sideways. A custom scro
 const UI::WheelDelta delta = UI::ResolveWheelDelta(*event, UI::ScrollableAxes(element));
 ```
 
-It also [reports its ends](ui.md#scrolling-from-code), so that the page scrolls when it can't. Trackpad
-gestures stay with the container they started in. Pinches arrive as `UI::EventKind::Magnify`, where a
-`MagnifyDelta` of 0.1 is 10% larger.
+The delta is in physical pixels. The scroller also [reports its ends](ui.md#scrolling-from-code), so that the
+page scrolls when it can't. Trackpad gestures stay with the container they started in. Pinches arrive as
+`UI::EventKind::Magnify`, where a `MagnifyDelta` of 0.1 is 10% larger.
 
 ## Touch input
 

@@ -117,6 +117,22 @@ namespace UiTests
         Close(app);
     }
 
+    void ListView_ScaleChange_StaysAtEnd()
+    {
+        Session* app = OpenFor<ListViewportApp>();
+        const UI::ListCore::State* list = ListViewportApp::g->List;
+        ListViewportApp::g->Shown = true;
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "scroll list --by 0,5000 --wait");
+        for (const SChar* prefer : { S("prefer scale 2 --wait"), S("prefer scale 1 --wait") })
+        {
+            Do(app->Engine, prefer, __LINE__);
+            const f32 end = UI::ListCore::MaxScroll(list, UI::FlexDirection::Column);
+            CHECK(end == UI::ToPhysical(1800.0f) && UI::ListCore::ScrollPixels(list, UI::FlexDirection::Column) == end);
+        }
+        Close(app);
+    }
+
     void ListView_BeforeLayout_UsesFallbackScrollLimit()
     {
         Session* app = OpenFor<ListViewportApp>();

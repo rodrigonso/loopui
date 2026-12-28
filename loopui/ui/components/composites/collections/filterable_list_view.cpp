@@ -66,7 +66,7 @@ namespace UI::FilterableListView
         const auto body = ListCore::ResolveBody(surface, options._Body, options._Bare);
         const auto bar = FilterCore::Measure(EffectiveComponentSize(options._Size), Chrome::InnerCorners(surface));
         const Border border = surface.Layout.Border.Or(Border{});
-        return (f32)(border.Top + border.Bottom + bar.Height) + ListView::MeasureBodyHeight(rows, body);
+        return (f32)(ToPhysical(border.Top) + ToPhysical(border.Bottom) + (i32)bar.Height.Value) + ListView::MeasureBodyHeight(rows, body);
     }
 
     SString FilterText(State* state) { return state ? TextInput::Text(state->FilterInput) : SString{}; }

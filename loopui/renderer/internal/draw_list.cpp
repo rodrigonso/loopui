@@ -16,7 +16,7 @@ namespace Renderer
             if (g_frameState->Shrink != ShrinkAction::None) array.Peak = 0;
         }
 
-        void DrawListReset(Size32 viewportSize)
+        void DrawListReset(Physical::Size viewportSize)
         {
             DrawList& dl = g_frameState->DrawList;
             ResetDrawArray(dl.Instances);
@@ -27,7 +27,7 @@ namespace Renderer
             ResetDrawArray(dl.Commands);
             ResetDrawArray(dl.RetainedTextures);
 
-            const Rect32 viewport = { 0, 0, (i32)viewportSize.Width, (i32)viewportSize.Height };
+            const Physical::Rect viewport = { 0, 0, (i32)viewportSize.Width, (i32)viewportSize.Height };
             ClipData* root = SArray_PushEmpty(&dl.Clips);
             root->Right = (f32)viewport.Right;
             root->Bottom = (f32)viewport.Bottom;
@@ -38,7 +38,7 @@ namespace Renderer
             dl.OpaqueFill = {};
         }
 
-        u32 PushRectClip(DrawList& dl, Rect32f rect, u32 mask)
+        u32 PushRectClip(DrawList& dl, Physical::RectF rect, u32 mask)
         {
             const u32 index = dl.Clips.Count;
             ClipData* clip = SArray_PushEmpty(&dl.Clips);
@@ -58,7 +58,7 @@ namespace Renderer
             return dx * dx + dy * dy <= radius * radius;
         }
 
-        bool RoundedRectContains(Rect32f bounds, const f32 (&radii)[4], Rect32f rect)
+        bool RoundedRectContains(Physical::RectF bounds, const f32 (&radii)[4], Physical::RectF rect)
         {
             if (rect.Left < bounds.Left || rect.Top < bounds.Top || rect.Right > bounds.Right || rect.Bottom > bounds.Bottom) return false;
             const f32 left = rect.Left - bounds.Left, right = bounds.Right - rect.Right;
@@ -67,23 +67,23 @@ namespace Renderer
                 && InsideCorner(right, bottom, radii[2]) && InsideCorner(left, bottom, radii[3]);
         }
 
-        bool RectAvoidsMask(const DrawList& dl, u32 mask, Rect32f rect)
+        bool RectAvoidsMask(const DrawList& dl, u32 mask, Physical::RectF rect)
         {
             rect = { floorf(rect.Left), floorf(rect.Top), ceilf(rect.Right), ceilf(rect.Bottom) };
             for (u32 m = mask; m != 0;)
             {
                 const ClipData& c = dl.Clips.Data[m];
-                const Rect32f bounds = { c.CenterX - c.HalfW, c.CenterY - c.HalfH, c.CenterX + c.HalfW, c.CenterY + c.HalfH };
+                const Physical::RectF bounds = { c.CenterX - c.HalfW, c.CenterY - c.HalfH, c.CenterX + c.HalfW, c.CenterY + c.HalfH };
                 if (!RoundedRectContains(bounds, c.Radii, rect)) return false;
                 m = c.ParentMask;
             }
             return true;
         }
 
-        Rect32f PathBounds(const PathInternal::MeshVertex* vertices, u32 count, const u32* indices = nullptr)
+        Physical::RectF PathBounds(const PathInternal::MeshVertex* vertices, u32 count, const u32* indices = nullptr)
         {
             const auto& first = vertices[indices ? indices[0] : 0];
-            Rect32f bounds = { first.X, first.Y, first.X, first.Y };
+            Physical::RectF bounds = { first.X, first.Y, first.X, first.Y };
             for (u32 i = 1; i < count; ++i)
             {
                 const auto& v = vertices[indices ? indices[i] : i];
@@ -95,7 +95,7 @@ namespace Renderer
             return bounds;
         }
 
-        Rect32f QuadBounds(const DrawList& dl, const DrawInstance& quad)
+        Physical::RectF QuadBounds(const DrawList& dl, const DrawInstance& quad)
         {
             const auto& clip = dl.Clips.Data[quad.ClipIndex];
             const f32 pad = (quad.Flags & LoopUIDrawFlagExpandAA) ? 1.0f : 0.0f;
@@ -113,8 +113,8 @@ namespace Renderer
         {
             if (first == dl.Commands.Count) return true;
             const auto b = QuadBounds(dl, quad);
-            const Rect32f pixels = { floorf(b.Left), floorf(b.Top), ceilf(b.Right), ceilf(b.Bottom) };
-            const auto overlaps = [&](Rect32f other)
+            const Physical::RectF pixels = { floorf(b.Left), floorf(b.Top), ceilf(b.Right), ceilf(b.Bottom) };
+            const auto overlaps = [&](Physical::RectF other)
             {
                 return pixels.Left < other.Right && pixels.Right > other.Left && pixels.Top < other.Bottom && pixels.Bottom > other.Top;
             };
@@ -151,7 +151,7 @@ namespace Renderer
         }
     }
 
-    bool DrawListIsOpaque(Rect32f rect)
+    bool DrawListIsOpaque(Physical::RectF rect)
     {
         const auto& dl = g_frameState->DrawList;
         for (const auto* fill = &dl.OpaqueFill; fill; fill = fill->Parent)
@@ -161,7 +161,7 @@ namespace Renderer
                 const auto& quad = dl.Instances.Data[fill->Start + i];
                 const auto& clip = dl.Clips.Data[quad.ClipIndex];
                 if (rect.Left < clip.Left || rect.Top < clip.Top || rect.Right > clip.Right || rect.Bottom > clip.Bottom) continue;
-                const Rect32f bounds = { quad.PosX, quad.PosY, quad.PosX + quad.SizeW, quad.PosY + quad.SizeH };
+                const Physical::RectF bounds = { quad.PosX, quad.PosY, quad.PosX + quad.SizeW, quad.PosY + quad.SizeH };
                 if (RoundedRectContains(bounds, quad.CornerRadii, rect) && (!clip.Mask || RectAvoidsMask(dl, clip.Mask, rect))) return true;
             }
         }
@@ -173,7 +173,7 @@ namespace Renderer
         g_frameState->DrawList.Antialiasing = g_frameState->ClearColor[3] == 1.0f ? TextAntialiasing::ClearType : TextAntialiasing::Adaptive;
     }
 
-    TextAntialiasing DrawListTextAntialiasing(bool translationOnly, Rect32 scissor)
+    TextAntialiasing DrawListTextAntialiasing(bool translationOnly, Physical::Rect scissor)
     {
         const auto& dl = g_frameState->DrawList;
         if (!translationOnly) return TextAntialiasing::Grayscale;
@@ -185,8 +185,8 @@ namespace Renderer
     void DrawListResolveRunAntialiasing(u32 start)
     {
         auto& instances = g_frameState->DrawList.Instances;
-        const Rect32f clip = PhysicalBounds(DrawListCurrentClip().ScissorRect);
-        Rect32f ink = { clip.Right, clip.Bottom, clip.Left, clip.Top };
+        const Physical::RectF clip = PhysicalBounds(DrawListCurrentClip().ScissorRect);
+        Physical::RectF ink = { clip.Right, clip.Bottom, clip.Left, clip.Top };
         for (u32 i = start; i < instances.Count; ++i)
         {
             const auto& glyph = instances.Data[i];
@@ -197,7 +197,7 @@ namespace Renderer
             ink.Bottom = max(ink.Bottom, glyph.PosY + glyph.SizeH);
         }
 
-        const Rect32f visible = { max(ink.Left, clip.Left), max(ink.Top, clip.Top), min(ink.Right, clip.Right), min(ink.Bottom, clip.Bottom) };
+        const Physical::RectF visible = { max(ink.Left, clip.Left), max(ink.Top, clip.Top), min(ink.Right, clip.Right), min(ink.Bottom, clip.Bottom) };
         if (visible.Left >= visible.Right || visible.Top >= visible.Bottom || DrawListIsOpaque(visible)) return;
 
         for (u32 i = start; i < instances.Count; ++i)
@@ -207,7 +207,7 @@ namespace Renderer
         }
     }
 
-    void DrawListPushClip(Rect32f rect, Corners radii, u16 fadeLeft, u16 fadeRight)
+    void DrawListPushClip(Physical::RectF rect, Physical::Corners radii, u16 fadeLeft, u16 fadeRight)
     {
         DrawList& dl = g_frameState->DrawList;
         if (dl.ClipDepth >= c_maxClipDepth)
@@ -217,8 +217,8 @@ namespace Renderer
         }
 
         const ClipEntry& current = dl.ClipStack[dl.ClipDepth - 1];
-        const Rect32 outer = current.ScissorRect;
-        Rect32 inner = { max((i32)floorf(rect.Left), outer.Left), max((i32)floorf(rect.Top), outer.Top),
+        const Physical::Rect outer = current.ScissorRect;
+        Physical::Rect inner = { max((i32)floorf(rect.Left), outer.Left), max((i32)floorf(rect.Top), outer.Top),
             min((i32)ceilf(rect.Right), outer.Right), min((i32)ceilf(rect.Bottom), outer.Bottom) };
         if (inner.Left >= inner.Right) inner.Right = inner.Left;
         if (inner.Top >= inner.Bottom) inner.Bottom = inner.Top;
@@ -231,7 +231,7 @@ namespace Renderer
         ClipEntry entry = current;
         entry.ScissorRect = inner;
         const bool fade = fadeLeft || fadeRight;
-        if (fade || PhysicalCornerRadii(clamped, radii, width, height))
+        if (fade || ClampCornerRadii(clamped, radii, width, height))
         {
             const f32 halfW = width * 0.5f;
             const f32 halfH = height * 0.5f;
@@ -244,7 +244,7 @@ namespace Renderer
             clip.ParentMask = parentMask;
             if (fade)
             {
-                const f32 scale = PhysicalLengthScale();
+                const f32 scale = TransformLengthScale();
                 const f32 left = min(fadeLeft * scale, halfW);
                 const f32 right = min(fadeRight * scale, halfW);
                 clip.HalfW = (width - left - right) * 0.5f;
@@ -259,7 +259,7 @@ namespace Renderer
                 memcpy(clip.Radii, clamped, sizeof(clip.Radii));
             }
         }
-        else if (memcmp(&inner, &outer, sizeof(Rect32)) != 0)
+        else if (memcmp(&inner, &outer, sizeof(Physical::Rect)) != 0)
         {
             entry.ClipIndex = PushRectClip(dl, PhysicalBounds(inner), parentMask);
             entry.UnmaskedClipIndex = parentMask == 0 ? entry.ClipIndex : UINT32_MAX;
@@ -284,8 +284,8 @@ namespace Renderer
         ClipEntry& entry = dl.ClipStack[dl.ClipDepth - 1];
         const u32 mask = dl.Clips.Data[entry.ClipIndex].Mask;
 
-        const Rect32f scissor = PhysicalBounds(entry.ScissorRect);
-        const Rect32f visible = { fmaxf(fminf(x, x + w), scissor.Left), fmaxf(fminf(y, y + h), scissor.Top),
+        const Physical::RectF scissor = PhysicalBounds(entry.ScissorRect);
+        const Physical::RectF visible = { fmaxf(fminf(x, x + w), scissor.Left), fmaxf(fminf(y, y + h), scissor.Top),
             fminf(fmaxf(x, x + w), scissor.Right), fminf(fmaxf(y, y + h), scissor.Bottom) };
         if (!RectAvoidsMask(dl, mask, visible)) return entry.ClipIndex;
 
@@ -293,7 +293,7 @@ namespace Renderer
         return entry.UnmaskedClipIndex;
     }
 
-    u32 DrawListNarrowClip(Rect32f rect)
+    u32 DrawListNarrowClip(Physical::RectF rect)
     {
         DrawList& dl = g_frameState->DrawList;
         const u32 parentMask = dl.Clips.Data[dl.ClipStack[dl.ClipDepth - 1].ClipIndex].Mask;
@@ -421,7 +421,7 @@ namespace Renderer
             g_frameState = nullptr;
         }
 
-        void BeginRecording(Size32 viewportSize, f32 scale, FrameBackground background)
+        void BeginRecording(Physical::Size viewportSize, f32 scale, FrameBackground background)
         {
             S_FAIL_IF(g_frameState->Recording, S("A frame is already being recorded"));
             SArena_Reset(g_frameState->FrameArena);

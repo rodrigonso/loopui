@@ -301,9 +301,9 @@ namespace
         Input::Sink Events = {};
         IDropTargetHelper* Helper = nullptr;
         DWORD Effect = DROPEFFECT_NONE;
-        Point32 Last = {};
+        Physical::Point Last = {};
 
-        Point32 ClientPoint(POINTL screen) const
+        Physical::Point ClientPoint(POINTL screen) const
         {
             POINT point = { screen.x, screen.y };
             ::ScreenToClient(Window, &point);
@@ -347,7 +347,7 @@ namespace
         HRESULT STDMETHODCALLTYPE DragOver(DWORD, POINTL point, DWORD* effect) override
         {
             if (!effect) return E_INVALIDARG;
-            const Point32 at = ClientPoint(point);
+            const Physical::Point at = ClientPoint(point);
             if (at.X != Last.X || at.Y != Last.Y)
                 g_feedback.NotePosted(Events.DropMove(at.X, at.Y));
             Last = at;
@@ -368,7 +368,7 @@ namespace
         HRESULT STDMETHODCALLTYPE Drop(IDataObject* data, DWORD, POINTL point, DWORD* effect) override
         {
             if (!data || !effect) return E_INVALIDARG;
-            const Point32 at = ClientPoint(point);
+            const Physical::Point at = ClientPoint(point);
             const DWORD allowed = Effect & *effect;
             Effect = DROPEFFECT_NONE;
             auto* payload = ReadPayload(data, allowed ? g_feedback.Kinds() : 0);

@@ -16,10 +16,9 @@ namespace UI
         {
             if (!metrics || !lineHeight.IsSet() || metrics->LineBox.Height == 0) return;
             const i32 natural = (i32)metrics->LineBox.Height;
-            const i32 target = max(1, (i32)ceilf(lineHeight.Resolve((f32)natural, (f32)font.Size)));
+            const i32 target = max(1, (i32)ceilf(lineHeight.Resolve((f32)natural, font.Size)));
             const i32 delta = target - natural;
             metrics->LineBox.Height = (u16)min(target, (i32)UINT16_MAX);
-            metrics->Natural.Height = metrics->LineBox.Height;
             metrics->Baseline = (u16)max(0, min((i32)metrics->Baseline + delta / 2, (i32)metrics->LineBox.Height));
         }
 
@@ -242,7 +241,7 @@ namespace UI
         {
             if (data->HasHardBreak || data->BlockLayout || data->IsRetained || data->Selectable) return false;
             if (data->LabelRun && (data->HasTrailingSpace || (minContent && data->HasBreakOpportunity))) return false;
-            return maxWidth == SizeUnbounded || metrics.Natural.Width <= maxWidth;
+            return maxWidth == SizeUnbounded || metrics.LineBox.Width <= maxWidth;
         }
 
         u32 LineHeightOf(TextResult::Data* data, const TextCore::Layout* layout, const TextCore::FlattenedSpans& spans)
@@ -252,12 +251,12 @@ namespace UI
             return spans.StyleCount && layout ? max(face, (u32)ceilf(layout->LineHeight)) : face;
         }
 
-        void DrawPreparedLabel(TextResult::Data* data, const Rect32& rect, Renderer::TextOverflow overflow)
+        void DrawPreparedLabel(TextResult::Data* data, const Physical::Rect& rect, Renderer::TextOverflow overflow)
         {
             TextCore::Run* run = data->GetLabelRun();
             if (!run || data->Selectable) return;
             if (!data->Prepared) data->Prepared = TextCore::PrepareLabelWhole(run, overflow);
-            Rect32 drawRect = rect;
+            Physical::Rect drawRect = rect;
             Renderer::TextAlign drawAlign = data->Align;
             bool clipOuter = false;
             if (data->LineHeight.IsSet())
@@ -299,7 +298,7 @@ namespace UI
         {
             DefaultRenderBackground(element);
             auto* d = &element->DataAs<TextResult>();
-            const Rect32& content = element->Geometry.ContentRect;
+            const Physical::Rect& content = element->Geometry.ContentRect;
             if (!UsesLineLayout(d)) return Internal::DrawLabel(d, content);
 
             const Renderer::InlineMetrics& face = FaceMetrics(d);
@@ -322,18 +321,12 @@ namespace UI
             Internal::DrawTextBlock(d, {}, content, Internal::VisibleClipRect(element), layers);
         }
 
-        Size32 MeasureText(LayoutNode* node, Constraints constraints)
+        Physical::Size MeasureText(LayoutNode* node, Constraints constraints)
         {
             auto* data = &AsElement(node)->DataAs<TextResult>();
-            if (!UsesLineLayout(data)) return Internal::MeasureLabel(node, data, constraints);
-
-            const Renderer::InlineMetrics& metrics = FaceMetrics(data);
-            if (FitsSingleLine(data, metrics, constraints.MaxWidth, constraints.MinContent))
+            if (!UsesLineLayout(data) || FitsSingleLine(data, FaceMetrics(data), constraints.MaxWidth, constraints.MinContent))
             {
-                SetContentMaxSize(node, { metrics.Natural.Width, metrics.LineBox.Height });
-                SetContentBaseline(node, metrics.Baseline, metrics.LineBox.Height, BaselineAnchorOf(data->Align));
-                if (constraints.MinContent) return { (u32)metrics.Natural.Width, (u32)metrics.LineBox.Height };
-                return { min((u32)metrics.Natural.Width, constraints.MaxWidth), min((u32)metrics.LineBox.Height, constraints.MaxHeight) };
+                return Internal::MeasureLabel(node, data, constraints);
             }
             return Internal::MeasureTextBlock(node, data, {}, constraints);
         }
@@ -376,14 +369,14 @@ namespace UI
         }
     }
 
-    Rect32 Internal::VisibleClipRect(const Element* element)
+    Physical::Rect Internal::VisibleClipRect(const Element* element)
     {
-        const Rect32& content = element->Geometry.ContentRect;
-        const Transform32& visual = element->Geometry.CumulativeVisualTransform;
+        const Physical::Rect& content = element->Geometry.ContentRect;
+        const Physical::Transform& visual = element->Geometry.CumulativeVisualTransform;
         if (visual.HasScale()) return content;
         if (visual.HasTranslation())
         {
-            return TransformRect(element->Geometry.ClipRect, Transform32{ -visual.TranslateX, -visual.TranslateY });
+            return TransformRect(element->Geometry.ClipRect, Physical::Transform{ -visual.TranslateX, -visual.TranslateY });
         }
         return element->Geometry.ClipRect;
     }
@@ -451,7 +444,7 @@ namespace UI
 
     namespace
     {
-        u32 EffectiveMaxLinesOf(const TextResult::Data* data, const Rect32& content, u32 lineHeight)
+        u32 EffectiveMaxLinesOf(const TextResult::Data* data, const Physical::Rect& content, u32 lineHeight)
         {
             u32 maxLines = data->MaxLines;
             if (data->Wrapping == TextWrap::Wrap && data->Overflow == Renderer::TextOverflow::Ellipsis && lineHeight > 0)
@@ -463,8 +456,8 @@ namespace UI
         }
     }
 
-    TextCore::Block Internal::PlaceTextBlock(TextResult::Data* data, const TextCore::FlattenedSpans& spans, const Rect32& content,
-        const Rect32* viewport)
+    TextCore::Block Internal::PlaceTextBlock(TextResult::Data* data, const TextCore::FlattenedSpans& spans, const Physical::Rect& content,
+        const Physical::Rect* viewport)
     {
         const i32 contentWidth = max(0, content.Right - content.Left);
         const f32 wrapWidth = data->Wrapping == TextWrap::Wrap ? max((f32)contentWidth, c_minWrapWidth) : 0.0f;
@@ -479,7 +472,7 @@ namespace UI
         return block;
     }
 
-    Size32 Internal::MeasureTextBlock(LayoutNode* node, TextResult::Data* data, const TextCore::FlattenedSpans& spans,
+    Physical::Size Internal::MeasureTextBlock(LayoutNode* node, TextResult::Data* data, const TextCore::FlattenedSpans& spans,
         Constraints constraints)
     {
         const Renderer::InlineMetrics& metrics = FaceMetrics(data, false);
@@ -489,11 +482,11 @@ namespace UI
         return TextCore::MeasureBlock(node, layout, lineHeight, baseline, data->Align, constraints, data->MaxLines);
     }
 
-    u32 Internal::DrawTextBlock(TextResult::Data* data, const TextCore::FlattenedSpans& spans, const Rect32& content,
-        const Rect32& viewport, const TextCore::PaintLayers& layers)
+    u32 Internal::DrawTextBlock(TextResult::Data* data, const TextCore::FlattenedSpans& spans, const Physical::Rect& content,
+        const Physical::Rect& viewport, const TextCore::PaintLayers& layers)
     {
         const bool clip = data->Overflow != Renderer::TextOverflow::Visible;
-        const Rect32 activeViewport = clip ? RectIntersection(content, viewport) : viewport;
+        const Physical::Rect activeViewport = clip ? RectIntersection(content, viewport) : viewport;
         const TextCore::Block block = PlaceTextBlock(data, spans, content, &activeViewport);
         const TextCore::Layout* layout = block.Layout;
         if (!layout || layout->LineCount == 0 || block.LineHeight <= 0.0f) return 0;
@@ -529,17 +522,17 @@ namespace UI
         return !UsesLineLayout(data);
     }
 
-    Size32 Internal::MeasureLabel(LayoutNode* node, TextResult::Data* data, Constraints constraints)
+    Physical::Size Internal::MeasureLabel(LayoutNode* node, TextResult::Data* data, Constraints constraints)
     {
         const Renderer::InlineMetrics& metrics = FaceMetrics(data);
-        SetContentMaxSize(node, Size32{ metrics.Natural.Width, metrics.Natural.Height });
+        SetContentMaxSize(node, metrics.LineBox);
         return InlineLayoutSize(node, metrics, constraints, BaselineAnchorOf(data->Align));
     }
 
-    void Internal::DrawLabel(TextResult::Data* data, const Rect32& rect)
+    void Internal::DrawLabel(TextResult::Data* data, const Physical::Rect& rect)
     {
         const Renderer::InlineMetrics& metrics = FaceMetrics(data);
-        data->Truncated = data->Overflow != Renderer::TextOverflow::Visible && (i32)metrics.Natural.Width > max(0, rect.Right - rect.Left);
+        data->Truncated = data->Overflow != Renderer::TextOverflow::Visible && (i32)metrics.LineBox.Width > max(0, rect.Right - rect.Left);
         DrawPreparedLabel(data, rect, data->Overflow);
     }
 
@@ -602,7 +595,7 @@ namespace UI
             {
                 if (result.Flags & (LeftPressed | LeftDragging | LeftDoubleClicked | LeftTripleClicked))
                 {
-                    const Rect32 content = element.Geometry.ContentRect;
+                    const Physical::Rect content = element.Geometry.ContentRect;
                     if (content.Right > content.Left && content.Bottom > content.Top)
                     {
                         const TextCore::Block block = Internal::PlaceTextBlock(&slot, {}, content);
@@ -635,7 +628,7 @@ namespace UI
     }
 
     void Internal::ApplySelectableTextPointer(Element& element, TextCore::Selection* selection, const ElementResult& result,
-        const TextResult::Data* data, const TextCore::Block& block, Point32 mouse)
+        const TextResult::Data* data, const TextCore::Block& block, Physical::Point mouse)
     {
         const auto flags = result.Flags;
         if (!(flags & (LeftPressed | LeftDragging | LeftDoubleClicked | LeftTripleClicked))) return;
@@ -649,7 +642,7 @@ namespace UI
     }
 
     Opt<u32> Internal::ApplyLinkedTextPointer(Element& element, LinkPress* press, TextCore::Selection* selection,
-        const ElementResult& result, const TextResult::Data* data, const TextCore::Block& block, Point32 mouse, Opt<u32> hoveredLink)
+        const ElementResult& result, const TextResult::Data* data, const TextCore::Block& block, Physical::Point mouse, Opt<u32> hoveredLink)
     {
         const auto flags = result.Flags;
         if (flags & LeftPressed) *press = { hoveredLink };
@@ -732,10 +725,10 @@ namespace UI
 
         if (floorWidth || floorHeight)
         {
-            const u32 prevScope = Perf::SetScope(element.PerfPlace);
-            const Edges pad = element.Layout.Padding;
-            const Edges bd = element.Layout.Border;
-            Size16 textSize = FaceMetrics(&slot).LineBox;
+            const u32 prevScope = Perf::SetScope(element.State.PerfPlace);
+            const Physical::Edges pad = element.Layout.Padding;
+            const Physical::Edges bd = element.Layout.Border;
+            Physical::Size textSize = FaceMetrics(&slot).LineBox;
             if (UsesLineLayout(&slot))
             {
                 const TextCore::Layout* hard = ResolveLines(&slot, 0.0f);
@@ -743,14 +736,14 @@ namespace UI
                 textSize.Width = (u16)min((u32)ceilf(TextCore::VisibleContentWidth(hard, slot.MaxLines)), (u32)UINT16_MAX);
                 textSize.Height = (u16)min(hardLines * textSize.Height, (u32)UINT16_MAX);
             }
-            if (floorWidth) element.Layout.MinWidth = SizePixels((u16)(textSize.Width + pad.Left + pad.Right + bd.Left + bd.Right));
-            if (floorHeight) element.Layout.MinHeight = SizePixels((u16)(textSize.Height + pad.Top + pad.Bottom + bd.Top + bd.Bottom));
+            if (floorWidth) element.Layout.MinWidth = SizePhysical(textSize.Width + pad.Left + pad.Right + bd.Left + bd.Right);
+            if (floorHeight) element.Layout.MinHeight = SizePhysical(textSize.Height + pad.Top + pad.Bottom + bd.Top + bd.Bottom);
             Perf::SetScope(prevScope);
         }
 
         if (shrinkWidth)
         {
-            if (!options.Layout.MinWidth) element.Layout.MinWidth = SizePixels(0);
+            if (!options.Layout.MinWidth) element.Layout.MinWidth = SizePhysical(0);
             if (!options.Layout.Overflow) element.Layout.Overflow = Overflow::Hidden;
         }
 

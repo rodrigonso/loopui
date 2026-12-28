@@ -231,7 +231,7 @@ namespace UI::ChatView
             void FollowDrag(State* state, const Element& scroll)
             {
                 const ElementID active = GetActiveID(::Input::PointerButton::Left);
-                const Point32 mouse = GetMousePosition();
+                const Physical::Point mouse = GetMousePosition();
                 const Reader* dragged = nullptr;
                 const Reader* closest = nullptr;
                 for (u32 i = 0; i < state->Frame.Readers.Count; ++i)
@@ -239,18 +239,18 @@ namespace UI::ChatView
                     const Reader& reader = state->Frame.Readers.Data[i];
                     const Element* element = Markdown::ReaderElement(reader.Document);
                     if (element->ID == active) dragged = &reader;
-                    const Rect32 box = UI::Internal::WindowRect(element, element->Geometry.BorderRect);
+                    const Physical::Rect box = UI::Internal::WindowRect(element, element->Geometry.BorderRect);
                     if (box.Bottom > box.Top && (!closest || box.Top <= mouse.Y)) closest = &reader;
                 }
                 if (!closest || (!state->Selecting && !dragged)) return;
 
-                const Rect32 view = UI::Internal::WindowRect(&scroll, scroll.Geometry.ContentRect);
+                const Physical::Rect view = UI::Internal::WindowRect(&scroll, scroll.Geometry.ContentRect);
                 const f32 step = UI::Internal::DragScrollStep(view.Top + state->Frame.PaddingTop, view.Bottom - state->Frame.PaddingBottom,
-                    mouse.Y, Sp(c_edgeDesign), c_scrollSpeedDesign);
+                    mouse.Y, ToPhysical(Sp(c_edgeDesign)), c_scrollSpeedDesign);
                 if (!state->Selecting)
                 {
                     const i32 moved = abs(mouse.Y - UI::Internal::g_Context->Input.PressPositionHistory[0][0].Y);
-                    const bool scrolls = step != 0.0f && moved > (i32)GetEnvironment().DragThreshold.Height
+                    const bool scrolls = step != 0.0f && moved > (i32)ToPhysical(GetEnvironment().DragThreshold.Height)
                         && !Markdown::ReaderSelection(dragged->Document)->IsEmpty();
                     if (closest == dragged && !scrolls) return;
                     TakePress(state, scroll);
@@ -362,7 +362,7 @@ namespace UI::ChatView
         Element& outer = MakeElement<Result>(id, outerOptions);
         BeginParent(&outer);
 
-        state->Frame = { .Rows = params, .Readers = SArray_Make<Reader>(GetArena()), .PaddingTop = options._PaddingTop, .PaddingBottom = options._PaddingBottom };
+        state->Frame = { .Rows = params, .Readers = SArray_Make<Reader>(GetArena()), .PaddingTop = ToPhysical(options._PaddingTop), .PaddingBottom = ToPhysical(options._PaddingBottom) };
         ListCore::Begin(S("__chat_scroll"), state->Core,
             {
                 .ItemCount = params.Count,

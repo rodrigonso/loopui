@@ -140,7 +140,7 @@ namespace Controls
             {
                 UI::BeginContainer(S("notes_col"), UI::ElementOptions{}.Width(UI::SizePixels(UI::Sp(230))).Column().Gap(UI::Sp(UI::Theme::Spacing::XS)));
                 UI::Text(S("notes_title"), Label(S("Reorderable list")), UI::TextOptions{}.Bold());
-                const f32 rowH = UI::GetControlMetrics().Height;
+                const f32 rowH = UI::ToLogical((f32)UI::GetControlMetrics().Height.Value);
                 UI::ListView::RowInfo noteRows[6] = {};
                 for (u32 i = 0; i < 6; i++) noteRows[i] = { .Key = g->NoteOrder[i] + 1, .Height = rowH };
                 UI::ListView::Params lp = {};
@@ -229,7 +229,7 @@ namespace Controls
                 u32 matched[c_countryCount] = {};
                 UI::ListView::RowInfo matchedRows[c_countryCount] = {};
                 u32 matchCount = 0;
-                const f32 countryRowH = UI::GetControlMetrics().Height;
+                const f32 countryRowH = UI::ToLogical((f32)UI::GetControlMetrics().Height.Value);
                 for (u32 i = 0; i < c_countryCount; i++)
                 {
                     if (ContainsCI(c_countries[i], q))
@@ -454,7 +454,7 @@ namespace Controls
             const SChar* const* items = pageId == 0 ? c_paletteRoot : c_paletteThemes;
             const u32 itemCount = pageId == 0 ? 5u : 3u;
             const SString q = UI::CommandPalette::FilterText(g->Palette);
-            const f32 rowH = UI::GetControlMetrics().Height;
+            const f32 rowH = UI::ToLogical((f32)UI::GetControlMetrics().Height.Value);
 
             u32 matched[8] = {};
             UI::ListView::RowInfo rows[8] = {};

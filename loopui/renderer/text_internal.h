@@ -111,7 +111,7 @@ namespace Renderer::Text
     bool ShapeOwned(const ShapeRequest& request, SArena* arena, ShapedText* outText, ShapeCacheMode mode = ShapeCacheMode::Shared);
     bool MeasureTransientWidth(const ShapeRequest& request, f32& width);
     void Release(ShapedText* text);
-    void DrawRange(ShapedText* shaped, const SChar* characters, u32 start, u32 length, Rect32 rect, Color color,
+    void DrawRange(ShapedText* shaped, const SChar* characters, u32 start, u32 length, Physical::Rect rect, Color color,
         TextAlign align = TextAlign::MiddleLeft, TextOverflow overflow = TextOverflow::Visible,
         const u32* visualClusters = nullptr, u32 visualClusterCount = 0, u8 decorations = TextDecoration_None,
         const PaintSpan* paints = nullptr, u32 paintCount = 0, Opt<Color> decorationColor = {}, f32 decorationThickness = 0.0f);

@@ -163,7 +163,7 @@ namespace Automation::LiveFrame
         const u64 nowUs = Time::GetTickCountUs();
         if (!ShouldPublish(nowUs, force)) return false;
 
-        const Size32 viewport = Host::GetEnvironment(host).Viewport;
+        const Physical::Size viewport = Host::GetEnvironment(host).Viewport;
         if (!viewport.Width || !viewport.Height) return false;
 
         SArena_Reset(Scratch);

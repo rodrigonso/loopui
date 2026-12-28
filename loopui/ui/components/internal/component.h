@@ -21,6 +21,17 @@ namespace UI
         { 14, Theme::Spacing::S, Theme::Spacing::M },
     };
 
+    namespace Internal
+    {
+        inline f32 TakeScaleChange(f32* lastScale)
+        {
+            const f32 scale = ToPhysical(1.0f);
+            const f32 ratio = *lastScale > 0.0f ? scale / *lastScale : 1.0f;
+            *lastScale = scale;
+            return ratio;
+        }
+    }
+
     inline constexpr u16 c_designLineHeight = 18;
 
     inline constexpr u16 DesignControlHeight(ComponentSize size)
@@ -84,7 +95,8 @@ namespace UI
 
     inline u16 MeasureControlHeight(Padding padding, Border border)
     {
-        const i32 height = Renderer::MeasureInlineLineHeight() + padding.Top + padding.Bottom + border.Top + border.Bottom;
+        const Physical::Edges insets = ToPhysical(padding), lines = ToPhysical(border);
+        const i32 height = Renderer::MeasureInlineLineHeight() + insets.Top + insets.Bottom + lines.Top + lines.Bottom;
         return (u16)LoopUI::Min(height, (i32)UINT16_MAX);
     }
 
@@ -117,12 +129,12 @@ namespace UI
         return content->Metrics;
     }
 
-    inline Size32 InlineLayoutSize(LayoutNode* node, const Renderer::InlineMetrics& metrics, Constraints constraints,
+    inline Physical::Size InlineLayoutSize(LayoutNode* node, const Renderer::InlineMetrics& metrics, Constraints constraints,
         BaselineAnchor anchor = BaselineAnchor::Center)
     {
         SetContentBaseline(node, metrics.Baseline, metrics.LineBox.Height, anchor);
-        if (constraints.MinContent) return { (u32)metrics.LineBox.Width, (u32)metrics.LineBox.Height };
-        return { LoopUI::Min((u32)metrics.LineBox.Width, constraints.MaxWidth), LoopUI::Min((u32)metrics.LineBox.Height, constraints.MaxHeight) };
+        if (constraints.MinContent) return metrics.LineBox;
+        return { LoopUI::Min(metrics.LineBox.Width, constraints.MaxWidth), LoopUI::Min(metrics.LineBox.Height, constraints.MaxHeight) };
     }
 
     inline BaselineAnchor BaselineAnchorOf(Renderer::TextAlign align)
@@ -174,7 +186,7 @@ namespace UI
 
     inline u16 SquareIconInset(u16 side, u16 iconWidth) { return side > iconWidth ? (u16)((side - iconWidth) / 2u) : (u16)0; }
 
-    inline Padding SquareIconPadding(u16 iconWidth, u16 iconHeight, u16 pad)
+    inline Physical::Edges SquareIconPadding(u16 iconWidth, u16 iconHeight, u16 pad)
     {
         const u16 maxDim = iconWidth > iconHeight ? iconWidth : iconHeight;
         const u16 side = (u16)(maxDim + 2u * pad);
@@ -182,31 +194,27 @@ namespace UI
         const u16 padRight = (u16)(side - iconWidth - padLeft);
         const u16 padTop = SquareIconInset(side, iconHeight);
         const u16 padBottom = (u16)(side - iconHeight - padTop);
-        return Padding(padTop, padRight, padBottom, padLeft);
+        return { padTop, padRight, padBottom, padLeft };
     }
 
-    inline Padding FitAffixPadding(u16 iconWidth, u16 iconHeight, u16 preferredPadV, u16 contentBox)
+    inline u16 AffixButtonPadding(u16 iconHeight, u16 preferred, i32 contentHeight)
     {
-        u16 occupied = (u16)(iconHeight + c_controlBorderFrame);
-        u16 avail = contentBox > occupied ? (u16)((contentBox - occupied) / 2u) : (u16)0;
-        u16 padV = preferredPadV < avail ? preferredPadV : avail;
-        return SquareIconPadding(iconWidth, iconHeight, padV);
+        const i32 room = contentHeight - iconHeight - 2 * ToPhysical(c_controlBorderWidth);
+        return room > 0 ? LoopUI::Min(preferred, (u16)ToLogical(room / 2)) : (u16)0;
     }
 
     struct AffixFit
     {
-        u16 FieldPadV;
-        Padding Button;
+        u16 Field;
+        u16 Button;
     };
 
     inline AffixFit FitAffixButton(Icons::Icon icon, u16 fontSize, ComponentSize fieldSize, ComponentSize buttonSize)
     {
-        const Renderer::InlineMetrics metrics = Renderer::MeasureIcon(icon, fontSize);
+        const u16 iconHeight = Renderer::MeasureIcon(icon, fontSize).LineBox.Height;
         const u16 innerHeight = MeasureControlHeight(ComponentPadding(fieldSize), Border(0));
-        const u16 button = (u16)(metrics.LineBox.Height + c_controlBorderFrame);
-        const u16 room = innerHeight > button ? (u16)(innerHeight - button) : 0;
-        const u16 pad = LoopUI::Min(Sp(Theme::Spacing::XXS), (u16)(room / 2));
-        return { pad, FitAffixPadding(metrics.Natural.Width, metrics.LineBox.Height, ComponentPadding(buttonSize).Top, innerHeight - 2 * pad) };
+        const u16 field = AffixButtonPadding(iconHeight, Sp(Theme::Spacing::XXS), innerHeight);
+        return { field, AffixButtonPadding(iconHeight, ComponentPadding(buttonSize).Top, innerHeight - 2 * ToPhysical(field)) };
     }
 
     namespace Chrome
@@ -258,27 +266,27 @@ namespace UI
         {
             const Padding padding = ComponentPadding(size);
             const u16 innerHeight = MeasureControlHeight(padding, Border(0));
-            const u16 inset = innerHeight > contentHeight ? (u16)((innerHeight - contentHeight) / 2) : 0;
+            const u16 inset = innerHeight > contentHeight ? (u16)ToLogical((innerHeight - contentHeight) / 2) : 0;
             return Padding(inset, padding.Right, inset, inset);
         }
 
-        inline u16 LargestCorner(Corners c)
+        template <PixelSpace Space> u16 LargestCorner(CornersIn<Space> c)
         {
             return LoopUI::Max(LoopUI::Max(c.TopLeft, c.TopRight), LoopUI::Max(c.BottomLeft, c.BottomRight));
         }
 
-        inline void DrawStateOverlays(Rect32 rect, Corners corners, Color fill, f32 hotT, f32 activeT)
+        inline void DrawStateOverlays(Physical::Rect rect, Physical::Corners corners, Color fill, f32 hotT, f32 activeT)
         {
             if (hotT <= 0.0f && activeT <= 0.0f) return;
             const Theme::Internal::StateOverlays overlays = Theme::Internal::ResolveStateOverlays(fill);
-            if (hotT > 0.0f) Renderer::FillRect(rect, overlays.Hover.ScaleAlpha(hotT), corners.TopLeft, corners.TopRight, corners.BottomRight, corners.BottomLeft);
-            if (activeT > 0.0f) Renderer::FillRect(rect, overlays.Pressed.ScaleAlpha(activeT), corners.TopLeft, corners.TopRight, corners.BottomRight, corners.BottomLeft);
+            if (hotT > 0.0f) Renderer::FillRect(rect, overlays.Hover.ScaleAlpha(hotT), corners);
+            if (activeT > 0.0f) Renderer::FillRect(rect, overlays.Pressed.ScaleAlpha(activeT), corners);
         }
 
-        inline void DrawStateOverlays(const Element* host, Rect32 rect, u16 radius, Color fill)
+        inline void DrawStateOverlays(const Element* host, Physical::Rect rect, u16 radius, Color fill)
         {
             if (!host || !host->Behavior.Hoverable) return;
-            DrawStateOverlays(rect, Corners(radius), fill, host->State.SampleHotT(), host->State.SampleActiveT());
+            DrawStateOverlays(rect, radius, fill, host->State.SampleHotT(), host->State.SampleActiveT());
         }
 
         enum class Status : u8

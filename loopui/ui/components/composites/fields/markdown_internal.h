@@ -7,7 +7,7 @@ namespace UI::Markdown
     Element* ReaderElement(const State* state);
     TextCore::Selection* ReaderSelection(State* state);
     u32 ReaderLength(const State* state);
-    u32 ReaderOffsetAt(State* state, Point32 point);
+    u32 ReaderOffsetAt(State* state, Physical::Point point);
     bool CopiesMarkdown(const State* state);
     TextEditor::TextView CopyOfSelection(State* state, bool markdown, SArena* arena);
 }

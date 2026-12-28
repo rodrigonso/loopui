@@ -26,7 +26,7 @@ namespace Host
         bool Connected = false;
         AutomationActivity Activity = AutomationActivity::Idle;
         bool HasPointer = false;
-        Point32 PointerPosition = {};
+        Physical::Point PointerPosition = {};
         u32 PointerButtons = 0;
         AutomationRequest PendingRequest = {};
 

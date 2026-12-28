@@ -222,7 +222,7 @@ namespace UI::SelectionCore
         }
 
         const f32 edgeZone = ListCore::RowHeight(core);
-        const f32 step = (f32)Sp(c_dragScrollStepDesign);
+        const f32 step = ToPhysical((f32)Sp(c_dragScrollStepDesign));
         if (mouseY < edgeZone) ListCore::ScrollVertical(core, -step, true);
         else if (mouseY > viewportHeight - edgeZone) ListCore::ScrollVertical(core, step, true);
     }

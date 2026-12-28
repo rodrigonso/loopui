@@ -193,13 +193,13 @@ namespace UI::ListCore
                     const GridRowData& item = data->Rows[row];
                     if (item.RowIndex % 2 == 0) continue;
 
-                    Rect32 rowRect = {
+                    Physical::Rect rowRect = {
                         left,
-                        (i32)(top + item.RowTop + 0.5f),
+                        (i32)RoundToPixel(top + item.RowTop),
                         right,
-                        (i32)(top + item.RowTop + item.RowHeight + 0.5f),
+                        (i32)RoundToPixel(top + item.RowTop + item.RowHeight),
                     };
-                    Renderer::FillRect(rowRect, data->AlternatingRowColor, 0, 0, 0, 0);
+                    Renderer::FillRect(rowRect, data->AlternatingRowColor);
                 }
             }
 
@@ -214,10 +214,10 @@ namespace UI::ListCore
                 if (!item.DividerBefore) continue;
 
                 f32 lineTop = top + item.RowTop - item.SpacingBefore + (item.SpacingBefore - data->DividerThickness) / 2.0f;
-                i32 y0 = (i32)(lineTop + 0.5f);
-                i32 y1 = (i32)(lineTop + data->DividerThickness + 0.5f);
+                i32 y0 = (i32)RoundToPixel(lineTop);
+                i32 y1 = (i32)RoundToPixel(lineTop + data->DividerThickness);
                 if (y1 <= y0) y1 = y0 + 1;
-                Renderer::FillRect({ left, y0, right, y1 }, dividerColor, 0, 0, 0, 0);
+                Renderer::FillRect({ left, y0, right, y1 }, dividerColor);
             }
         }
 
@@ -243,7 +243,7 @@ namespace UI::ListCore
         void CheckMeasuredViewport(Element* element)
         {
             const auto& placed = element->DataAs<MeasuredResult>();
-            const Rect32& viewport = VisualParentOf(element)->Geometry.ContentRect;
+            const Physical::Rect& viewport = VisualParentOf(element)->Geometry.ContentRect;
             if (placed.ViewportWidth != (f32)(viewport.Right - viewport.Left) || placed.ViewportHeight != (f32)(viewport.Bottom - viewport.Top))
                 UI::RequestNextFrame(UI::FrameReason::Layout);
         }
@@ -262,6 +262,7 @@ namespace UI::ListCore
         f32 MeasuredContentHeight = -1.0f;
         f32 RowHeight = 0.0f;
         f32 RowGap = 0.0f;
+        f32 Scale = 0.0f;
         f32 Stride = 0.0f;
         i64 ItemCount = 0;
         u8 Indexed : 1 = false;
@@ -336,6 +337,8 @@ namespace UI::ListCore
         }
     }
 
+    f32 PixelExtent(f32 logical) { return logical > 0.0f ? max(1.0f, RoundToPixel(ToPhysical(logical))) : 0.0f; }
+
     f32 ContentHeight(const State* state)
     {
         if (!state) return 0.0f;
@@ -347,13 +350,9 @@ namespace UI::ListCore
     {
         RowMetrics NormalizeRowMetrics(RowMetrics metrics, f32 dividerThickness)
         {
-            metrics.Height = (f32)(u16)min(max(0.0f, metrics.Height), (f32)UINT16_MAX);
-            metrics.SpacingBefore = max(0.0f, metrics.SpacingBefore);
-            if (metrics.DividerBefore)
-            {
-                metrics.SpacingBefore = max(metrics.SpacingBefore, max(0.0f, dividerThickness));
-            }
-            metrics.SpacingBefore = (f32)(u16)min(metrics.SpacingBefore, (f32)UINT16_MAX);
+            metrics.Height = PixelExtent(metrics.Height);
+            metrics.SpacingBefore = PixelExtent(metrics.SpacingBefore);
+            if (metrics.DividerBefore) metrics.SpacingBefore = max(metrics.SpacingBefore, PixelExtent(dividerThickness));
             return metrics;
         }
 
@@ -420,7 +419,7 @@ namespace UI::ListCore
             return row;
         }
 
-        f32 ColdViewportExtent() { return (f32)GetWindowSize().Height; }
+        f32 ColdViewportExtent() { return (f32)GetWindowPixels().Height; }
 
         f32 EffectiveViewportHeight(const State* state)
         {
@@ -465,6 +464,27 @@ namespace UI::ListCore
             return ScrollCore::Distance(metrics, state->Scroll.Target, ScrollCore::MaxPt(metrics)) < 0.5f;
         }
 
+        void FollowScale(State* state)
+        {
+            const f32 ratio = Internal::TakeScaleChange(&state->Scale);
+            if (ratio == 1.0f) return;
+            ScrollCore::Rescale(&state->Scroll, ratio);
+            ScrollCore::Rescale(&state->ScrollXState, ratio);
+            f32* const lengths[] = { &state->ContentWidth, &state->ViewportWidth, &state->ViewportHeight, &state->PaddingTop,
+                &state->_RenderedScrollX, &state->_RenderedScrollY, &state->_PendingRevealX, &state->_PendingRevealY };
+            for (f32* length : lengths) *length *= ratio;
+            state->_RenderedTranslateX = (i32)RoundToPixel(state->_RenderedTranslateX * ratio);
+            state->_RenderedTranslateY = (i32)RoundToPixel(state->_RenderedTranslateY * ratio);
+            state->RowMetricsRevision = 0;
+            for (u32 row = 0; row < state->MeasuredRows.Count; ++row)
+            {
+                state->MeasuredRows.Data[row].Height *= ratio;
+                state->MeasuredRows.Data[row].Width = 0.0f;
+            }
+            for (i64 row = 0; row < state->Extents.ItemCount; ++row) state->Extents.Extents[row] *= ratio;
+            ExtentRebuild(&state->Extents);
+        }
+
         void SyncMeasuredRows(State* state, const Params& params)
         {
             const auto keyAt = [&](i64 row) { return params.RowKeyAt(row, params.RowKeyContext); };
@@ -472,11 +492,12 @@ namespace UI::ListCore
             auto& rows = state->MeasuredRows;
             const i64 oldCount = rows.Count;
             const f32 oldPaddingTop = state->PaddingTop;
-            const bool sameGap = state->RowGap == (f32)params.RowGap;
+            const f32 rowGap = ToPhysical(params.RowGap);
+            const bool sameGap = state->RowGap == rowGap;
             state->ItemCount = count;
-            state->RowGap = params.RowGap;
-            state->PaddingTop = params.PaddingTop;
-            state->PaddingBottom = params.PaddingBottom;
+            state->RowGap = rowGap;
+            state->PaddingTop = ToPhysical(params.PaddingTop);
+            state->PaddingBottom = ToPhysical(params.PaddingBottom);
             if (count == oldCount && count == 0) return;
             if (count == oldCount && sameGap && keyAt(0) == rows.Data[0].Key && keyAt(count - 1) == rows.Data[count - 1].Key)
             {
@@ -509,7 +530,7 @@ namespace UI::ListCore
                 }
                 if (old < 0)
                 {
-                    synced[row].Height = params.RowHeight;
+                    synced[row].Height = PixelExtent(params.RowHeight);
                     continue;
                 }
                 synced[row] = rows.Data[old];
@@ -616,7 +637,7 @@ namespace UI::ListCore
         {
             const f32 scrollOffset = max(0.0f, offset);
             scroll->Scroll.TargetY = scroll->Scroll.PositionY = scrollOffset;
-            scroll->Scroll.Transform.TranslateY = (i32)roundf(scrollOffset);
+            scroll->Scroll.Transform.Y = (i32)roundf(scrollOffset);
             if (!wrapper) return;
             const f32 gap = roundf(max(0.0f, -offset));
             const u16 marginTop = (u16)min(gap, (f32)UINT16_MAX);
@@ -639,7 +660,7 @@ namespace UI::ListCore
             state->ScrollX = floorf(max(0.0f, ScrollCore::Displayed(state->ScrollXState)));
         }
 
-        bool RevealRect(void* context, Rect32 rectInContent, ScrollAlignment alignment, Point32* scrolled)
+        bool RevealRect(void* context, Physical::Rect rectInContent, ScrollAlignment alignment, Physical::Point* scrolled)
         {
             State* state = (State*)context;
             const f32 maxY = MaxScroll(state, FlexDirection::Column);
@@ -796,6 +817,7 @@ namespace UI::ListCore
     f32 SettleHorizontal(State* state, f32 contentWidth)
     {
         if (!state) return 0.0f;
+        FollowScale(state);
         state->ContentWidth = contentWidth;
         AdvanceHorizontalScroll(state);
         state->_HorizontalSettled = true;
@@ -966,6 +988,7 @@ namespace UI::ListCore
         const auto& style = params.Style;
         state->_FrameScroll = nullptr;
         state->_FrameWrapper = nullptr;
+        FollowScale(state);
         if (!state->_HorizontalSettled) AdvanceHorizontalScroll(state);
         state->_HorizontalSettled = false;
         state->Measured = params.RowKeyAt != nullptr;
@@ -1002,10 +1025,10 @@ namespace UI::ListCore
         {
             state->RowMetricsRevision = 0;
             state->ItemCount = max(0LL, params.ItemCount);
-            state->RowHeight = params.RowHeight;
-            const u16 dividerHeight = (u16)(2.0f * style.DividerSpacing + style.DividerThickness);
-            needsDividers = dividerHeight > 0;
-            state->RowGap = (f32)params.RowGap + dividerHeight;
+            state->RowHeight = PixelExtent(params.RowHeight);
+            const f32 dividerHeight = 2.0f * PixelExtent(style.DividerSpacing) + PixelExtent(style.DividerThickness);
+            needsDividers = dividerHeight > 0.0f;
+            state->RowGap = (f32)ToPhysical(params.RowGap) + dividerHeight;
             state->Stride = state->RowHeight + state->RowGap;
         }
 
@@ -1014,13 +1037,13 @@ namespace UI::ListCore
         if (options.Region)
         {
             auto& layout = GetCurrentParent()->Layout;
-            options.Region->FitRows(state->Indexed ? state->MinRowHeight : state->RowHeight);
-            layout.Padding = options.Region->Insets;
+            options.Region->FitRows(ToLogical(state->Indexed ? state->MinRowHeight : state->RowHeight));
+            layout.Padding = ToPhysical(options.Region->Insets);
             if (params.FitHeight)
             {
                 const f32 chrome = (f32)(layout.Padding.Top + layout.Padding.Bottom + layout.Border.Top + layout.Border.Bottom);
-                layout.Height = SizePixels((u16)min(chrome + contentHeight, (f32)UINT16_MAX));
-                if (layout.MaxHeight.Kind == SizeKind::Pixels && layout.MaxHeight.Value > chrome)
+                layout.Height = SizePhysical((u32)(chrome + contentHeight));
+                if (layout.MaxHeight.Kind == SizeKind::PhysicalPixels && layout.MaxHeight.Value > chrome)
                     viewportCap = min(viewportCap, layout.MaxHeight.Value - chrome);
             }
         }
@@ -1142,19 +1165,20 @@ namespace UI::ListCore
             }
             renderData->Rows = rows;
             renderData->RowCount = renderedCount;
-            renderData->DividerThickness = style.DividerThickness;
+            renderData->DividerThickness = PixelExtent(style.DividerThickness);
             renderData->DividerColor = style.DividerColor;
             renderData->AlternatingRowColor = style.AlternatingRows ? Theme::GetColor(Theme::ColorToken::SurfaceSubtle) : Color{};
 
-            ElementOptions wrapperOptions = ElementOptions{}.Width(options.RowWidth.Or(SizeFill())).Height(SizeFit()).Column().Gap((u16)state->RowGap);
+            ElementOptions wrapperOptions = ElementOptions{}.Width(options.RowWidth.Or(SizeFill())).Height(SizeFit()).Column();
             if (options.Project)
             {
                 const f32 sliceEnd = resolvedRange.Last == state->ItemCount ? ContentHeight(state) : ScrollCore::ToPixels(metrics, { resolvedRange.Last, 0 });
-                wrapperOptions.Layout.Height = SizePixels((u16)min(sliceEnd - sliceStart, (f32)UINT16_MAX));
+                wrapperOptions.Layout.Height = SizePhysical((u32)max(0.0f, sliceEnd - sliceStart));
             }
             wrapperOptions.Style.RenderBackground = RenderGrid;
             state->_FrameWrapper = &MakeElement<GridResult>(S("__list_core_content"), wrapperOptions);
             state->_FrameWrapper->DataAs<GridResult>() = frameData;
+            state->_FrameWrapper->Layout.Gap = (u16)state->RowGap;
             BeginParent(state->_FrameWrapper);
         }
 
@@ -1174,8 +1198,8 @@ namespace UI::ListCore
         }
         state->_RenderedScrollY = state->ScrollPixels;
         state->_RenderedScrollX = state->ScrollX;
-        state->_RenderedTranslateY = scroll->Scroll.Transform.TranslateY;
-        state->_RenderedTranslateX = scroll->Scroll.Transform.TranslateX;
+        state->_RenderedTranslateY = scroll->Scroll.Transform.Y;
+        state->_RenderedTranslateX = scroll->Scroll.Transform.X;
         ElementResult contentResult = ResultFromElement(scroll);
 
         state->_BuiltFrame = GetCurrentFrame();
@@ -1269,7 +1293,7 @@ namespace UI::ListCore
         const f32 top = RowStart(state, rowIndex) - sliceStart;
         row->Layout.Position = Position::Absolute;
         row->Layout.Margin.Top = row->Layout.Margin.Bottom = 0;
-        row->Layout.Inset.Top = (u16)max(0.0f, min(top, (f32)UINT16_MAX - 1));
+        row->Layout.Inset.Top = (i32)floorf(max(0.0f, top));
         row->VisualTransform.TranslateY = top - (f32)row->Layout.Inset.Top;
     }
 
@@ -1423,10 +1447,10 @@ namespace UI::ListCore
     f32 StickyShadowFade(f32 scrollPx)
     {
         if (scrollPx <= 0.0f) return 0.0f;
-        return min(1.0f, scrollPx / (f32)Sp(c_stickyShadowFadeDesign));
+        return min(1.0f, scrollPx / ToPhysical((f32)Sp(c_stickyShadowFadeDesign)));
     }
 
-    void DrawStickyShadow(Rect32 rect, f32 fade, f32 angleDegrees)
+    void DrawStickyShadow(Physical::Rect rect, f32 fade, f32 angleDegrees)
     {
         if (fade <= 0.0f || rect.Right <= rect.Left || rect.Bottom <= rect.Top) return;
 
@@ -1442,7 +1466,7 @@ namespace UI::ListCore
         gradient.StartColor = shadow;
         gradient.EndColor = shadow.WithOpacity(0.0f);
         gradient.AngleDegrees = angleDegrees;
-        Renderer::FillGradient(rect, gradient, 0, 0, 0, 0);
+        Renderer::FillGradient(rect, gradient);
     }
 
     Color CompositeOver(Color base, Color overlay)

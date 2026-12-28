@@ -223,7 +223,7 @@ Input::ScrollDelta Input::Internal::TranslateScrollDelta(f64 deltaX, f64 deltaY,
     return { (f32)-deltaX, (f32)-deltaY, precise ? ScrollUnit::Pixel : ScrollUnit::Line, phase };
 }
 
-Size32 Input::GetDragThreshold() { return { 4, 4 }; }
+Logical::Size Input::GetDragThreshold() { return { 4, 4 }; }
 
 u32 Input::GetDoubleClickTimeMs()
 {

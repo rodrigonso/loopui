@@ -129,12 +129,10 @@ namespace Renderer
             return AreFinite(out->X, out->Y);
         }
 
-        bool TransformToPhysical(Point source, const Matrix3x2& transform, f32 dpiScale, Point* out)
+        bool TransformPoint(Point source, const Matrix3x2& transform, Point* out)
         {
-            const f32 logicalX = source.X * transform.M11 + source.Y * transform.M21 + transform.M31;
-            const f32 logicalY = source.X * transform.M12 + source.Y * transform.M22 + transform.M32;
-            out->X = logicalX * dpiScale;
-            out->Y = logicalY * dpiScale;
+            out->X = source.X * transform.M11 + source.Y * transform.M21 + transform.M31;
+            out->Y = source.X * transform.M12 + source.Y * transform.M22 + transform.M32;
             return AreFinite(out->X, out->Y);
         }
 
@@ -263,10 +261,10 @@ namespace Renderer
             return true;
         }
 
-        f32 MaximumPhysicalEllipseRadius(f32 radiusX, f32 radiusY, const Matrix3x2& transform, f32 dpiScale)
+        f32 MaximumEllipseRadius(f32 radiusX, f32 radiusY, const Matrix3x2& transform)
         {
-            const Point axisX = { radiusX * transform.M11 * dpiScale, radiusX * transform.M12 * dpiScale };
-            const Point axisY = { radiusY * transform.M21 * dpiScale, radiusY * transform.M22 * dpiScale };
+            const Point axisX = { radiusX * transform.M11, radiusX * transform.M12 };
+            const Point axisY = { radiusY * transform.M21, radiusY * transform.M22 };
             return sqrtf(LengthSquared(axisX) + LengthSquared(axisY));
         }
 
@@ -288,9 +286,9 @@ namespace Renderer
         };
 
         bool AppendArc(Contour* contour, ArcStepCache* stepCache, Point center, f32 radiusX, f32 radiusY, f32 startCos, f32 startSin,
-            f32 sweepRadians, const Matrix3x2& transform, f32 dpiScale)
+            f32 sweepRadians, const Matrix3x2& transform)
         {
-            const f32 maximumRadius = MaximumPhysicalEllipseRadius(radiusX, radiusY, transform, dpiScale);
+            const f32 maximumRadius = MaximumEllipseRadius(radiusX, radiusY, transform);
             if (!IsFinite(maximumRadius))
             {
                 return false;
@@ -344,7 +342,7 @@ namespace Renderer
                 };
 
                 Point physical = {};
-                if (!TransformToPhysical(source, transform, dpiScale, &physical))
+                if (!TransformPoint(source, transform, &physical))
                 {
                     return false;
                 }
@@ -397,13 +395,12 @@ namespace Renderer
             return out->IsArc;
         }
 
-        bool ValidateTransform(const Matrix3x2& transform, f32 dpiScale)
+        bool ValidateTransform(const Matrix3x2& transform)
         {
-            return AreFinite(transform.M11, transform.M12, transform.M21, transform.M22, transform.M31, transform.M32) && IsFinite(dpiScale)
-                   && dpiScale > 0.0f;
+            return AreFinite(transform.M11, transform.M12, transform.M21, transform.M22, transform.M31, transform.M32);
         }
 
-        bool FlattenPath(SArena* arena, PathView path, const Matrix3x2& transform, f32 dpiScale, SArray<Contour>* contours)
+        bool FlattenPath(SArena* arena, PathView path, const Matrix3x2& transform, SArray<Contour>* contours)
         {
             u32 estimatedContourCount = 0;
             for (u32 i = 0; i < path.CommandCount; i++)
@@ -426,7 +423,7 @@ namespace Renderer
             auto startContour = [&](Point source) -> bool
             {
                 Point physical = {};
-                if (!TransformToPhysical(source, transform, dpiScale, &physical))
+                if (!TransformPoint(source, transform, &physical))
                 {
                     return false;
                 }
@@ -456,7 +453,7 @@ namespace Renderer
             auto appendSourcePoint = [&](Point source) -> bool
             {
                 Point physical = {};
-                if (!TransformToPhysical(source, transform, dpiScale, &physical))
+                if (!TransformPoint(source, transform, &physical))
                 {
                     return false;
                 }
@@ -496,9 +493,9 @@ namespace Renderer
                     Point p0 = {};
                     Point p1 = {};
                     Point p2 = {};
-                    if (!TransformToPhysical(current, transform, dpiScale, &p0)
-                        || !TransformToPhysical({ command.X1, command.Y1 }, transform, dpiScale, &p1)
-                        || !TransformToPhysical({ command.X2, command.Y2 }, transform, dpiScale, &p2))
+                    if (!TransformPoint(current, transform, &p0)
+                        || !TransformPoint({ command.X1, command.Y1 }, transform, &p1)
+                        || !TransformPoint({ command.X2, command.Y2 }, transform, &p2))
                     {
                         return false;
                     }
@@ -520,10 +517,10 @@ namespace Renderer
                     Point p1 = {};
                     Point p2 = {};
                     Point p3 = {};
-                    if (!TransformToPhysical(current, transform, dpiScale, &p0)
-                        || !TransformToPhysical({ command.X1, command.Y1 }, transform, dpiScale, &p1)
-                        || !TransformToPhysical({ command.X2, command.Y2 }, transform, dpiScale, &p2)
-                        || !TransformToPhysical({ command.X3, command.Y3 }, transform, dpiScale, &p3))
+                    if (!TransformPoint(current, transform, &p0)
+                        || !TransformPoint({ command.X1, command.Y1 }, transform, &p1)
+                        || !TransformPoint({ command.X2, command.Y2 }, transform, &p2)
+                        || !TransformPoint({ command.X3, command.Y3 }, transform, &p3))
                     {
                         return false;
                     }
@@ -565,7 +562,7 @@ namespace Renderer
                     }
 
                     if (!AppendArc(&contours->Data[contourIndex], &arcStepCache, center, command.X2, command.Y2, command.X4, command.Y4,
-                            command.Y3, transform, dpiScale))
+                            command.Y3, transform))
                     {
                         return false;
                     }
@@ -601,7 +598,7 @@ namespace Renderer
                         const f32 radius = sqrtf(LengthSquared(startVector));
                         if (!IsFinite(radius) || radius <= c_arcEpsilon
                             || !AppendArc(&contours->Data[contourIndex], &arcStepCache, center, radius, radius, startVector.X / radius,
-                                startVector.Y / radius, command.X4, transform, dpiScale))
+                                startVector.Y / radius, command.X4, transform))
                         {
                             return false;
                         }
@@ -1391,12 +1388,12 @@ namespace Renderer
             return !antialias || AddFringe(writer, contours, rule, color);
         }
 
-        f32 MaximumPhysicalScale(const Matrix3x2& transform, f32 dpiScale)
+        f32 MaximumScale(const Matrix3x2& transform)
         {
-            const f32 a = transform.M11 * dpiScale;
-            const f32 b = transform.M12 * dpiScale;
-            const f32 c = transform.M21 * dpiScale;
-            const f32 d = transform.M22 * dpiScale;
+            const f32 a = transform.M11;
+            const f32 b = transform.M12;
+            const f32 c = transform.M21;
+            const f32 d = transform.M22;
             const f32 firstColumn = a * a + b * b;
             const f32 secondColumn = c * c + d * d;
             const f32 crossColumn = a * c + b * d;
@@ -1491,13 +1488,13 @@ namespace Renderer
 
                 if (fabsf(direction.Y) <= c_arcEpsilon)
                 {
-                    const f32 y = SnapPhysical(start.Y - halfWidth) + halfWidth;
+                    const f32 y = RoundToPixel(start.Y - halfWidth) + halfWidth;
                     start.Y = y;
                     end.Y = y;
                 }
                 else if (fabsf(direction.X) <= c_arcEpsilon)
                 {
-                    const f32 x = SnapPhysical(start.X - halfWidth) + halfWidth;
+                    const f32 x = RoundToPixel(start.X - halfWidth) + halfWidth;
                     start.X = x;
                     end.X = x;
                 }
@@ -2142,7 +2139,7 @@ namespace Renderer
             return style->StrokeStyle.Value;
         }
 
-        bool IntersectsClip(f32 minimumX, f32 minimumY, f32 maximumX, f32 maximumY, Rect32 clip)
+        bool IntersectsClip(f32 minimumX, f32 minimumY, f32 maximumX, f32 maximumY, Physical::Rect clip)
         {
             return !(maximumX < (f32)clip.Left || minimumX > (f32)clip.Right || maximumY < (f32)clip.Top || minimumY > (f32)clip.Bottom);
         }
@@ -2423,10 +2420,10 @@ namespace Renderer
 
     PathView PathBuilder::View() const { return { Commands.Data, Commands.Count }; }
 
-    bool PathInternal::Tessellate(SArena* arena, PathView path, const PathStyle& style, const Matrix3x2& transform, f32 dpiScale,
-        f32 opacity, Rect32 physicalClip, PathInternal::MeshWriter* writer, bool allowPixelSnapping)
+    bool PathInternal::Tessellate(SArena* arena, PathView path, const PathStyle& style, const Matrix3x2& transform,
+        f32 opacity, Physical::Rect physicalClip, PathInternal::MeshWriter* writer, bool allowPixelSnapping)
     {
-        if (!arena || !writer || writer->Failed || !path.Commands || path.CommandCount == 0 || !ValidateTransform(transform, dpiScale)
+        if (!arena || !writer || writer->Failed || !path.Commands || path.CommandCount == 0 || !ValidateTransform(transform)
             || !IsFinite(opacity) || physicalClip.Left >= physicalClip.Right || physicalClip.Top >= physicalClip.Bottom)
         {
             return false;
@@ -2441,7 +2438,7 @@ namespace Renderer
         }
 
         SArray<Contour> contours = {};
-        if (!FlattenPath(arena, path, transform, dpiScale, &contours))
+        if (!FlattenPath(arena, path, transform, &contours))
         {
             return false;
         }
@@ -2473,9 +2470,9 @@ namespace Renderer
         bool snapStroke = false;
         if (stroke)
         {
-            const f32 scale = MaximumPhysicalScale(transform, dpiScale);
+            const f32 scale = MaximumScale(transform);
             snapStroke = allowPixelSnapping && stroke->AlignToPixelGrid && IsTranslationOnly(transform);
-            strokeHalfWidth = (snapStroke ? SnapThickness(stroke->Width, dpiScale) : stroke->Width * scale) * 0.5f;
+            strokeHalfWidth = (snapStroke ? fmaxf(1.0f, RoundToPixel(stroke->Width)) : stroke->Width * scale) * 0.5f;
             if (!IsFinite(strokeHalfWidth))
             {
                 return false;

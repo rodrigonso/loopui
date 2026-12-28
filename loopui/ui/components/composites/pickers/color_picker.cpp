@@ -237,12 +237,14 @@ namespace UI::ColorPicker
                 (u8)(under.B + (over.B - under.B) * t + 0.5f), 255);
         }
 
-        void FillChecker(Rect32 rect, u16 radius)
+        constexpr u16 c_ringWidth = 2;
+
+        void FillChecker(Physical::Rect rect, u16 radius)
         {
-            Renderer::PushClipRect(rect, radius, radius, radius, radius);
+            Renderer::PushClipRect(rect, radius);
             Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::Surface));
             const Color square = Theme::GetColor(Theme::ColorToken::BorderStrong);
-            const i32 cell = (i32)max((u16)2, Sp(Theme::Spacing::S));
+            const i32 cell = max(2, (i32)ToPhysical(Sp(Theme::Spacing::S)));
             u32 row = 0;
             for (i32 y = rect.Top; y < rect.Bottom; y += cell, row++)
             {
@@ -250,38 +252,39 @@ namespace UI::ColorPicker
                 for (i32 x = rect.Left; x < rect.Right; x += cell, column++)
                 {
                     if (((row + column) & 1) == 0) continue;
-                    const Rect32 tile = { x, y, x + cell < rect.Right ? x + cell : rect.Right, y + cell < rect.Bottom ? y + cell : rect.Bottom };
+                    const Physical::Rect tile = { x, y, x + cell < rect.Right ? x + cell : rect.Right, y + cell < rect.Bottom ? y + cell : rect.Bottom };
                     Renderer::FillRect(tile, square);
                 }
             }
             Renderer::PopClipRect();
         }
 
-        void DrawSwatch(Rect32 rect, Color color, u16 radius, bool selected)
+        void DrawSwatch(Physical::Rect rect, Color color, u16 radius, bool selected)
         {
             if (color.A < 255) FillChecker(rect, radius);
-            Renderer::FillRect(rect, color, radius, radius, radius, radius);
-            Renderer::DrawRect(rect, Chrome::EdgeColor(Chrome::Edge::Quiet), 1, radius, radius, radius, radius);
+            Renderer::FillRect(rect, color, radius);
+            Renderer::DrawRect(rect, Chrome::EdgeColor(Chrome::Edge::Quiet), ToPhysical(c_controlBorderWidth), radius);
             if (selected)
             {
-                const i32 inset = (i32)Sp(Theme::Spacing::XXS);
-                const Rect32 ring = { rect.Left + inset, rect.Top + inset, rect.Right - inset, rect.Bottom - inset };
+                const i32 inset = ToPhysical(Sp(Theme::Spacing::XXS));
+                const Physical::Rect ring = { rect.Left + inset, rect.Top + inset, rect.Right - inset, rect.Bottom - inset };
                 const u16 ringRadius = radius > inset ? (u16)(radius - inset) : (u16)0;
                 const Color under = color.A < 255 ? Blend(Theme::GetColor(Theme::ColorToken::Surface), color) : color;
-                Renderer::DrawRect(ring, Chrome::ContentOn(under), 2, ringRadius, ringRadius, ringRadius, ringRadius);
+                Renderer::DrawRect(ring, Chrome::ContentOn(under), ToPhysical(c_ringWidth), ringRadius);
             }
         }
 
         void DrawHandle(f32 x, f32 y, f32 radius, Color fill)
         {
             Renderer::FillEllipse(x, y, radius, radius, fill);
-            Renderer::DrawEllipse(x, y, radius, radius, Chrome::ContentOn(fill), 2.0f);
-            Renderer::DrawEllipse(x, y, radius + 1.0f, radius + 1.0f, Chrome::EdgeColor(Chrome::Edge::Control), 1.0f);
+            Renderer::DrawEllipse(x, y, radius, radius, Chrome::ContentOn(fill), ToPhysical((f32)c_ringWidth));
+            const f32 edge = ToPhysical((f32)c_controlBorderWidth);
+            Renderer::DrawEllipse(x, y, radius + edge, radius + edge, Chrome::EdgeColor(Chrome::Edge::Control), edge);
         }
 
-        f32 AreaHandleRadius() { return (f32)Sp(Theme::Spacing::S); }
+        f32 AreaHandleRadius() { return ToPhysical((f32)Sp(Theme::Spacing::S)); }
 
-        f32 StripHandleRadius(const Rect32& strip) { return (f32)(strip.Bottom - strip.Top) * 0.5f + (f32)Sp(Theme::Spacing::XXS); }
+        f32 StripHandleRadius(const Physical::Rect& strip) { return (f32)(strip.Bottom - strip.Top) * 0.5f + ToPhysical((f32)Sp(Theme::Spacing::XXS)); }
 
         void RenderSwatch(Element* element)
         {
@@ -291,12 +294,12 @@ namespace UI::ColorPicker
 
         void RenderArea(Element* element)
         {
-            const Rect32 rect = element->Geometry.BorderRect;
+            const Physical::Rect rect = element->Geometry.BorderRect;
             const u16 radius = element->Style.BorderRadius.TopLeft;
             const Hsv hsv = element->DataAs<AreaResult>().Value;
-            Renderer::FillGradient(rect, { Color(255, 255, 255), HsvToRgb({ hsv.H, 1.0f, 1.0f }), 0.0f }, radius, radius, radius, radius);
-            Renderer::FillGradient(rect, { Color(0, 0, 0, 0), Color(0, 0, 0, 255), 90.0f }, radius, radius, radius, radius);
-            Renderer::DrawRect(rect, Chrome::EdgeColor(Chrome::Edge::Quiet), 1, radius, radius, radius, radius);
+            Renderer::FillGradient(rect, { Color(255, 255, 255), HsvToRgb({ hsv.H, 1.0f, 1.0f }), 0.0f }, radius);
+            Renderer::FillGradient(rect, { Color(0, 0, 0, 0), Color(0, 0, 0, 255), 90.0f }, radius);
+            Renderer::DrawRect(rect, Chrome::EdgeColor(Chrome::Edge::Quiet), ToPhysical(c_controlBorderWidth), radius);
 
             const f32 x = (f32)rect.Left + Clamp01(hsv.S) * (f32)(rect.Right - rect.Left);
             const f32 y = (f32)rect.Top + (1.0f - Clamp01(hsv.V)) * (f32)(rect.Bottom - rect.Top);
@@ -305,7 +308,7 @@ namespace UI::ColorPicker
 
         void RenderSlider(Element* element)
         {
-            const Rect32 rect = element->Geometry.BorderRect;
+            const Physical::Rect rect = element->Geometry.BorderRect;
             const u16 radius = element->Style.BorderRadius.TopLeft;
             const SliderResult::Data& data = element->DataAs<SliderResult>();
             const i32 width = rect.Right - rect.Left;
@@ -314,12 +317,12 @@ namespace UI::ColorPicker
             {
                 for (i32 segment = 0; segment < 6; segment++)
                 {
-                    const Rect32 part = { rect.Left + width * segment / 6, rect.Top, rect.Left + width * (segment + 1) / 6, rect.Bottom };
+                    const Physical::Rect part = { rect.Left + width * segment / 6, rect.Top, rect.Left + width * (segment + 1) / 6, rect.Bottom };
                     const Renderer::GradientStyle gradient = { HsvToRgb({ 60.0f * (f32)segment, 1.0f, 1.0f }),
                         HsvToRgb({ 60.0f * (f32)(segment + 1), 1.0f, 1.0f }), 0.0f };
                     const u16 left = segment == 0 ? radius : (u16)0;
                     const u16 right = segment == 5 ? radius : (u16)0;
-                    Renderer::FillGradient(part, gradient, left, right, right, left);
+                    Renderer::FillGradient(part, gradient, Physical::Corners(left, right, right, left));
                 }
                 handle = HsvToRgb({ data.Value, 1.0f, 1.0f });
             }
@@ -327,10 +330,10 @@ namespace UI::ColorPicker
             {
                 FillChecker(rect, radius);
                 const Color base = Opaque(data.Base);
-                Renderer::FillGradient(rect, { Color(base.R, base.G, base.B, 0), base, 0.0f }, radius, radius, radius, radius);
+                Renderer::FillGradient(rect, { Color(base.R, base.G, base.B, 0), base, 0.0f }, radius);
                 handle = Blend(Theme::GetColor(Theme::ColorToken::Surface), Color(base.R, base.G, base.B, ToByte(data.Value)));
             }
-            Renderer::DrawRect(rect, Chrome::EdgeColor(Chrome::Edge::Quiet), 1, radius, radius, radius, radius);
+            Renderer::DrawRect(rect, Chrome::EdgeColor(Chrome::Edge::Quiet), ToPhysical(c_controlBorderWidth), radius);
 
             const f32 t = data.Max > 0.0f ? Clamp01(data.Value / data.Max) : 0.0f;
             DrawHandle((f32)rect.Left + t * (f32)width, (f32)(rect.Top + rect.Bottom) * 0.5f, StripHandleRadius(rect), handle);
@@ -382,19 +385,19 @@ namespace UI::ColorPicker
         bool PointerFraction(const ElementResult& result, Element& element, f32* fx, f32* fy)
         {
             if (!result.MouseDragging(::Input::PointerButton::Left)) return false;
-            const Rect32 rect = element.Geometry.BorderRect;
+            const Physical::Rect rect = element.Geometry.BorderRect;
             const i32 width = rect.Right - rect.Left;
             const i32 height = rect.Bottom - rect.Top;
             if (width <= 0 || height <= 0) return false;
-            const Point32 mouse = GetMousePositionInScrollSpace(&element);
+            const Physical::Point mouse = GetMousePositionInScrollSpace(&element);
             *fx = Clamp01((f32)(mouse.X - rect.Left) / (f32)width);
             if (fy) *fy = Clamp01((f32)(mouse.Y - rect.Top) / (f32)height);
             return true;
         }
 
-        ElementOptions SwatchOptions(u16 extent, u16 radius)
+        ElementOptions SwatchOptions(Size extent, u16 radius)
         {
-            return ElementOptions{}.Width(SizePixels(extent)).Height(SizePixels(extent)).BorderRadius(BorderRadius(radius)).RenderBackground(RenderSwatch);
+            return ElementOptions{}.Width(extent).Height(extent).BorderRadius(BorderRadius(radius)).RenderBackground(RenderSwatch);
         }
 
         Element& BuildStrip(const SChar* id, const ElementOptions& options, f32* value, f32 maximum, bool* edited, bool* done)
@@ -460,7 +463,7 @@ namespace UI::ColorPicker
             const u16 gap = Sp(Theme::Spacing::XS);
             const i32 rawExtent = (i32)Sp(DesignControlHeight(size)) - (i32)Sp(Theme::Spacing::M);
             const u16 extent = (u16)max(1, rawExtent);
-            const u32 perRow = max(1u, (u32)((width + gap) / (extent + gap)));
+            const u32 perRow = max(1u, (u32)(ToPhysical(width) + ToPhysical(gap)) / (u32)(ToPhysical(extent) + ToPhysical(gap)));
             const u16 radius = CornerRadiusForHeight((f32)extent);
             u32 tabStop = 0;
             for (u32 index = 0; index < options._PresetCount; index++)
@@ -476,7 +479,7 @@ namespace UI::ColorPicker
                 if (index % perRow == 0) BeginContainer(KeyedID(S("__presetRow"), index / perRow), ElementOptions{}.Row().Height(SizeFit()).Gap(gap));
                 const Color preset = options._ShowAlpha ? options._Presets[index] : Opaque(options._Presets[index]);
                 Element& swatch = BeginContainer<SwatchResult>(KeyedID(S("__preset"), index),
-                    SwatchOptions(extent, radius).Clickable().Hoverable().KeyboardFocusable().SkipTabOrder(index != tabStop).SetCursor(Cursor::Hand));
+                    SwatchOptions(SizePixels(extent), radius).Clickable().Hoverable().KeyboardFocusable().SkipTabOrder(index != tabStop).SetCursor(Cursor::Hand));
                 swatch.DataAs<SwatchResult>() = { preset, preset == picked };
                 if (EndContainer().Activated())
                 {
@@ -566,10 +569,10 @@ namespace UI::ColorPicker
                 state->HasLast = true;
             }
 
-            const u16 controlHeight = ControlMinHeight(size).Value;
+            const Size controlHeight = ControlMinHeight(size);
             const u16 swatchInset = Sp(Theme::Spacing::XS);
             const Size defaultWidth =
-                options._SwatchOnly ? SizePixels(controlHeight) : SizePixels(Em(showAlpha ? c_defaultAlphaWidthEm : c_defaultWidthEm));
+                options._SwatchOnly ? controlHeight : SizePixels(Em(showAlpha ? c_defaultAlphaWidthEm : c_defaultWidthEm));
             Button::Options buttonOptions = PickerCore::TriggerOptions(options, size, options._Style, defaultWidth, options._Status);
             if (options._SwatchOnly)
             {
@@ -580,10 +583,11 @@ namespace UI::ColorPicker
             Element& trigger = Button::Begin<Result>(id, buttonOptions);
             {
                 const u16 fontSize = PickerCore::FontSize(buttonOptions);
-                const i32 border = c_controlBorderFrame;
-                const u16 swatchExtent = options._SwatchOnly ? (u16)max(1, (i32)controlHeight - 2 * (i32)swatchInset - border)
-                                                             : (u16)(fontSize + Sp(Theme::Spacing::XXS));
-                Element& swatch = BeginContainer<SwatchResult>(S("__swatch"), SwatchOptions(swatchExtent, CornerRadiusForHeight((f32)swatchExtent)));
+                const i32 frame = 2 * (ToPhysical(swatchInset) + ToPhysical(c_controlBorderWidth));
+                const Size swatchExtent = options._SwatchOnly ? SizePhysical((u32)max(1, (i32)controlHeight.Value - frame))
+                                                              : ToPhysical(SizePixels(fontSize + Sp(Theme::Spacing::XXS)));
+                Element& swatch = BeginContainer<SwatchResult>(S("__swatch"),
+                    SwatchOptions(swatchExtent, CornerRadiusForHeight(ToLogical(swatchExtent.Value))));
                 swatch.DataAs<SwatchResult>() = { value, false };
                 EndContainer();
                 if (!options._SwatchOnly)

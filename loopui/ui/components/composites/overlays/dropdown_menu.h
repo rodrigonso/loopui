@@ -17,14 +17,14 @@ namespace UI::DropdownMenu
     void Close(State* state);
     void Reset(State* state);
 
-    bool ContainsPoint(const State* state, Point32 point);
+    bool ContainsPoint(const State* state, Physical::Point point);
 
     void OpenAtMouse(State* state);
     void HandleContextMenu(State* state, const ElementResult& trigger);
 
     struct Params
     {
-        Rect32 AnchorRect = {};
+        Physical::Rect AnchorRect = {};
         Overlay::Anchor Direction = Overlay::Anchor::Auto;
 
         static Params FromElement(const Element* element, Overlay::Anchor direction = Overlay::Anchor::Auto);

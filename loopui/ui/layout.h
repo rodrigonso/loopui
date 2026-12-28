@@ -6,39 +6,48 @@ namespace UI
 {
     struct LayoutNode;
 
-    enum class SizeKind : u8
+    enum class SizeKind : u32
     {
         Pixels,
+        PhysicalPixels,
         Fit,
         Fill,
         Percent
     };
     struct Size
     {
-        u16 Value = 0;
-        SizeKind Kind = SizeKind::Pixels;
+        u32 Value : 24 = 0;
+        SizeKind Kind : 8 = SizeKind::Pixels;
     };
+    static_assert(sizeof(Size) == 4);
 
-    constexpr Size SizePixels(u16 value) { return { value, SizeKind::Pixels }; }
-    constexpr Size SizeFill() { return { 0, SizeKind::Fill }; }
-    constexpr Size SizeFit() { return { 0, SizeKind::Fit }; }
-    constexpr Size SizePercent(u16 percent) { return { percent, SizeKind::Percent }; }
-
-    using Border = Edges;
-    using Margin = Edges;
-    constexpr u16 MarginAuto = UINT16_MAX;
-    using Padding = Edges;
-    constexpr i16 InsetAuto = INT16_MIN;
-    struct Inset
+    constexpr Size MakeSize(SizeKind kind, u32 value = 0)
     {
-        i16 Left = InsetAuto, Top = InsetAuto, Right = InsetAuto, Bottom = InsetAuto;
+        Size size;
+        size.Value = value < 0xFFFFFFu ? value : 0xFFFFFFu;
+        size.Kind = kind;
+        return size;
+    }
+    constexpr Size SizePixels(u32 value) { return MakeSize(SizeKind::Pixels, value); }
+    constexpr Size SizePhysical(u32 value) { return MakeSize(SizeKind::PhysicalPixels, value); }
+    constexpr Size SizeFill() { return MakeSize(SizeKind::Fill); }
+    constexpr Size SizeFit() { return MakeSize(SizeKind::Fit); }
+    constexpr Size SizePercent(u16 percent) { return MakeSize(SizeKind::Percent, percent); }
 
-        constexpr Inset() = default;
-        constexpr Inset(i32 all) : Left((i16)all), Top((i16)all), Right((i16)all), Bottom((i16)all) {}
-        constexpr Inset(i32 vertical, i32 horizontal) : Left((i16)horizontal), Top((i16)vertical), Right((i16)horizontal), Bottom((i16)vertical) {}
-        constexpr Inset(i32 top, i32 horizontal, i32 bottom) : Left((i16)horizontal), Top((i16)top), Right((i16)horizontal), Bottom((i16)bottom) {}
-        constexpr Inset(i32 top, i32 right, i32 bottom, i32 left) : Left((i16)left), Top((i16)top), Right((i16)right), Bottom((i16)bottom) {}
-    };
+    using Border = Logical::Edges;
+    using Margin = Logical::Edges;
+    using Padding = Logical::Edges;
+    constexpr u16 MarginAuto = EdgeAuto;
+    using Inset = Logical::Inset;
+
+    using ::InsetAuto;
+    using ::ToLogical;
+    using ::ToPhysical;
+
+    inline Size ToPhysical(Size size, f32 scale)
+    {
+        return size.Kind == SizeKind::Pixels ? SizePhysical(ToPhysical((u32)size.Value, scale)) : size;
+    }
 
     enum class FlexDirection : u8
     {
@@ -119,7 +128,7 @@ namespace UI
         u8 MinContent : 1 = 0;
     };
 
-    using LayoutMeasureFn = Size32 (*)(LayoutNode* node, Constraints constraints);
+    using LayoutMeasureFn = Physical::Size (*)(LayoutNode* node, Constraints constraints);
 
     struct LayoutHierarchy
     {
@@ -128,23 +137,22 @@ namespace UI
         LayoutNode* Next = nullptr;
         LayoutNode* Prev = nullptr;
         LayoutNode* Parent = nullptr;
-        u32 ChildCount = 0;
     };
 
     struct LayoutSpec
     {
-        UI::Margin Margin = {};
-        UI::Padding Padding = {};
-        UI::Border Border = {};
-        UI::Size Width = {};
-        UI::Size Height = {};
-        UI::Size MaxWidth = {};
-        UI::Size MaxHeight = {};
+        Physical::Edges Margin = {};
+        Physical::Edges Padding = {};
+        Physical::Edges Border = {};
+        UI::Size Width = SizePhysical(0);
+        UI::Size Height = SizePhysical(0);
+        UI::Size MaxWidth = SizePhysical(0);
+        UI::Size MaxHeight = SizePhysical(0);
         UI::Size MinWidth = SizeFit();
         UI::Size MinHeight = SizeFit();
         u16 Gap = 0;
         u16 CrossGap = 0;
-        UI::Inset Inset = {};
+        Physical::Inset Inset = {};
         u16 FlexGrow = 0;
         u8 FlexShrink = 1;
         UI::FlexDirection Direction = UI::FlexDirection::Column;
@@ -162,21 +170,21 @@ namespace UI
 
     struct LayoutGeometry
     {
-        Size32 DesiredSize = {};
-        Size32 ChildrenSize = {};
-        Size32 OverflowSize = {};
-        Size32 MaxContentSize = {};
-        Point32 Origin = {};
+        Physical::Size DesiredSize = {};
+        Physical::Size ChildrenSize = {};
+        Physical::Size OverflowSize = {};
+        Physical::Size MaxContentSize = {};
+        Physical::Point Origin = {};
 
         u32 Baseline = 0;
 
-        Rect32 ClipRect = {};
-        Rect32 BorderRect = {};
-        Rect32 PaddingRect = {};
-        Rect32 ContentRect = {};
-        ScrollOffset CumulativeScrollTransform = {};
+        Physical::Rect ClipRect = {};
+        Physical::Rect BorderRect = {};
+        Physical::Rect PaddingRect = {};
+        Physical::Rect ContentRect = {};
+        Physical::Offset CumulativeScrollTransform = {};
 
-        Transform32 CumulativeVisualTransform = {};
+        Physical::Transform CumulativeVisualTransform = {};
     };
 
     struct LayoutFlags
@@ -191,7 +199,7 @@ namespace UI
 
     struct LayoutScroll
     {
-        ScrollOffset Transform = {};
+        Physical::Offset Transform = {};
         f32 PositionX = 0;
         f32 PositionY = 0;
         f32 TargetX = 0;
@@ -218,28 +226,27 @@ namespace UI
         LayoutGeometry Geometry = {};
         LayoutScroll Scroll = {};
 
-        Size32 ContentMaxSize = {};
         i32 ContentBaseline = 0;
         u32 MeasureIndex = 0;
 
-        Transform32 VisualTransform = {};
+        Physical::Transform VisualTransform = {};
         LayoutMeasureFn Measure = nullptr;
 
-        Transform32 LocalVisualTransform() const
+        Physical::Transform LocalVisualTransform() const
         {
-            Transform32 transform = VisualTransform;
+            Physical::Transform transform = VisualTransform;
             if (transform.HasScale())
             {
-                const Rect32& rect = Geometry.BorderRect;
+                const Physical::Rect& rect = Geometry.BorderRect;
                 transform.TranslateX += (rect.Left + rect.Right) * 0.5f * (1.0f - transform.ScaleX);
                 transform.TranslateY += (rect.Top + rect.Bottom) * 0.5f * (1.0f - transform.ScaleY);
             }
             return transform;
         }
     };
-    static_assert(sizeof(LayoutNode) == 320, "LayoutNode layout changed; audit hot-node padding");
+    static_assert(sizeof(LayoutNode) == 312, "LayoutNode layout changed; audit hot-node padding");
 
-    inline Rect32 LayoutMarginRect(const LayoutGeometry& geometry)
+    inline Physical::Rect LayoutMarginRect(const LayoutGeometry& geometry)
     {
         return { geometry.Origin.X, geometry.Origin.Y, geometry.Origin.X + (i32)geometry.DesiredSize.Width,
             geometry.Origin.Y + (i32)geometry.DesiredSize.Height };
@@ -271,9 +278,9 @@ namespace UI
         node->HasContentBaseline = 1;
     }
 
-    inline void SetContentMaxSize(LayoutNode* node, Size32 size)
+    inline void SetContentMaxSize(LayoutNode* node, Physical::Size size)
     {
-        node->ContentMaxSize = size;
+        node->Geometry.MaxContentSize = size;
         node->HasContentMaxSize = 1;
     }
 

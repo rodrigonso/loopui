@@ -119,10 +119,10 @@ namespace Automation
         Input::PointerButton Button = Input::PointerButton::Left;
         u32 Count = 1;
         Json::Value Destination = {};
-        Point32 Offset = {};
+        Logical::Point Offset = {};
         bool HasAimOffset = false;
-        Point32 AimOffset = {};
-        Point32 Point = {};
+        Logical::Point AimOffset = {};
+        Logical::Point Point = {};
         bool HasPoint = false;
         Input::ScrollDelta Scroll = { .Unit = Input::ScrollUnit::Pixel };
         Input::MagnifyDelta Magnify = {};
@@ -130,11 +130,11 @@ namespace Automation
         bool UserIdle = false;
         u32 DeltaUs = DefaultFrameDeltaUs;
         u32 TimeoutMs = 0;
-        Size32 Size = {};
+        Logical::Size Size = {};
         const SChar* Out = nullptr;
         const SChar* Reference = nullptr;
         bool HasOrigin = false;
-        Point32 Origin = {};
+        Physical::Point Origin = {};
         u32 Tolerance = 0;
         bool Reset = false;
         u32 Top = 5;
@@ -174,7 +174,7 @@ namespace Automation
     bool Parse(SArena* arena, const SChar* const* words, u32 count, Command* command, Json::Value* error);
 
     bool ParseInteger(const SChar* text, i64 low, i64 high, i64* result);
-    bool ParseSize(const SChar* text, Size32* size);
+    bool ParseSize(const SChar* text, Logical::Size* size);
     bool ParseScale(const SChar* text, f32* scale);
     bool ParseTheme(const SChar* text, bool* light);
     bool ParseClock(const SChar* text, Time::DateTime* time);
