@@ -271,6 +271,10 @@ namespace UI
             return mixed;
         }
 
+        constexpr u64 c_floatingSalt = HashString(S("__floating"));
+
+        u64 FloatingSeed(const Element* declaredIn) { return HashCombine(declaredIn->ID.Value, c_floatingSalt); }
+
         SArena* StringArena(Context* ctx) { return ctx->Strings.Arenas[ctx->Strings.ArenaIndex]; }
 
         void ResizeStringBuckets(Context* ctx, u32 bucketCount)
@@ -552,7 +556,9 @@ namespace UI
         {
             S_FAIL_IF(!ctx || !ctx->FrameDataActive || ctx->FrameComplete, S("Elements can only be built during a UI frame"));
             S_FAIL_IF(SCurrentThreadId() != ctx->OwnerThread, S("Elements belong to the UI thread"));
-            const u64 combined = HashCombine(ctx->CurrentParent ? ctx->CurrentParent->ID.Value : 0, textHash);
+            const Element* declaredIn = ctx->CurrentLogicalParent;
+            const u64 seed = ctx->CurrentParent != declaredIn ? FloatingSeed(declaredIn) : declaredIn ? declaredIn->ID.Value : 0;
+            const u64 combined = HashCombine(seed, textHash);
             const u64 idValue = combined ? combined : 1;
             *outIdValue = idValue;
 
@@ -1244,10 +1250,15 @@ namespace UI
     const Element* FindChild(const Element* parent, const SChar* id)
     {
         if (!g_Context || !parent || parent->State.LastFrameUsed != g_Context->CurrentFrame || !id) return nullptr;
-        u64 childID = HashCombine(parent->ID.Value, HashString(id));
-        if (childID == 0) childID = 1;
-        const Element* child = GetElement(ElementID(childID));
-        return child && child->State.LastFrameUsed == g_Context->CurrentFrame && VisualParentOf(child) == parent ? child : nullptr;
+        const u64 textHash = HashString(id);
+        const u64 seeds[] = { parent->ID.Value, FloatingSeed(parent) };
+        for (const u64 seed : seeds)
+        {
+            const u64 childID = HashCombine(seed, textHash);
+            const Element* child = GetElement(ElementID(childID ? childID : 1));
+            if (child && child->State.LastFrameUsed == g_Context->CurrentFrame && LogicalParentOf(child) == parent) return child;
+        }
+        return nullptr;
     }
 
     void Internal::CheckBalanced(const SChar* builder)
