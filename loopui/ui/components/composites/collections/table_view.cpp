@@ -21,8 +21,6 @@ namespace UI::TableView
         SArray<u8> RowSelectableStore = {};
         u64* RowIDs = nullptr;
         u8* RowSelectable = nullptr;
-        i64 BuiltFirst = 0;
-        i64 BuiltEnd = 0;
 
         u32 CheckedRevision = 0;
         u64 CheckedSelectedRowID = 0;
@@ -186,8 +184,9 @@ namespace UI::TableView
         itemCount = max(itemCount, (i64)0);
         const bool revisionUnchanged = rowsRevision != 0 && rowsRevision == state->SyncedRowsRevision && itemCount == state->ItemCount
             && rowIDs == state->SyncedRowIDs && rowSelectable == state->SyncedRowSelectable && state->RowIDs != nullptr;
+        const bool identityChanged = state->ItemCount > 0 && (rowIDs != nullptr) != state->HasRowIDs;
         bool changed = false;
-        if (revisionUnchanged) goto reset_built;
+        if (revisionUnchanged) goto check_selection;
 
         EnsureRowCapacity(state, itemCount);
         {
@@ -203,12 +202,7 @@ namespace UI::TableView
             }
             else if (changed)
             {
-                memset(state->RowIDs, 0, sizeof(u64) * itemCount);
-            }
-            else if (state->BuiltFirst < state->BuiltEnd)
-            {
-                memset(state->RowIDs + state->BuiltFirst, 0, sizeof(u64) * (state->BuiltEnd - state->BuiltFirst));
-                changed = true;
+                for (i64 i = 0; i < itemCount; i++) state->RowIDs[i] = (u64)i + 1;
             }
             if (rowSelectable)
             {
@@ -231,16 +225,12 @@ namespace UI::TableView
         state->SyncedRowSelectable = rowSelectable;
         state->SyncedRowsRevision = rowsRevision;
 
-    reset_built:
-        state->BuiltFirst = 0;
-        state->BuiltEnd = 0;
-
+    check_selection:
         SelectionCore::State& sel = state->Sel;
-        if (!changed && state->RowsChecked && state->CheckedRevision == SelectionCore::Revision(&sel) &&
-            state->CheckedSelectedRowID == sel.Cursor && state->CheckedAnchorRowID == sel.Anchor && state->CheckedDragAnchorRowID == sel.DragAnchor)
-        {
-            return;
-        }
+        const bool selectionUnchanged = state->RowsChecked && state->CheckedRevision == SelectionCore::Revision(&sel) &&
+            state->CheckedSelectedRowID == sel.Cursor && state->CheckedAnchorRowID == sel.Anchor && state->CheckedDragAnchorRowID == sel.DragAnchor;
+        if (!changed && selectionUnchanged) return;
+        if (identityChanged && selectionUnchanged) SelectionCore::Clear(&sel);
 
         SelectionCore::Retain(&sel, state->RowIDs, state->RowSelectable, itemCount, scratch);
 
@@ -334,23 +324,11 @@ namespace UI::TableView
         S_FAIL_IF(rowIndex < 0 || rowIndex >= state->ItemCount);
         state->_FrameCurrentRow = rowIndex;
 
-        if (state->RowIDs[rowIndex] != rowID)
-        {
-            state->RowIDs[rowIndex] = rowID;
-            if (state->BuiltFirst >= state->BuiltEnd)
-            {
-                state->BuiltFirst = rowIndex;
-                state->BuiltEnd = rowIndex + 1;
-            }
-            else
-            {
-                state->BuiltFirst = min(state->BuiltFirst, rowIndex);
-                state->BuiltEnd = max(state->BuiltEnd, rowIndex + 1);
-            }
-        }
+        if (state->HasRowIDs) state->RowIDs[rowIndex] = rowID;
 
+        const u64 selectionID = state->RowIDs[rowIndex];
         const bool isSelectable = IsSelectableRow(state, rowIndex);
-        const bool isSelected = isSelectable && (rowID == state->Sel.Cursor || SelectionCore::Contains(&state->Sel, rowID));
+        const bool isSelected = isSelectable && (selectionID == state->Sel.Cursor || SelectionCore::Contains(&state->Sel, selectionID));
 
         return GridCore::BeginRow(state->GridState, state->Core, state->_FrameBody,
             {

@@ -13,6 +13,10 @@ permissions:
   contents: read
 
 jobs:
+  tests:
+    name: Tests
+    uses: ./.github/workflows/build.yml
+
   windows-release:
     name: Windows Release (x64 & ARM64)
     runs-on: windows-latest
@@ -188,7 +192,7 @@ jobs:
 
   publish-release:
     name: Publish release
-    needs: [windows-release, macos-release]
+    needs: [tests, windows-release, macos-release]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

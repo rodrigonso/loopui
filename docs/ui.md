@@ -42,8 +42,9 @@ const auto result = UI::ListView::End(list);
 
 Behaviour shared by families:
 
-- **Pickers** report edits in `Changed` and finish with `Committed`. Escape reverts. Delete clears a date
-  or time unless it is `Required()`.
+- **Pickers** report edits in `Changed` and finish with `Committed`. Escape reverts. A date range
+  closed before its end is picked also reverts. Delete clears a date or time unless it is `Required()`.
+  `MultiSelect` applies each toggle at once, so Escape only closes it.
 - **Overlays** go after the content they float over. Open a flyout inside the `Modal` or `Sheet` it belongs
   to, or it appears behind. Custom ones can use `UI::Overlay`.
 - **Collections** build only `FirstVisibleRow(state)..LastVisibleRow(state)`. The app sorts and
@@ -51,6 +52,9 @@ Behaviour shared by families:
   [ChatView](#conversations).
 - **Large collections:** set `RowsRevision`, `NodesRevision` or `ItemsRevision`, and change it whenever the
   keys, order or selectability change. Zero compares every row each build.
+- **Tables:** set `RowIDs`, unique and nonzero, to keep the selection on the same rows when they are sorted,
+  inserted or removed. Without it, the selection stays at the same positions, and `CursorRowID` and the other
+  selection functions use `index + 1`.
 - **Trees:** nodes can be in any order, linked by `ParentID`. For lazy nodes, rebuild them when
   `ExpansionRevision(state)` changes.
 
@@ -252,6 +256,9 @@ UI::MultiSelect::End(targets);
 Every element needs an ID, unique among its siblings. Collections make row IDs from your keys; elsewhere
 use `UI::KeyedID(S("row"), modelKey)`. IDs starting with `__` are reserved for components.
 
+An overlay floats above the page but belongs to the element you open it in, so two open menus can share an
+ID when their parents differ.
+
 An `ElementID` can be kept after its element is gone. An `Element*`, frame strings and
 `UI::GetArena()` memory last only for the current frame.
 
@@ -359,6 +366,7 @@ void App::Shutdown() { Image::Release(&logo); }
 ```
 
 - Formats: PNG, JPEG, BMP, TIFF, ICO and GIF (the first frame).
+- Colours are converted from an embedded profile to sRGB. On Windows, a profile that can't be used is ignored.
 - `LoadFromFile`, `LoadFromMemory`, `LoadFromResource` and `LoadFromPixels` are synchronous and
   thread-safe: load large images in `Tasks::Submit`. Release each handle once, even if the work was cancelled.
 - `Image::GetInfo(handle)` gives the size, `Status` and `Error`.
@@ -473,7 +481,10 @@ In `Mode::Wysiwyg` and `Mode::Source`, `Result::Changed` reports edits and `Text
 - `ToggleFormat`, `SetHeading`, `ToggleBlock`, `Indent`, `InsertRule`, `InsertTable`, `InsertImage`, table row/column
   commands, `Undo` and `Redo` edit the document programmatically.
 - `SetText` clears undo history. Switching `Mode` keeps the document text in sync across modes.
-- The source stays exactly as written until a WYSIWYG edit, which rewrites the document in one consistent style.
+- A WYSIWYG edit rewrites only the blocks it changes. The rest of the source stays exactly as written, including blank
+  lines, link definitions and line endings. Edited blocks keep syntax the editor doesn't know, such as `[^1]`,
+  `[!NOTE]` and `$math$`, while text you type is escaped.
+- YAML front matter is hidden in `Mode::Wysiwyg` and kept in the source. Edit it in `Mode::Source`.
 - HTML shows as text while editing too, and edits keep it as HTML. HTML you type in `Mode::Wysiwyg` is plain text;
   paste it or use `Mode::Source` to add HTML.
 

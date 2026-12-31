@@ -252,9 +252,8 @@ namespace UI::Markdown
 
             TextEditor::TextView LanguageOf(const SChar* text, const Line& fence)
             {
-                TextEditor::TextView language = { text + fence.Start + fence.TextStart, 0 };
-                while (language.Length < fence.TextEnd - fence.TextStart && language.Data[language.Length] != u' ') ++language.Length;
-                return language;
+                const SChar* info = text + fence.Start + fence.TextStart;
+                return { info, MarkdownCore::LanguageLength(info, fence.TextEnd - fence.TextStart) };
             }
 
             bool EndsBlock(const Document& document, u32 line)
@@ -319,8 +318,10 @@ namespace UI::Markdown
                         const Inline& item = inlines.Items[j];
                         if (item.Kind == InlineKind::Entity)
                         {
-                            out.Add(item.Start, item.Start + 1, item.Char);
-                            out.Add(item.Start + 1, item.End);
+                            SChar units[2];
+                            const u32 count = SChar_EncodeUtf16(item.CodePoint, units);
+                            for (u32 k = 0; k < count; ++k) out.Add(item.Start + k, item.Start + k + 1, units[k]);
+                            out.Add(item.Start + count, item.End);
                             continue;
                         }
                         out.Add(item.Start, item.TextStart);
@@ -1857,8 +1858,9 @@ namespace UI::Markdown
                 TextInput::State*& input = state->W.Language;
                 if (!input) input = TextInput::MakeState(64);
                 const SString shown = TextInput::Text(input);
-                if (!SStr_EqualsCounted(shown.Data->Base, SString_Length(shown), block.Language.Data, block.Language.Length))
-                    TextInput::SetText(input, block.Language.Data, block.Language.Length);
+                const W::TextView language = block.Language();
+                if (!SStr_EqualsCounted(shown.Data->Base, SString_Length(shown), language.Data, language.Length))
+                    TextInput::SetText(input, language.Data, language.Length);
 
                 const TextInput::Result field = TextInput::Build(KeyedID(S("__w_lang"), block.Id), input,
                     TextInput::Options{}.Bare().Placeholder(S("plain text")).Width(SizePixels(Sp(120)))
@@ -2104,8 +2106,9 @@ namespace UI::Markdown
                         {
                             if (state->W.Doc.Sel.IsEmpty()) return true;
                             const SString clip = W::SelectedMarkdown(state->W.Doc, scratch.Arena);
-                            if (SString_Length(clip)) Clipboard::SetText(clip.Data->Base, SString_Length(clip));
-                            if (op.Edit.Op == Input::EditOp::Cut) W::Delete(&state->W.Doc, true, Input::Unit::Char);
+                            const u32 length = SString_Length(clip);
+                            const bool copied = !length || Clipboard::SetText(clip.Data->Base, length);
+                            if (copied && op.Edit.Op == Input::EditOp::Cut) W::Delete(&state->W.Doc, true, Input::Unit::Char);
                             return true;
                         }
                         case Input::EditOp::Paste:

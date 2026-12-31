@@ -12,8 +12,6 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Added
 
-- Builds export `build/compile_commands.json` for `clangd` and other IDEs.
-- `UI::Markdown::BlockKind::Html` reports HTML blocks.
 - `UI::ToPhysical`, `UI::ToLogical`, `UI::SizePhysical`, `UI::GetScale` and `UI::GetWindowPixels` convert between
   [logical and physical pixels](docs/ui.md#logical-and-physical-pixels).
 - Points and offsets in `loopui` commands, such as `--at`, `--offset`, `--by` and `pointer move`, take decimals.
@@ -48,14 +46,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   `Tabs::DefaultBarHeight` return a `UI::Size`. Pass it straight to `.Height(...)`.
   `Overlay::FlyoutParams` and `Overlay::Placement` hold their widths and heights as `UI::Size` too.
 - `loopui ink --at` reads the exact pixel under the point, and `ink` bounds are exact at every scale.
-- In `Markdown` WYSIWYG mode, Home, End and deleting to a line's edge follow the lines you see, and arrows and
-  Delete step over whole emoji.
-- `Markdown` WYSIWYG mode looks like the reader: same fonts, spacing, markers and code blocks. Tables keep their
-  editing grid.
-- The `Markdown` link and image forms are standard popovers. Escape closes only the form, and focus returns to
-  the document.
-- `Markdown` moved to `loopui/ui/components/composites/fields/markdown.h`. Apps that include `loopui.h` need no
-  change.
+- The keyboard focus ring is a solid ring just outside the control, with at least 3:1 contrast in the built-in
+  themes. A custom `FocusRing` colour is drawn as given instead of dimmed.
+- `UI::FindChild` finds an open overlay from the element it was declared in, not from the root.
 
 ### Removed
 
@@ -66,6 +59,47 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 - At display scales such as 125%, 150% and 175%, equal rows, gaps, borders and dividers no longer differ by a pixel,
   neighbours no longer overlap or leave a gap, and centred content sits in the centre.
+- Two open overlays, such as menus, popovers or dialogs, can use the same ID in different parts of the UI instead
+  of ending the app.
+- `DatePicker` ranges go back to their previous dates when the picker closes before an end date is chosen, such as
+  with Escape or a click outside.
+- Date, time and colour pickers no longer change if you click them while they close after Escape, and
+  `TimePicker::Close` discards an unconfirmed time.
+- `TableView` rows can be selected without `RowIDs`. The selection then stays at the same positions; set `RowIDs`
+  to keep it on the same rows when they move.
+- Images with an embedded colour profile no longer fail to load on Windows. Palette and 16-bit RGB PNGs show their
+  correct colours, and a damaged or mismatched profile is ignored.
+- Editing in `Markdown` WYSIWYG mode no longer rewrites the whole document. Blocks you don't edit keep their exact
+  source, including blank lines, list and heading style, link definitions and line endings.
+- Blocks you edit in `Markdown` WYSIWYG mode keep footnotes, `[!NOTE]` admonitions, `[[wiki]]` links, `$math$`,
+  reference links and soft line breaks.
+- `Markdown` WYSIWYG mode hides YAML front matter and keeps it in the source, instead of turning it into a heading.
+- Deleting a selection that starts or ends inside a table in `Markdown` WYSIWYG mode keeps the rest of the table.
+- macOS Release builds turn off SLP vectorisation, which could lose zeroed struct fields with AppleClang 17.
+
+## [0.8.2] - 2026-12-31
+
+### Added
+
+- Builds export `build/compile_commands.json` for `clangd` and other IDEs.
+- `UI::Markdown::BlockKind::Html` reports HTML blocks.
+
+### Changed
+
+- HTTP redirects to another origin no longer carry `Authorization`, `Cookie` or `Proxy-Authorization`.
+- `loopui stop` ends an app that doesn't respond and reports `forced: true`, instead of failing with
+  `not_responding`. This includes an app that is still busy with another command.
+- In `Markdown` WYSIWYG mode, Home, End and deleting to a line's edge follow the lines you see, and arrows and
+  Delete step over whole emoji.
+- `Markdown` WYSIWYG mode looks like the reader: same fonts, spacing, markers and code blocks. Tables keep their
+  editing grid.
+- The `Markdown` link and image forms are standard popovers. Escape closes only the form, and focus returns to
+  the document.
+- `Markdown` moved to `loopui/ui/components/composites/fields/markdown.h`. Apps that include `loopui.h` need no
+  change.
+
+### Fixed
+
 - `Markdown` keeps the source exactly as written until the document is edited in WYSIWYG mode, and `Append` works
   there while markup is still incomplete.
 - `Markdown` WYSIWYG edits no longer change the meaning of escaped characters, nested formats, hard breaks, URLs
@@ -90,6 +124,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - An agent driving an attached app no longer stays locked out after a key's release is lost, such as after Cmd+C on
   macOS.
 - Popovers near the window's bottom edge open above their anchor instead of shrinking.
+- Deselecting an item in `MultiSelect` after selecting them all no longer drops or repeats other items.
+- Cut keeps the text when the clipboard can't be written, and Windows retries while another app holds the clipboard.
+- `Markdown` WYSIWYG edits keep emoji written as character references, and everything after a code fence's
+  language.
+- The Windows installer no longer breaks a user `PATH` that has a single entry.
 
 ## [0.8.1] - 2026-12-23
 

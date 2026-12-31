@@ -4388,12 +4388,8 @@ namespace UI::TextCore
                         {
                             u32 start = state->Sel.Low();
                             u32 end = state->Sel.High();
-                            Clipboard::SetText(buffer.Data->Base + start, end - start);
-
-                            if (edit.Op == Input::EditOp::Cut)
-                            {
-                                Replace(state, hooks, start, end, nullptr, 0, false, scratch);
-                            }
+                            const bool copied = Clipboard::SetText(buffer.Data->Base + start, end - start);
+                            if (copied && edit.Op == Input::EditOp::Cut) Replace(state, hooks, start, end, nullptr, 0, false, scratch);
                         }
                         break;
                     }

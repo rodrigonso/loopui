@@ -365,6 +365,13 @@ namespace Harness::Platform
         return Result::Success;
     }
 
+    u64 StartTimeMs(Process process)
+    {
+        FILETIME created, exited, kernel, user;
+        if (!GetProcessTimes(process.Value, &created, &exited, &kernel, &user)) return 0;
+        return (((u64)created.dwHighDateTime << 32) | created.dwLowDateTime) / 10000;
+    }
+
     Result WaitForExit(Process process, u32 timeoutMs, int* exitCode)
     {
         const DWORD wait = WaitForSingleObject(process.Value, timeoutMs);

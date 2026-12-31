@@ -187,6 +187,7 @@ namespace Harness::Cli
                 for (u32 i = 0; i < LaunchOptions::Count; ++i)
                     if (const auto* value = g_session.Launch.Argument(i)) Set(&settings, LaunchOptions::Fields[i].Name, Text(value));
                 Set(&record, S("launch"), settings);
+                Set(&record, S("startedMs"), Json::MakeNumber((f64)g_session.StartedMs));
             }
             u32 length = 0;
             const char* bytes = Json::ToUtf8(g_arena, record, &length, true);
@@ -494,6 +495,7 @@ namespace Harness::Cli
         g_session.Endpoint = StringField(&value, S("endpoint"));
         g_session.DataDirectory = StringField(&value, S("dataDir"));
         g_session.Pid = Json::AsUInt(pid);
+        g_session.StartedMs = (u64)Json::AsNumber(Field(&value, S("startedMs")));
         g_session.WindowInstance = StringField(&value, S("instance"));
         g_session.Grant = StringField(&value, S("grant"));
         SChar endpoint[Ipc::MaxEndpointLength];
@@ -607,13 +609,17 @@ namespace Harness::Cli
         Platform::Process process;
         const auto found = Platform::FindProcess(g_session.Pid, &process);
         if (found != Result::Success && found != Result::NotFound) return FailTransport(S("session_failed"));
-        if (found == Result::Success)
+        const u64 startedMs = found == Result::Success ? Platform::StartTimeMs(process) : 0;
+        const bool identified = startedMs && startedMs == g_session.StartedMs;
+        const bool reused = startedMs && g_session.StartedMs && !identified;
+        if (reused) Platform::Release(&process);
+        else if (found == Result::Success)
         {
             const SChar* error = g_error;
             const bool transport = g_transport;
             const Json::Value details = g_details;
-            const bool verified = Connect(g_session.Endpoint, 2000, 5000);
-            if (verified)
+            const bool connected = Connect(g_session.Endpoint, 5000, 5000);
+            if (connected)
             {
                 auto quit = Object();
                 Set(&quit, S("quit"), Json::MakeBool(true));
@@ -622,8 +628,8 @@ namespace Harness::Cli
             }
             Disconnect();
             int code = 0;
-            auto exited = Platform::WaitForExit(process, verified ? 10000 : 0, &code);
-            if (verified && exited == Result::Timeout)
+            auto exited = Platform::WaitForExit(process, connected ? 10000 : 0, &code);
+            if ((connected || identified) && exited == Result::Timeout)
             {
                 Platform::Terminate(process);
                 exited = Platform::WaitForExit(process, 5000, &code);
@@ -692,6 +698,7 @@ namespace Harness::Cli
         g_session.Endpoint = Text(endpoint).StringValue.Chars;
         g_session.DataDirectory = Text(directory).StringValue.Chars;
         g_session.Pid = process.Id;
+        g_session.StartedMs = Platform::StartTimeMs(process);
         g_session.Owner = Ownership::Launched;
         g_session.WindowInstance = g_session.Grant = S("");
         g_session.Launch = launch;

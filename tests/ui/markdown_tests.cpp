@@ -1,5 +1,6 @@
 #include "tests/ui/support.h"
 #include "loopui/runtime/clipboard.h"
+#include "loopui/runtime/context_internal.h"
 #include "loopui/ui/components/composites/fields/markdown.h"
 #include "loopui/ui/components/controls/text_editor.h"
 #include "loopui/ui/components/composites/overlays/modal.h"
@@ -551,6 +552,24 @@ namespace UiTests
         Close(app);
     }
 
+    void Markdown_WysiwygTyping_LeavesTheRestOfTheSource()
+    {
+        using App = MarkdownApp;
+        Session* app = OpenFor<App>({ 400, 500 });
+        constexpr const SChar* c_source = S("---\ntitle: Hello\n---\n\nOne\n===\n\nSoft\nwrap[^1]\n\n\n1. a\n1. b\n\n[unused]: u\n\nlast");
+        App::EditWysiwyg(app, c_source);
+        DO(app->Engine, "key --action edit.moveDocumentEnd");
+        DO(app->Engine, "type x");
+        CHECK(App::TextIs(S("---\ntitle: Hello\n---\n\nOne\n===\n\nSoft\nwrap[^1]\n\n\n1. a\n1. b\n\n[unused]: u\n\nlastx")));
+        DO(app->Engine, "key --action edit.undo");
+        CHECK(App::TextIs(c_source));
+
+        App::ViewMode = UI::Markdown::Mode::Source;
+        DO(app->Engine, "step 2");
+        CHECK(App::TextIs(c_source));
+        Close(app);
+    }
+
     void Markdown_WysiwygPointer_ChecksTasksFollowsLinksAndSelects()
     {
         Session* app = OpenFor<MarkdownApp>({ 400, 300 });
@@ -799,6 +818,35 @@ namespace UiTests
         CHECK(MarkdownApp::TextIs(S("ax\U0001F468\u200D\U0001F469b")));
         DO(engine, "key delete");
         CHECK(MarkdownApp::TextIs(S("axb")));
+        Close(app);
+    }
+
+    struct MarkdownNoClipboardApp : MarkdownApp
+    {
+        static void Build()
+        {
+            Runtime::Current()->Headless = true;
+            MarkdownApp::Build();
+            Runtime::Current()->Headless = false;
+        }
+    };
+
+    void Markdown_CutWithoutClipboard_KeepsText()
+    {
+        Session* app = OpenFor<MarkdownNoClipboardApp>();
+        using Mode = UI::Markdown::Mode;
+        for (const Mode mode : { Mode::Source, Mode::Wysiwyg })
+        {
+            MarkdownApp::EditWysiwyg(app, S("keep me"));
+            MarkdownApp::ViewMode = mode;
+            DO(app->Engine, "step 2");
+            DO(app->Engine, "click doc");
+            DO(app->Engine, "key --action edit.selectAll");
+            DO(app->Engine, "key --action edit.cut");
+            CHECK(MarkdownApp::TextIs(S("keep me")));
+            DO(app->Engine, "key delete");
+            CHECK(MarkdownApp::TextIs(S("")));
+        }
         Close(app);
     }
 

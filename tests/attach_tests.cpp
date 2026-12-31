@@ -172,6 +172,13 @@ namespace
             const auto applied = Host::GetFrameBackdrop(test.Host);
             const auto& frame = UI::GetEnvironment();
             if (applied.Requested != requested || applied.Transition != Windowing::BackdropTransition::None || frame.WindowMaterial != applied.Native) return;
+            const auto scratch = SArena_BeginScratch();
+            const auto pixels = Host::ReadFrame(test.Host, { 8, 8, 9, (i32)frame.Viewport.Height / 2 }, scratch.Arena);
+            if (!pixels.Data)
+            {
+                SArena_EndScratch(scratch);
+                return;
+            }
 #if S_PLATFORM_WINDOWS
             DWM_SYSTEMBACKDROP_TYPE material = {};
             const HWND hwnd = (HWND)Host::GetNativeWindowHandle();
@@ -198,35 +205,30 @@ namespace
                 printf("Window materials: %s, %s\n", test.Native ? "native materials" : "solid fallback", test.ClearType ? "ClearType" : "grayscale");
             }
             CheckBackdropText(test.ClearType, expectedMode);
-            const auto scratch = SArena_BeginScratch();
-            const auto pixels = Host::ReadFrame(test.Host, { 8, 8, 9, (i32)frame.Viewport.Height / 2 }, scratch.Arena);
-            if (Expect(pixels.Data && pixels.Height, "read window and app bar"))
+            const auto pixel = [&](u32 y)
             {
-                const auto pixel = [&](u32 y)
-                {
-                    const auto* bgra = pixels.Data + y * pixels.Stride;
-                    return Color(bgra[2], bgra[1], bgra[0], bgra[3]);
-                };
-                const Color bar = pixel(0);
-                const Color body = pixel(pixels.Height - 1);
-                if (expectedMode == WindowMaterial::Frost)
-                    Expect(body == Color(102, 0, 32, 102), "the native tint is premultiplied once");
-                else if (requested == WindowMaterial::Frost)
-                    Expect(body == Color(0x274869), "opaque fallback color");
+                const auto* bgra = pixels.Data + y * pixels.Stride;
+                return Color(bgra[2], bgra[1], bgra[0], bgra[3]);
+            };
+            const Color bar = pixel(0);
+            const Color body = pixel(pixels.Height - 1);
+            if (expectedMode == WindowMaterial::Frost)
+                Expect(body == Color(102, 0, 32, 102), "the native tint is premultiplied once");
+            else if (requested == WindowMaterial::Frost)
+                Expect(body == Color(0x274869), "opaque fallback color");
 #if S_PLATFORM_MACOS
-                else if (expectedMode == WindowMaterial::Subtle || expectedMode == WindowMaterial::Layered)
-                {
-                    const bool dark = UI::Settings::IsEffectiveThemeDark();
-                    const f32 opacity = expectedMode == WindowMaterial::Subtle ? (dark ? 0.50f : 0.60f) : (dark ? 0.25f : 0.30f);
-                    Expect(body.A == Color().WithOpacity(opacity).A, "the window clear applies the preset's theme tint");
-                }
-#endif
-                else Expect(body.A == (expectedMode == WindowMaterial::Solid ? 255 : 0), "window clear matches native material");
-
-                if (requested == WindowMaterial::Layered) Expect(bar == Color(0x123456), "explicit app bar fill wins");
-                else if (expectedMode != WindowMaterial::Solid) Expect(bar == body, "default app bar reveals the tinted material");
-                else Expect(bar.A == 255, "solid app bar stays opaque");
+            else if (expectedMode == WindowMaterial::Subtle || expectedMode == WindowMaterial::Layered)
+            {
+                const bool dark = UI::Settings::IsEffectiveThemeDark();
+                const f32 opacity = expectedMode == WindowMaterial::Subtle ? (dark ? 0.50f : 0.60f) : (dark ? 0.25f : 0.30f);
+                Expect(body.A == Color().WithOpacity(opacity).A, "the window clear applies the preset's theme tint");
             }
+#endif
+            else Expect(body.A == (expectedMode == WindowMaterial::Solid ? 255 : 0), "window clear matches native material");
+
+            if (requested == WindowMaterial::Layered) Expect(bar == Color(0x123456), "explicit app bar fill wins");
+            else if (expectedMode != WindowMaterial::Solid) Expect(bar == body, "default app bar reveals the tinted material");
+            else Expect(bar.A == 255, "solid app bar stays opaque");
             SArena_EndScratch(scratch);
             if (++test.Index == LoopUI::ArrayCount(modes)) Host::RequestShutdown();
             else UI::Settings::SetWindowMaterial(modes[test.Index]);
@@ -318,28 +320,76 @@ namespace
         }
     }
 
-    void Session_BusyOffscreenApp_RetainsSessionForStop(const SChar* self)
+    bool ReadResult(SArena* arena, const SChar* output, Json::Value* result)
     {
-        LoopTest::TempDir dir(S("busy"));
+        const char* text = ReadOutput(arena, output);
+        Json::Value reply;
+        const auto* value = text && Json::FromUtf8(arena, text, (u32)strlen(text), &reply) ? Json::Get(&reply, S("result")) : nullptr;
+        if (value) *result = *value;
+        return Expect(value, "read the command's result");
+    }
+
+    void Session_UnresponsiveApp_StopForcesExit(const SChar* self)
+    {
+        LoopTest::TempDir dir(S("stuck"));
         SChar output[c_path], session[32];
         if (!Expect(dir.Ready && dir.Join(S("cli.txt"), output, c_path), "offscreen test paths")) return;
-        SStr_Format(session, S("busy-%llu"), (unsigned long long)SCurrentProcessId());
+        SStr_Format(session, S("stuck-%llu"), (unsigned long long)SCurrentProcessId());
         if (!RunCli(output, 0, S("--session"), session, S("start"), self, S("--data-dir"), dir.Path)) return;
         const auto scratch = SArena_BeginScratch();
+        Json::Value started;
+        Ipc::Connection held;
+        const bool holding = ReadResult(scratch.Arena, output, &started)
+            && Expect(Ipc::Connect(Json::AsString(Json::Get(&started, S("endpoint"))), &held, 2000) == Ipc::Result::Success,
+                "hold the app's only connection");
+        RunCli(output, 0, S("--session"), session, S("stop"));
+        if (holding)
+        {
+            const char* text = ReadOutput(scratch.Arena, output);
+            Expect(text && strstr(text, "\"forced\":true"), "the stop is reported as forced");
+            Ipc::Close(&held);
+        }
+        SArena_EndScratch(scratch);
+    }
+
+    void Session_ReusedPid_StopLeavesProcessRunning(const SChar* self)
+    {
+        LoopTest::TempDir dir(S("reused"));
+        SChar output[c_path], session[32], file[48], root[c_path];
+        if (!Expect(dir.Ready && dir.Join(S("cli.txt"), output, c_path)
+                && FileSystem::ResolveAppDataDirectory(S("LoopUI"), root, c_path), "offscreen test paths")) return;
+        SStr_Format(session, S("reused-%llu"), (unsigned long long)SCurrentProcessId());
+        SStr_Format(file, S("%s.json"), session);
+        if (!RunCli(output, 0, S("--session"), session, S("start"), self, S("--data-dir"), dir.Path)) return;
+        const auto scratch = SArena_BeginScratch();
+        Json::Value started;
+        Platform::Process process;
+        const SChar** paths = nullptr;
+        u32 count = 0;
         byte* bytes = nullptr;
         u64 length = 0;
-        Json::Value reply;
-        Ipc::Connection busy;
-        if (Expect(FileSystem::ReadEntireFile(output, scratch.Arena, &bytes, &length, 1 << 20)
-                && Json::FromUtf8(scratch.Arena, (const char*)bytes, (u32)length, &reply)
-                && Ipc::Connect(Json::AsString(Json::Get(Json::Get(&reply, S("result")), S("endpoint"))), &busy, 2000)
-                    == Ipc::Result::Success, "keep the app's connection busy"))
+        const bool found = ReadResult(scratch.Arena, output, &started)
+            && Expect(Platform::FindProcess(Json::AsUInt(Json::Get(&started, S("pid"))), &process) == Platform::Result::Success, "find the app");
+        if (found && Expect(Platform::ListFiles(root, file, true, scratch.Arena, &paths, &count) && count == 1
+                && FileSystem::ReadEntireFile(paths[0], scratch.Arena, &bytes, &length, 1 << 20), "find the session record"))
         {
-            RunCli(output, 2, S("--session"), session, S("stop"));
-            Ipc::Close(&busy);
-            RunCli(output, 0, S("--session"), session, S("assert"), S("field"));
+            auto* digit = strstr((char*)bytes, "\"startedMs\"");
+            if (Expect(digit, "the record has the start time"))
+            {
+                digit += strcspn(digit, "123456789");
+                *digit = *digit == '1' ? '2' : '1';
+                Expect(FileSystem::WriteEntireFileAtomic(paths[0], bytes, length), "change the start time");
+            }
         }
         RunCli(output, 0, S("--session"), session, S("stop"));
+        if (found)
+        {
+            int code = 0;
+            Expect(Platform::WaitForExit(process, 0, &code) == Platform::Result::Timeout, "the process is still running");
+            Platform::Terminate(process);
+            Platform::WaitForExit(process, 5000, &code);
+            Platform::Release(&process);
+        }
         SArena_EndScratch(scratch);
     }
 
@@ -478,7 +528,8 @@ int main(int argc, char** argv)
         Window_AutomationFailure_KeepsWindowRunning(args.Values[0]);
         if (Expect(Platform::GetEnv(S("LOOPUI_TEST_CLI"), g_cli, c_path), "LOOPUI_TEST_CLI is set"))
         {
-            Session_BusyOffscreenApp_RetainsSessionForStop(args.Values[0]);
+            Session_UnresponsiveApp_StopForcesExit(args.Values[0]);
+            Session_ReusedPid_StopLeavesProcessRunning(args.Values[0]);
             Session_BetweenCommands_RunsUnlessStepped(args.Values[0]);
             Cli_IncompatibleWindow_ReportsProtocolMismatch();
             Cli_CommandHelp_ShowsOnlyRelevantUsage();

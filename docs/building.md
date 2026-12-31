@@ -30,6 +30,9 @@ No developer shell is needed. Use `-Architecture ARM64` for Windows on Arm.
 
 You need Apple Silicon, macOS 14+, Xcode, CMake 3.25+ and Ninja.
 
+Release builds turn off SLP vectorisation when compiling and linking, because AppleClang 17 can lose zeroed struct
+fields with it.
+
 ## Build options
 
 | `build.ps1` | `build.sh` | Effect |
@@ -67,6 +70,8 @@ Before 1.0, a minor release can change APIs and a patch release only fixes bugs.
    `""` for a stable release or, for example, `"-beta.2"`.
 2. For a stable release, rename `## [Unreleased]` in [CHANGELOG.md](../CHANGELOG.md) to
    `## [X.Y.Z] - YYYY-MM-DD` and add a new empty `## [Unreleased]` above it.
-3. Commit, then tag the full version: `git tag v0.1.0 && git push origin v0.1.0`.
+3. Merge the release commit through a pull request. Every change to `master` needs one, with the `Windows`
+   and `macOS ARM64` checks passing.
+4. Tag the merged commit with the full version: `git tag v0.1.0 && git push origin v0.1.0`.
 
 CI checks the tag, builds every platform and publishes the source SDK, CLI, libraries and checksums.

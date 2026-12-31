@@ -185,7 +185,8 @@ if(TARGET LoopUICli)
             "-DSKILL=${PROJECT_SOURCE_DIR}/skills/loopui/SKILL.md"
             "-DSCRIPT=${CMAKE_CURRENT_BINARY_DIR}/skill-$<CONFIG>.txt"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/test_skill.cmake")
-    set_tests_properties(LoopUISkillTests PROPERTIES TIMEOUT 60 RESOURCE_LOCK LoopUIBuild)
+    set_tests_properties(LoopUITemplateTests PROPERTIES FIXTURES_SETUP LoopUITemplateApp)
+    set_tests_properties(LoopUISkillTests PROPERTIES TIMEOUT 60 RESOURCE_LOCK LoopUIBuild FIXTURES_REQUIRED LoopUITemplateApp)
     loopui_add_test(LoopUIAttachTests SOURCES attach_tests.cpp)
     add_dependencies(LoopUIAttachTests LoopUICli)
     set_tests_properties(LoopUIAttachTests PROPERTIES ENVIRONMENT "LOOPUI_TEST_CLI=$<TARGET_FILE:LoopUICli>" TIMEOUT 90 LABELS "window")

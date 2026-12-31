@@ -11,7 +11,8 @@ font size works.
    `BorderFocus` for an active field.
 4. **Shadows show depth:** none for panels, `Control` for filled controls, `Raised` for dragged items
    and `Floating` for flyouts and dialogs.
-5. **Focus rings are for the keyboard only.** `Hover` and `Pressed` are overlays.
+5. **Focus rings are for the keyboard only.** `FocusRing` is drawn undimmed, 1 px outside the control, so a
+   custom one needs 3:1 against your surfaces. `Hover` and `Pressed` are overlays.
 6. **Disabled** is `Theme::DisabledOpacity`.
 7. **Nothing moves when state changes.** Borderless variants reserve the border.
 8. **Controls share a height:** `UI::GetControlMetrics(size).Height`.
@@ -39,7 +40,8 @@ font size works.
 `UI::Chrome::ContentOn(fill)` picks readable text for any fill.
 
 `UI::Settings::SetAccent` takes a built-in accent and `SetCustomAccent(color)` any colour. The
-foreground and focus ring are derived for contrast.
+foreground and focus ring are derived for contrast; the ring stays at least 3:1 on every surface where
+the theme allows it.
 
 ## Size, spacing, type and shape
 

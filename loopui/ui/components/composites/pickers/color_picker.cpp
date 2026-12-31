@@ -124,6 +124,7 @@ namespace UI::ColorPicker
         u8 FocusRequested : 1 = false;
         u8 HexFocused : 1 = false;
         u8 HexEdited : 1 = false;
+        u8 Cancelled : 1 = false;
     };
 
     namespace
@@ -201,6 +202,7 @@ namespace UI::ColorPicker
         state->FocusRequested = true;
         state->HexFocused = false;
         state->HexEdited = false;
+        state->Cancelled = false;
         state->NeedsSeed = true;
     }
 
@@ -610,7 +612,14 @@ namespace UI::ColorPicker
             PickerCore::BeginFlyout(id, &state->Core, PickerCore::FlyoutParams(triggerResult, options._Anchor), size, Theme::Spacing::L);
             Color picked = value;
             bool done = false;
+            const Hsv shown = state->Picked;
             if (Overlay::AcceptsContent(&state->Core)) picked = BuildEditor(state, value, options, size, &done);
+            if (state->Cancelled)
+            {
+                picked = value;
+                done = false;
+                state->Picked = shown;
+            }
 
             bool committed = false;
             switch (PickerCore::ResolveEnding(&state->Core, toggle, done))
@@ -618,6 +627,7 @@ namespace UI::ColorPicker
             case PickerCore::Ending::Cancel:
                 picked = state->Original;
                 state->Picked = PickedFrom(picked, state->Picked);
+                state->Cancelled = true;
                 Close(state);
                 break;
             case PickerCore::Ending::Commit:

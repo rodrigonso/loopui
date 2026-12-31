@@ -29,7 +29,7 @@ loopui [--session NAME] <command> [arguments]
 | Command | Does |
 |---|---|
 | `start [app\|path] [--no-build] [--restart] [--config Debug\|Release] [--arch x64\|arm64] [--sdk VER\|PATH] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--time live\|stepped] [--clock TIME] [--reduced-motion]` | Builds and starts, or [reloads](#edit-build-look), an offscreen app. Defaults: 1280x800, scale 1 (1–4), dark, live time, a new temporary data directory. |
-| `stop` | Quits the app and ends the session. For an attached window, the same as `detach`. |
+| `stop` | Quits the app and ends the session. An app that doesn't respond is ended after a few seconds, and the result has `forced: true`. For an attached window, the same as `detach`. |
 | `reload` | Runs `App::Shutdown` then `App::Initialize` in the same process, to test cleanup and persistence. |
 | `status`, `logs [--tail N]` | The session's app, process and data directory; the app's log and output (50 lines by default). |
 | `windows`, `attach PID\|APP\|PATH`, `detach` | See [Driving a live window](#driving-a-live-window). |

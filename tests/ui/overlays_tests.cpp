@@ -115,6 +115,184 @@ namespace UiTests
         }
     }
 
+    struct PopoverSharedIDApp
+    {
+        static inline UI::Popover::State* Pops[2] = {};
+        static inline UI::ElementID IDs[2] = {};
+        static inline u32 Applied[2] = {};
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            for (u32 i = 0; i < 2; ++i)
+            {
+                Pops[i] = UI::Popover::MakeState();
+                IDs[i] = {};
+                Applied[i] = 0;
+            }
+        }
+        static void Shutdown()
+        {
+            for (auto* pop : Pops) UI::Popover::ReleaseState(pop);
+        }
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            for (u32 i = 0; i < 2; ++i)
+            {
+                UI::BeginContainer(i ? S("right") : S("left"));
+                const UI::Button::Result trigger = UI::Button::Build(S("trigger"), SString_Literal(frame, S("Open")));
+                if (trigger.Activated()) UI::Popover::Toggle(Pops[i]);
+                IDs[i] = UI::Popover::Begin(S("menu"), Pops[i], trigger).ID;
+                if (UI::Popover::AcceptsContent(Pops[i]))
+                {
+                    UI::BeginContainer(S("list"), UI::ElementOptions{}.Width(UI::SizePixels(100)).Height(UI::SizePixels(60)).Overflow(UI::Overflow::Auto));
+                    UI::MakeElement(S("rows"), UI::ElementOptions{}.Width(UI::SizePixels(80)).Height(UI::SizePixels(300)).FlexShrink(0));
+                    UI::EndContainer();
+                    if (UI::Button::Build(S("apply"), SString_Literal(frame, S("Apply"))).Activated()) ++Applied[i];
+                }
+                UI::Popover::End(Pops[i]);
+                UI::EndContainer();
+            }
+        }
+    };
+
+    static Session* OpenSharedIDPopovers(bool reducedMotion = true)
+    {
+        Session* app = OpenFor<PopoverSharedIDApp>({ 640, 480 }, reducedMotion);
+        for (auto* pop : PopoverSharedIDApp::Pops) UI::Popover::Open(pop);
+        DO(app->Engine, "step 2");
+        DO(app->Engine, "wait");
+        return app;
+    }
+
+    void Popover_SharedIDInOtherParent_KeepsIdentityAndScroll()
+    {
+        using App = PopoverSharedIDApp;
+        Session* app = OpenFor<App>();
+        Automation::Engine* engine = app->Engine;
+        const auto scrolled = [engine](const SChar* query) { return QueryNumber(engine, query, { S("scroll"), S("y") }); };
+        DO(engine, "click trigger --in left --wait");
+        DO(engine, "scroll list --in left --by 0,40 --wait");
+        const UI::ElementID left = App::IDs[0];
+        const u64 offset = scrolled(S("query list --in left --fields scroll"));
+        CHECK(offset > 0);
+
+        UI::Popover::Open(App::Pops[1]);
+        DO(engine, "step 2");
+        const UI::ElementID right = App::IDs[1];
+        CHECK(right != left);
+        DO(engine, "step 5");
+        CHECK(App::IDs[0] == left);
+        CHECK(App::IDs[1] == right);
+        CHECK(scrolled(S("query list --in left --fields scroll")) == offset);
+        CHECK(scrolled(S("query list --in right --fields scroll")) == 0);
+        Close(app);
+    }
+
+    void Popover_SharedIDInOtherParent_ClosesOnlyTopmost()
+    {
+        using App = PopoverSharedIDApp;
+        Session* app = OpenFor<App>({ 640, 480 }, false);
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "click trigger --in left --wait");
+        DO(engine, "key tab --wait");
+        DO(engine, "assert --in left --id apply state.keyboardFocus != none");
+        UI::Popover::Open(App::Pops[1]);
+        DO(engine, "step 2");
+        DO(engine, "wait");
+
+        DO(engine, "key escape");
+        DO(engine, "step 2");
+        DO(engine, "assert --path right/menu style.opacity < 1");
+        DO(engine, "assert --path left/menu style.opacity == 1");
+        DO(engine, "wait");
+        CHECK(!UI::Popover::IsOpen(App::Pops[1]));
+        CHECK(UI::Popover::IsOpen(App::Pops[0]));
+        DO(engine, "assert --in left --id apply state.keyboardFocus != none");
+
+        DO(engine, "click --in left --id apply --wait");
+        CHECK(App::Applied[0] == 1);
+        CHECK(App::Applied[1] == 0);
+        DO(engine, "key escape --wait");
+        CHECK(!UI::Popover::IsOpen(App::Pops[0]));
+        Close(app);
+    }
+
+    void Popover_SharedIDInOtherParent_ResolvesByScope()
+    {
+        Session* app = OpenSharedIDPopovers();
+        Automation::Engine* engine = app->Engine;
+        FAILS(engine, "assert menu open == true", "ambiguous_target");
+        DO(engine, "assert --path left/menu open == true");
+        DO(engine, "assert --in right --id menu open == true");
+        DO(engine, "click --in right --id apply --wait");
+        CHECK(PopoverSharedIDApp::Applied[0] == 0);
+        CHECK(PopoverSharedIDApp::Applied[1] == 1);
+        Close(app);
+    }
+
+    void FindChild_OpenOverlay_SearchesDeclaringParent()
+    {
+        Session* app = OpenSharedIDPopovers();
+        const UI::Element* root = UI::GetRootElement();
+        const UI::Element* left = UI::FindChild(UI::FindChild(root, S("left")), S("menu"));
+        const UI::Element* right = UI::FindChild(UI::FindChild(root, S("right")), S("menu"));
+        CHECK(left && left->ID == PopoverSharedIDApp::IDs[0]);
+        CHECK(right && right->ID == PopoverSharedIDApp::IDs[1]);
+        CHECK(!UI::FindChild(root, S("menu")));
+        Close(app);
+    }
+
+    struct SheetSharedIDApp
+    {
+        static inline UI::Sheet::State* Outer = nullptr;
+        static inline UI::Sheet::State* Inner = nullptr;
+        static inline UI::ElementID IDs[3] = {};
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Outer = UI::Sheet::MakeState();
+            Inner = UI::Sheet::MakeState();
+            UI::Sheet::Open(Outer);
+            UI::Sheet::Open(Inner);
+        }
+        static void Shutdown()
+        {
+            UI::Sheet::ReleaseState(Outer);
+            UI::Sheet::ReleaseState(Inner);
+        }
+        static UI::ElementID IDOf(const UI::ElementResult& result) { return result.Box ? result.Box->ID : UI::ElementID{}; }
+        static void Build()
+        {
+            UI::BeginContainer(S("pane"));
+            IDs[0] = IDOf(UI::Button::Build(S("menu"), SString_Literal(UI::GetArena(), S("Menu"))));
+            UI::Sheet::Begin(S("menu"), Outer);
+            if (UI::Sheet::AcceptsContent(Outer))
+            {
+                UI::Sheet::Begin(S("menu"), Inner);
+                IDs[2] = IDOf(UI::Sheet::End(Inner));
+            }
+            IDs[1] = IDOf(UI::Sheet::End(Outer));
+            UI::EndContainer();
+        }
+    };
+
+    void Sheet_SharedIDWithSiblingAndNestedSheet_StaysDistinct()
+    {
+        using App = SheetSharedIDApp;
+        Session* app = OpenFor<App>();
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "step 2");
+        for (const UI::ElementID id : App::IDs) CHECK(id.IsValid());
+        CHECK(App::IDs[0] != App::IDs[1]);
+        CHECK(App::IDs[1] != App::IDs[2]);
+        CHECK(App::IDs[0] != App::IDs[2]);
+        DO(engine, "key escape --wait");
+        CHECK(!UI::Sheet::IsOpen(App::Inner));
+        CHECK(UI::Sheet::IsOpen(App::Outer));
+        DO(engine, "key escape --wait");
+        CHECK(!UI::Sheet::IsOpen(App::Outer));
+        Close(app);
+    }
+
     void Flyout_CrampedAnchor_FlipsToAvailableSpace()
     {
         UI::Overlay::FlyoutParams params = {};

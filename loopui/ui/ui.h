@@ -873,7 +873,7 @@ namespace UI
 
     void DefaultRenderBackground(Element* element);
     void DefaultRenderForeground(Element* element);
-    void DrawFocusRing(Physical::Rect rect, Physical::Corners radius, f32 t, i32 width = 0);
+    void DrawFocusRing(Physical::Rect rect, Physical::Corners radius, f32 t, i32 offset = 0);
     Physical::Corners InnerClipRadii(const Element* element);
 
     Element& MakeElement(const SChar* id, const ElementOptionsData& options = {},
