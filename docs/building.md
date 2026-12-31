@@ -30,6 +30,9 @@ No developer shell is needed. Use `-Architecture ARM64` for Windows on Arm.
 
 You need Apple Silicon, macOS 14+, Xcode, CMake 3.25+ and Ninja.
 
+Release builds turn off SLP vectorisation when compiling and linking, because AppleClang 17 can lose zeroed struct
+fields with it.
+
 ## Build options
 
 | `build.ps1` | `build.sh` | Effect |

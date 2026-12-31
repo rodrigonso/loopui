@@ -34,6 +34,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   reference links and soft line breaks.
 - `Markdown` WYSIWYG mode hides YAML front matter and keeps it in the source, instead of turning it into a heading.
 - Deleting a selection that starts or ends inside a table in `Markdown` WYSIWYG mode keeps the rest of the table.
+- macOS Release builds turn off SLP vectorisation, which could lose zeroed struct fields with AppleClang 17.
 
 ## [0.8.2] - 2026-12-31
 

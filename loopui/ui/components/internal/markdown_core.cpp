@@ -3499,7 +3499,7 @@ namespace UI::MarkdownCore
                     const Block& read = probe.Blocks.Data[0];
                     bool same = probe.Blocks.Count == 1 && read.Kind == b.Kind && read.Checked == b.Checked && !read.Path.Depth
                         && (b.Kind != NodeKind::Heading || read.Level == b.Level) && DocOps::CellCountOf(read) == DocOps::CellCountOf(b)
-                        && read.Table.ColumnCount == b.Table.ColumnCount;
+                        && (b.Kind != NodeKind::Table || read.Table.ColumnCount == b.Table.ColumnCount);
                     for (u32 i = 0; same && i < DocOps::CellCountOf(b); ++i)
                         same = SameRich(doc, DocOps::CellsOf(b)[i], probe, DocOps::CellsOf(read)[i]);
                     SArena_EndScratch(scratch);

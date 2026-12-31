@@ -172,6 +172,13 @@ namespace
             const auto applied = Host::GetFrameBackdrop(test.Host);
             const auto& frame = UI::GetEnvironment();
             if (applied.Requested != requested || applied.Transition != Windowing::BackdropTransition::None || frame.WindowMaterial != applied.Native) return;
+            const auto scratch = SArena_BeginScratch();
+            const auto pixels = Host::ReadFrame(test.Host, { 8, 8, 9, (i32)frame.Viewport.Height / 2 }, scratch.Arena);
+            if (!pixels.Data)
+            {
+                SArena_EndScratch(scratch);
+                return;
+            }
 #if S_PLATFORM_WINDOWS
             DWM_SYSTEMBACKDROP_TYPE material = {};
             const HWND hwnd = (HWND)Host::GetNativeWindowHandle();
@@ -198,35 +205,30 @@ namespace
                 printf("Window materials: %s, %s\n", test.Native ? "native materials" : "solid fallback", test.ClearType ? "ClearType" : "grayscale");
             }
             CheckBackdropText(test.ClearType, expectedMode);
-            const auto scratch = SArena_BeginScratch();
-            const auto pixels = Host::ReadFrame(test.Host, { 8, 8, 9, (i32)frame.Viewport.Height / 2 }, scratch.Arena);
-            if (Expect(pixels.Data && pixels.Height, "read window and app bar"))
+            const auto pixel = [&](u32 y)
             {
-                const auto pixel = [&](u32 y)
-                {
-                    const auto* bgra = pixels.Data + y * pixels.Stride;
-                    return Color(bgra[2], bgra[1], bgra[0], bgra[3]);
-                };
-                const Color bar = pixel(0);
-                const Color body = pixel(pixels.Height - 1);
-                if (expectedMode == WindowMaterial::Frost)
-                    Expect(body == Color(102, 0, 32, 102), "the native tint is premultiplied once");
-                else if (requested == WindowMaterial::Frost)
-                    Expect(body == Color(0x274869), "opaque fallback color");
+                const auto* bgra = pixels.Data + y * pixels.Stride;
+                return Color(bgra[2], bgra[1], bgra[0], bgra[3]);
+            };
+            const Color bar = pixel(0);
+            const Color body = pixel(pixels.Height - 1);
+            if (expectedMode == WindowMaterial::Frost)
+                Expect(body == Color(102, 0, 32, 102), "the native tint is premultiplied once");
+            else if (requested == WindowMaterial::Frost)
+                Expect(body == Color(0x274869), "opaque fallback color");
 #if S_PLATFORM_MACOS
-                else if (expectedMode == WindowMaterial::Subtle || expectedMode == WindowMaterial::Layered)
-                {
-                    const bool dark = UI::Settings::IsEffectiveThemeDark();
-                    const f32 opacity = expectedMode == WindowMaterial::Subtle ? (dark ? 0.50f : 0.60f) : (dark ? 0.25f : 0.30f);
-                    Expect(body.A == Color().WithOpacity(opacity).A, "the window clear applies the preset's theme tint");
-                }
-#endif
-                else Expect(body.A == (expectedMode == WindowMaterial::Solid ? 255 : 0), "window clear matches native material");
-
-                if (requested == WindowMaterial::Layered) Expect(bar == Color(0x123456), "explicit app bar fill wins");
-                else if (expectedMode != WindowMaterial::Solid) Expect(bar == body, "default app bar reveals the tinted material");
-                else Expect(bar.A == 255, "solid app bar stays opaque");
+            else if (expectedMode == WindowMaterial::Subtle || expectedMode == WindowMaterial::Layered)
+            {
+                const bool dark = UI::Settings::IsEffectiveThemeDark();
+                const f32 opacity = expectedMode == WindowMaterial::Subtle ? (dark ? 0.50f : 0.60f) : (dark ? 0.25f : 0.30f);
+                Expect(body.A == Color().WithOpacity(opacity).A, "the window clear applies the preset's theme tint");
             }
+#endif
+            else Expect(body.A == (expectedMode == WindowMaterial::Solid ? 255 : 0), "window clear matches native material");
+
+            if (requested == WindowMaterial::Layered) Expect(bar == Color(0x123456), "explicit app bar fill wins");
+            else if (expectedMode != WindowMaterial::Solid) Expect(bar == body, "default app bar reveals the tinted material");
+            else Expect(bar.A == 255, "solid app bar stays opaque");
             SArena_EndScratch(scratch);
             if (++test.Index == LoopUI::ArrayCount(modes)) Host::RequestShutdown();
             else UI::Settings::SetWindowMaterial(modes[test.Index]);

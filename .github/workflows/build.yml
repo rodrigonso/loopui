@@ -117,7 +117,7 @@ jobs:
           ./tools/ci/verify-build.sh Debug
 
       - name: Build, verify and run unit tests (Release)
-        if: github.event_name == 'push'
+        if: steps.changes.outputs.docs_only != 'true'
         run: |
           ./tools/build.sh Release --target LoopUI --target Controls --target LoopUICli --target LoopUIUnitTests
           ./tools/ci/verify-build.sh Release
