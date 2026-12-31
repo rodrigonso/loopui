@@ -3658,6 +3658,15 @@ namespace UI::MarkdownCore
                         }
                         return true;
                     }
+                    bool KeepsPlace(const Block& b, const Nesting& path) const
+                    {
+                        const BlockOrigin* origin = Excerpt ? nullptr : OriginOf(From, b);
+                        if (!origin || origin->Follows || b.Kind != origin->Kind || path != origin->Path) return false;
+                        if (b.Kind != NodeKind::Table && !(b.Kind == NodeKind::CodeBlock && origin->Fence)) return false;
+                        for (u32 level = 0; level < path.Depth; ++level)
+                            if (path.IsList(level) && ItemWidths[level] != origin->Indents[level]) return false;
+                        return true;
+                    }
                     bool OpensDeeper(const BlockOrigin& origin) const
                     {
                         u32 indent = 0;
@@ -3756,7 +3765,7 @@ namespace UI::MarkdownCore
                         if (origin && b.Origin && !origin->Follows)
                         {
                             const u32 start = From.Origins.Data[b.Origin - 1].End;
-                            const bool adjacent = copied && FollowsCopy(b);
+                            const bool adjacent = (copied || KeepsPlace(b, path)) && FollowsCopy(b);
                             if (adjacent || (path == origin->Path && OpensWithBlankLine(start, origin->Start) && !(nested && !PreviousHasText)))
                             {
                                 Copy(start, origin->Start);
@@ -3772,6 +3781,7 @@ namespace UI::MarkdownCore
                     }
                     void WriteBlocks()
                     {
+                        bool keeps = false;
                         for (u32 i = 0; i < Count;)
                         {
                             const u32 copied = CopyableBlocks(i);
@@ -3789,8 +3799,9 @@ namespace UI::MarkdownCore
                                 else if (i + 1 == end) CopyBlock(b, prefix);
                                 PreviousHasText = holdsPlace || !empty || b.Kind == NodeKind::TaskItem;
                                 Walk.Leave(b, prefix.Path, !PreviousHasText);
+                                keeps = copied || KeepsPlace(b, prefix.Path);
                             }
-                            CopiedOrigin = copied ? Blocks[end - 1].Origin : UINT32_MAX;
+                            CopiedOrigin = keeps ? Blocks[end - 1].Origin : UINT32_MAX;
                         }
                     }
 

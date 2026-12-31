@@ -444,7 +444,10 @@ In `Mode::Wysiwyg` and `Mode::Source`, `Result::Changed` reports edits and `Text
 - `ToggleFormat`, `SetHeading`, `ToggleBlock`, `Indent`, `InsertRule`, `InsertTable`, `InsertImage`, table row/column
   commands, `Undo` and `Redo` edit the document programmatically.
 - `SetText` clears undo history. Switching `Mode` keeps the document text in sync across modes.
-- The source stays exactly as written until a WYSIWYG edit, which rewrites the document in one consistent style.
+- A WYSIWYG edit rewrites only the blocks it changes. The rest of the source stays exactly as written, including blank
+  lines, link definitions and line endings. Edited blocks keep syntax the editor doesn't know, such as `[^1]`,
+  `[!NOTE]` and `$math$`, while text you type is escaped.
+- YAML front matter is hidden in `Mode::Wysiwyg` and kept in the source. Edit it in `Mode::Source`.
 - HTML shows as text while editing too, and edits keep it as HTML. HTML you type in `Mode::Wysiwyg` is plain text;
   paste it or use `Mode::Source` to add HTML.
 
