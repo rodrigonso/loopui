@@ -300,6 +300,212 @@ namespace UiTests
         Close(app);
     }
 
+    struct DatePickerRevertApp
+    {
+        static constexpr UI::Calendar::DateRange c_opening = { { 2024, 5, 10 }, { 2024, 5, 18 } };
+        static constexpr UI::Calendar::DateRange c_startOnly = { { 2024, 5, 22 }, {} };
+
+        static inline UI::DatePicker::State* Picker = nullptr;
+        static inline UI::Calendar::DateRange Value = {};
+        static inline UI::Calendar::DateRange Saved = {};
+        static inline bool Disabled = false;
+        static inline bool Hidden = false;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Picker = UI::DatePicker::MakeState();
+            Value = Saved = c_opening;
+            Disabled = Hidden = false;
+        }
+
+        static void Shutdown() { UI::DatePicker::ReleaseState(Picker); }
+
+        static void Build()
+        {
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(16)));
+            if (!Hidden)
+            {
+                const auto result = UI::DatePicker::BuildRange(S("dates"), Picker, Value, UI::DatePicker::Options{}.Disabled(Disabled));
+                if (result.Changed) Value = result.Value;
+                if (result.Committed) Saved = result.Value;
+            }
+            UI::EndContainer();
+        }
+
+        static void PickStart(Automation::Engine* engine)
+        {
+            DO(engine, "click dates --wait");
+            DO(engine, "click dates_calendar:20240522 --wait");
+            CHECK(Value == c_startOnly);
+            DO(engine, "assert dates expanded == true");
+        }
+
+        static void CheckClosedWith(Automation::Engine* engine, const UI::Calendar::DateRange& expected)
+        {
+            DO(engine, "assert dates expanded == false");
+            CHECK(Value == expected);
+            CHECK(Saved == expected);
+        }
+    };
+
+    static Point32 Center(Automation::Engine* engine, const SChar* target)
+    {
+        const auto box = QueryBox(engine, target);
+        return { box.X + box.Width / 2, box.Y + box.Height / 2 };
+    }
+
+    static void ClickAt(Automation::Engine* engine, Point32 at)
+    {
+        Pointer(engine, S("down"), at);
+        Pointer(engine, S("up"), at);
+    }
+
+    static void EscapeThenClickWhileClosing(Automation::Engine* engine, const SChar* target)
+    {
+        const Point32 at = Center(engine, target);
+        Pointer(engine, S("move"), at);
+        DO(engine, "prefer motion full");
+        DO(engine, "key escape");
+        Pointer(engine, S("down"), at);
+        CHECK(QueryBox(engine, target).Width > 0);
+        Pointer(engine, S("up"), at);
+        DO(engine, "wait");
+        DO(engine, "prefer motion reduced --wait");
+    }
+
+    void DatePicker_EscapeAfterRangeStart_RestoresOpeningRange()
+    {
+        using App = DatePickerRevertApp;
+        Session* app = OpenFor<App>({ 640, 480 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait");
+        App::PickStart(engine);
+        DO(engine, "key escape --wait");
+        App::CheckClosedWith(engine, App::c_opening);
+
+        App::PickStart(engine);
+        DO(engine, "click dates_calendar:20240525 --wait");
+        const UI::Calendar::DateRange committed = { { 2024, 5, 22 }, { 2024, 5, 25 } };
+        App::CheckClosedWith(engine, committed);
+        App::PickStart(engine);
+        DO(engine, "key escape --wait");
+        App::CheckClosedWith(engine, committed);
+
+        DO(engine, "key delete --wait");
+        App::CheckClosedWith(engine, {});
+        DO(engine, "click dates --wait");
+        DO(engine, "key enter --wait");
+        CHECK(UI::Calendar::IsValid(App::Value.Start) && !UI::Calendar::IsValid(App::Value.End));
+        DO(engine, "key escape --wait");
+        App::CheckClosedWith(engine, {});
+        Close(app);
+    }
+
+    void DatePicker_DismissAfterRangeStart_RestoresOpeningRange()
+    {
+        using App = DatePickerRevertApp;
+        Session* app = OpenFor<App>({ 640, 480 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait");
+
+        App::PickStart(engine);
+        Pointer(engine, S("move"), { 620, 460 });
+        ClickAt(engine, { 620, 460 });
+        DO(engine, "wait");
+        App::CheckClosedWith(engine, App::c_opening);
+
+        App::PickStart(engine);
+        UI::DatePicker::Close(App::Picker);
+        DO(engine, "step 1");
+        DO(engine, "wait");
+        App::CheckClosedWith(engine, App::c_opening);
+
+        App::PickStart(engine);
+        UI::DatePicker::Close(App::Picker);
+        UI::DatePicker::Open(App::Picker);
+        DO(engine, "step 1");
+        DO(engine, "wait");
+        DO(engine, "assert dates expanded == true");
+        DO(engine, "key escape --wait");
+        App::CheckClosedWith(engine, App::c_opening);
+
+        App::PickStart(engine);
+        App::Hidden = true;
+        DO(engine, "step 2");
+        App::Hidden = false;
+        DO(engine, "step 2");
+        DO(engine, "wait");
+        App::CheckClosedWith(engine, App::c_opening);
+
+        App::PickStart(engine);
+        App::Disabled = true;
+        DO(engine, "step 2");
+        DO(engine, "wait");
+        App::CheckClosedWith(engine, App::c_opening);
+        Close(app);
+    }
+
+    void DatePicker_ClickWhileClosing_KeepsRange()
+    {
+        using App = DatePickerRevertApp;
+        Session* app = OpenFor<App>({ 640, 480 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait");
+        App::PickStart(engine);
+        EscapeThenClickWhileClosing(engine, S("dates_calendar:20240514"));
+        App::CheckClosedWith(engine, App::c_opening);
+
+        App::PickStart(engine);
+        const Point32 end = Center(engine, S("dates_calendar:20240525"));
+        Pointer(engine, S("move"), end);
+        DO(engine, "prefer motion full");
+        ClickAt(engine, end);
+        ClickAt(engine, end);
+        CHECK(QueryBox(engine, S("dates_calendar:20240525")).Width > 0);
+        DO(engine, "wait");
+        App::CheckClosedWith(engine, { { 2024, 5, 22 }, { 2024, 5, 25 } });
+        Close(app);
+    }
+
+    void TimePicker_ClosedByApp_RestoresOpeningTime()
+    {
+        using App = PickerRangeSelectionApp;
+        const UI::TimePicker::TimeOfDay opening = { 9, 30 };
+        const UI::TimePicker::TimeOfDay edited = { 10, 30 };
+        const UI::TimePicker::TimeOfDay replaced = { 11, 0 };
+        Session* app = OpenFor<App>({ 960, 640 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "click tp_warn --wait");
+        DO(engine, "key arrow-down --wait");
+        CHECK(App::WarnTimeVal == edited);
+        UI::TimePicker::Close(App::WarnTime);
+        DO(engine, "step 1");
+        DO(engine, "wait");
+        DO(engine, "assert tp_warn expanded == false");
+        CHECK(App::WarnTimeVal == opening);
+        App::WarnTimeVal = replaced;
+        DO(engine, "step 2");
+        CHECK(App::WarnTimeVal == replaced);
+        Close(app);
+    }
+
+    void Pickers_ClickWhileClosingAfterEscape_KeepOpeningValues()
+    {
+        using App = PickerRangeSelectionApp;
+        const UI::TimePicker::TimeOfDay opening = { 9, 30 };
+        Session* app = OpenFor<App>({ 960, 640 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "click tp_warn --wait");
+        DO(engine, "key arrow-down --wait");
+        EscapeThenClickWhileClosing(engine, S("__hours"));
+        CHECK(App::WarnTimeVal == opening);
+
+        DO(engine, "click cp_ok --wait");
+        EscapeThenClickWhileClosing(engine, S("__area"));
+        CHECK(App::OkColorVal == Color(0x0090FF));
+        Close(app);
+    }
+
     struct PickerVirtualizationApp
     {
         static inline UI::MultiSelect::State* Multi;

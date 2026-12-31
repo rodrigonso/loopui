@@ -24,6 +24,17 @@ namespace Renderer
         g_frameState->DrawList.OpaqueFill = previous;
     }
 
+    Rect32f Internal::CurrentClipBounds()
+    {
+        const Rect32 clip = DrawListCurrentClip().ScissorRect;
+        const Matrix3x2& m = g_frameState->CurrentTransform;
+        const f32 dpi = g_frameState->DpiScale;
+        if (m.M11 == 0.0f || m.M22 == 0.0f) return {};
+        const f32 left = (clip.Left / dpi - m.M31) / m.M11, right = (clip.Right / dpi - m.M31) / m.M11;
+        const f32 top = (clip.Top / dpi - m.M32) / m.M22, bottom = (clip.Bottom / dpi - m.M32) / m.M22;
+        return { min(left, right), min(top, bottom), max(left, right), max(top, bottom) };
+    }
+
     namespace
     {
         struct Widths

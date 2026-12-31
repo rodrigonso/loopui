@@ -175,6 +175,19 @@ namespace
         UI::Modal::End(outer);
     }
 
+    S_NOINLINE void BuildDuplicateModals()
+    {
+        UI::BeginContainer(S("page"));
+        for (u32 i = 0; i < 2; ++i)
+        {
+            auto* modal = UI::Modal::MakeState();
+            UI::Modal::Open(modal);
+            UI::Modal::Begin(S("confirm"), modal);
+            UI::Modal::End(modal);
+        }
+        UI::EndContainer();
+    }
+
     S_NOINLINE void BuildMisnestedTabs()
     {
         auto* outer = UI::Tabs::MakeState();
@@ -419,6 +432,8 @@ namespace
             .Kind = S("fail"), .MessageHas = S("An overlay is still open"), .Thread = S("ui") },
         { .Name = "Modal_OuterClosedFirst_ReportsOutOfOrderEnd", .How = "misnested_modals", .Trigger = DieBuilding<BuildMisnestedModals>,
             .Kind = S("fail"), .MessageHas = S("out-of-order End"), .Thread = S("ui") },
+        { .Name = "Modal_DuplicateIDUnderSameParent_ReportsReuse", .How = "duplicate_modals", .Trigger = DieBuilding<BuildDuplicateModals>,
+            .Kind = S("fail"), .MessageHas = S("element id 'confirm:0' was used twice in one frame"), .Thread = S("ui") },
         { .Name = "Tabs_OuterClosedFirst_ReportsOutOfOrderEnd", .How = "misnested_tabs", .Trigger = DieBuilding<BuildMisnestedTabs>,
             .Kind = S("fail"), .MessageHas = S("Tabs: out-of-order End"), .Thread = S("ui") },
         { .Name = "Tabs_UnclosedContentChild_ReportsInvalidEndContent", .How = "misnested_tab_content", .Trigger = DieBuilding<BuildMisnestedTabContent>,

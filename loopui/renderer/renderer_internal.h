@@ -16,6 +16,7 @@ namespace Renderer
         bool TracksOpaqueFills();
         void PushOpaqueFillScope(OpaqueFillRange& previous);
         void PopOpaqueFillScope(const OpaqueFillRange& previous);
+        Rect32f CurrentClipBounds();
     }
 
     void Initialize(SArena* permanentArena);

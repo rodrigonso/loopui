@@ -118,6 +118,154 @@ namespace UiTests
         Close(app);
     }
 
+    struct TableIndexSelectionApp
+    {
+        static inline UI::TableView::State* Table = nullptr;
+        static inline u64 Records[8] = {};
+        static inline const u8 SkipThird[8] = { 1, 1, 0, 1, 1, 1, 1, 1 };
+        static inline i64 Count = 8;
+        static inline bool UseRowIDs = false, UseSelectable = false;
+
+        static void Order(bool descending)
+        {
+            for (u64 i = 0; i < 8; ++i) Records[i] = descending ? 8 - i : i + 1;
+        }
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Table = UI::TableView::MakeState();
+            Count = 8;
+            UseRowIDs = UseSelectable = false;
+            Order(true);
+        }
+        static void Shutdown() { UI::TableView::ReleaseState(Table); }
+
+        static void Build()
+        {
+            UI::TableView::Column column = {};
+            column.Header = S("Name");
+            UI::TableView::Params params = {};
+            params.ItemCount = Count;
+            params.RowIDs = UseRowIDs ? Records : nullptr;
+            params.RowSelectable = UseSelectable ? SkipThird : nullptr;
+            params.RowHeight = 24;
+            params.Columns = &column;
+            params.ColumnCount = 1;
+            params.MultiSelect = true;
+            UI::TableView::Begin(S("table"), Table, params, UI::TableView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(160)));
+            for (i64 row = UI::TableView::FirstVisibleRow(Table); row < UI::TableView::LastVisibleRow(Table); ++row)
+            {
+                UI::TableView::BeginRow(Table, row, Records[row]);
+                UI::TableView::EndRow(Table);
+            }
+            UI::TableView::End(Table);
+        }
+
+        static Session* Open()
+        {
+            Session* app = OpenFor<TableIndexSelectionApp>({ 640, 400 });
+            DO(app->Engine, "wait");
+            return app;
+        }
+    };
+
+    void TableView_WithoutRowIDs_SelectsByIndex()
+    {
+        using App = TableIndexSelectionApp;
+        Session* app = App::Open();
+        Automation::Engine* engine = app->Engine;
+
+        DO(engine, "click __row:8 --wait");
+        DO(engine, "step 3");
+        DO(engine, "assert table cursorKey == 1");
+        DO(engine, "assert table selectionCount == 1");
+        DO(engine, "assert __row:8 selected == true");
+        DO(engine, "assert __row:7 selected == false");
+
+        DO(engine, "key arrow-down --wait");
+        DO(engine, "assert table cursorKey == 2");
+        DO(engine, "assert __row:7 selected == true");
+        DO(engine, "key Shift+arrow-down --wait");
+        DO(engine, "assert table selectionCount == 2");
+        DO(engine, "assert __row:6 selected == true");
+
+        DO(engine, "click __row:8 --wait");
+        DO(engine, "click __row:6 --modifiers primary --wait");
+        DO(engine, "assert table selectionCount == 2");
+        DO(engine, "assert __row:7 selected == false");
+        DO(engine, "click __row:8 --wait");
+        DO(engine, "click __row:5 --modifiers Shift --wait");
+        DO(engine, "assert table selectionCount == 4");
+        DO(engine, "drag __row:7 --to __row:5 --wait");
+        DO(engine, "assert table selectionCount == 3");
+        DO(engine, "key Primary+a --wait");
+        DO(engine, "assert table selectionCount == 8");
+
+        App::UseSelectable = true;
+        DO(engine, "step 3");
+        DO(engine, "assert table selectionCount == 7");
+        DO(engine, "assert __row:6 selected == false");
+        Close(app);
+    }
+
+    void TableView_WithoutRowIDsRowsChange_KeepsExistingIndices()
+    {
+        using App = TableIndexSelectionApp;
+        Session* app = App::Open();
+        Automation::Engine* engine = app->Engine;
+
+        DO(engine, "click __row:7 --wait");
+        App::Order(false);
+        DO(engine, "step 3");
+        DO(engine, "assert table cursorKey == 2");
+        DO(engine, "assert table selectionCount == 1");
+        DO(engine, "assert __row:2 selected == true");
+
+        DO(engine, "click __row:4 --wait");
+        DO(engine, "key Primary+a --wait");
+        App::Count = 3;
+        DO(engine, "step 3");
+        DO(engine, "assert table selectionCount == 3");
+        DO(engine, "assert table cursorKey == null");
+        App::Count = 8;
+        DO(engine, "step 3");
+        DO(engine, "assert table selectionCount == 3");
+        DO(engine, "assert __row:4 selected == false");
+        DO(engine, "key arrow-down --wait");
+        DO(engine, "assert table cursorKey == 1");
+
+        App::Count = 0;
+        DO(engine, "step 3");
+        DO(engine, "key arrow-down --wait");
+        DO(engine, "assert table selectionCount == 0");
+        DO(engine, "assert table cursorKey == null");
+        Close(app);
+    }
+
+    void TableView_RowIDsAddedOrRemoved_DropsOldSelection()
+    {
+        using App = TableIndexSelectionApp;
+        Session* app = App::Open();
+        Automation::Engine* engine = app->Engine;
+
+        for (const bool useRowIDs : { true, false })
+        {
+            DO(engine, "click __row:7 --wait");
+            DO(engine, "assert table selectionCount == 1");
+            App::UseRowIDs = useRowIDs;
+            DO(engine, "step 3");
+            DO(engine, "assert table selectionCount == 0");
+            DO(engine, "assert table cursorKey == null");
+        }
+
+        App::UseRowIDs = true;
+        UI::TableView::SelectOnlyRow(App::Table, 7);
+        DO(engine, "step 3");
+        DO(engine, "assert table cursorKey == 7");
+        DO(engine, "assert __row:7 selected == true");
+        Close(app);
+    }
+
     struct TableColumnReorderApp
     {
         static inline UI::TableView::State* Table = nullptr;

@@ -552,6 +552,24 @@ namespace UiTests
         Close(app);
     }
 
+    void Markdown_WysiwygTyping_LeavesTheRestOfTheSource()
+    {
+        using App = MarkdownApp;
+        Session* app = OpenFor<App>({ 400, 500 });
+        constexpr const SChar* c_source = S("---\ntitle: Hello\n---\n\nOne\n===\n\nSoft\nwrap[^1]\n\n\n1. a\n1. b\n\n[unused]: u\n\nlast");
+        App::EditWysiwyg(app, c_source);
+        DO(app->Engine, "key --action edit.moveDocumentEnd");
+        DO(app->Engine, "type x");
+        CHECK(App::TextIs(S("---\ntitle: Hello\n---\n\nOne\n===\n\nSoft\nwrap[^1]\n\n\n1. a\n1. b\n\n[unused]: u\n\nlastx")));
+        DO(app->Engine, "key --action edit.undo");
+        CHECK(App::TextIs(c_source));
+
+        App::ViewMode = UI::Markdown::Mode::Source;
+        DO(app->Engine, "step 2");
+        CHECK(App::TextIs(c_source));
+        Close(app);
+    }
+
     void Markdown_WysiwygPointer_ChecksTasksFollowsLinksAndSelects()
     {
         Session* app = OpenFor<MarkdownApp>({ 400, 300 });
