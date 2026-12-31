@@ -252,6 +252,9 @@ UI::MultiSelect::End(targets);
 Every element needs an ID, unique among its siblings. Collections make row IDs from your keys; elsewhere
 use `UI::KeyedID(S("row"), modelKey)`. IDs starting with `__` are reserved for components.
 
+An overlay floats above the page but belongs to the element you open it in, so two open menus can share an
+ID when their parents differ.
+
 An `ElementID` can be kept after its element is gone. An `Element*`, frame strings and
 `UI::GetArena()` memory last only for the current frame.
 
