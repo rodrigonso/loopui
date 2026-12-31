@@ -78,7 +78,9 @@ void FetchQuote()
 - `Cancel` delivers `Error::Cancelled` once if the request is still pending.
 - `GetResponseHeader` ignores case and joins repeated headers with `", "`.
 - `PreallocateResponseBytes` reserves room for a large body up front.
-- Requests use the system's proxy settings. Bodies arrive decompressed, and redirects are followed.
+- Requests use the system's proxy settings. Bodies arrive decompressed.
+- Redirects are followed. A redirect to another scheme, host or port drops `Authorization`, `Cookie` and
+  `Proxy-Authorization`; every other header is sent on, so don't put secrets in custom headers.
 - The harness can [script responses](harness.md#http-and-files); `loopui test` never uses the network.
 
 ## Background tasks

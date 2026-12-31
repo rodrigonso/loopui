@@ -1,5 +1,6 @@
 #include "tests/ui/support.h"
 #include "loopui/runtime/clipboard.h"
+#include "loopui/runtime/context_internal.h"
 #include "loopui/ui/components/composites/fields/markdown.h"
 #include "loopui/ui/components/controls/text_editor.h"
 #include "loopui/ui/components/composites/overlays/modal.h"
@@ -800,6 +801,35 @@ namespace UiTests
         CHECK(MarkdownApp::TextIs(S("ax\U0001F468\u200D\U0001F469b")));
         DO(engine, "key delete");
         CHECK(MarkdownApp::TextIs(S("axb")));
+        Close(app);
+    }
+
+    struct MarkdownNoClipboardApp : MarkdownApp
+    {
+        static void Build()
+        {
+            Runtime::Current()->Headless = true;
+            MarkdownApp::Build();
+            Runtime::Current()->Headless = false;
+        }
+    };
+
+    void Markdown_CutWithoutClipboard_KeepsText()
+    {
+        Session* app = OpenFor<MarkdownNoClipboardApp>();
+        using Mode = UI::Markdown::Mode;
+        for (const Mode mode : { Mode::Source, Mode::Wysiwyg })
+        {
+            MarkdownApp::EditWysiwyg(app, S("keep me"));
+            MarkdownApp::ViewMode = mode;
+            DO(app->Engine, "step 2");
+            DO(app->Engine, "click doc");
+            DO(app->Engine, "key --action edit.selectAll");
+            DO(app->Engine, "key --action edit.cut");
+            CHECK(MarkdownApp::TextIs(S("keep me")));
+            DO(app->Engine, "key delete");
+            CHECK(MarkdownApp::TextIs(S("")));
+        }
         Close(app);
     }
 

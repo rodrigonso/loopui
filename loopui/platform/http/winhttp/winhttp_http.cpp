@@ -85,6 +85,15 @@ namespace Http
             return true;
         }
 
+        bool SameOrigin(const SChar* a, const SChar* b)
+        {
+            CrackedUrl first = {}, second = {};
+            return CrackUrl(a, &first) && CrackUrl(b, &second) && first.Secure == second.Secure
+                && first.Components.nPort == second.Components.nPort
+                && SStr_EqualsCountedIgnoreCaseAscii((const SChar*)first.Components.lpszHostName, first.Components.dwHostNameLength,
+                    (const SChar*)second.Components.lpszHostName, second.Components.dwHostNameLength);
+        }
+
         SChar* BuildRequestPath(SArena* arena, const URL_COMPONENTS& components)
         {
             const u32 pathLength = components.dwUrlPathLength;
@@ -234,6 +243,26 @@ namespace Http
                 ClaimCompletion(slot, Error::Transport, ::GetLastError());
         }
 
+        void OnRedirect(Internal::Slot* slot, HINTERNET requestHandle, const SChar* url)
+        {
+            if (SameOrigin(slot->Url, url)) return;
+            for (const SChar* name : Internal::c_credentialHeaders)
+            {
+                SChar header[32];
+                SStr_Format(header, S("%s:"), name);
+                if (::WinHttpAddRequestHeaders(requestHandle, ToWide(header), (DWORD)-1, WINHTTP_ADDREQ_FLAG_REPLACE)) continue;
+                const DWORD error = ::GetLastError();
+                if (error == ERROR_WINHTTP_HEADER_NOT_FOUND) continue;
+
+                ClaimCompletion(slot, Error::Transport, error);
+                SLock* lock = Internal::SystemLock();
+                SLockAcquire(lock);
+                g_native[slot->Index].CloseRequested = true;
+                SLockRelease(lock);
+                return;
+            }
+        }
+
         void OnHeadersAvailable(Internal::Slot* slot, HINTERNET requestHandle)
         {
             DWORD statusCode = 0;
@@ -327,6 +356,9 @@ namespace Http
             {
             case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
                 OnSendRequestComplete(slot, requestHandle);
+                break;
+            case WINHTTP_CALLBACK_STATUS_REDIRECT:
+                OnRedirect(slot, requestHandle, (const SChar*)statusInformation);
                 break;
             case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:
                 OnHeadersAvailable(slot, requestHandle);

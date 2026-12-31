@@ -102,7 +102,7 @@ namespace UI::MarkdownCore
     struct Inline
     {
         InlineKind Kind = InlineKind::Emphasis;
-        SChar Char = 0;
+        u32 CodePoint = 0;
         u32 Start = 0;
         u32 TextStart = 0;
         u32 TextEnd = 0;
@@ -152,6 +152,7 @@ namespace UI::MarkdownCore
     const SChar* UrlOf(const SChar* text, const Inline& link, SArena* arena);
     const SChar* TitleOf(const SChar* text, const Inline& link, SArena* arena);
 
+    u32 LanguageLength(const SChar* info, u32 length);
     u32 SplitCells(const SChar* text, const Line& line, TextRange (&cells)[MaxColumns]);
     const SChar* Excerpt(Document* document, const SChar* text, u32 start, u32 end, SArena* arena);
 
@@ -295,10 +296,12 @@ namespace UI::MarkdownCore
             u32 StartNumber = 1;
             u32 Number = 1;
             RichText Content = {};
-            TextView Language = {};
+            TextView Info = {};
             Resource Image = {};
             TextView ImageAlt = {};
             TableData Table = {};
+
+            TextView Language() const { return { Info.Data, LanguageLength(Info.Data, Info.Length) }; }
         };
 
         struct Pos

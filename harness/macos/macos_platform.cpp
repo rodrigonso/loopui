@@ -8,6 +8,7 @@
 #include <sys/wait.h>
 #include <CommonCrypto/CommonDigest.h>
 #include <dirent.h>
+#include <libproc.h>
 #include <spawn.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -301,6 +302,13 @@ namespace Harness::Platform
         process->Value = nullptr;
         process->Id = id;
         return Result::Success;
+    }
+
+    u64 StartTimeMs(Process process)
+    {
+        proc_bsdinfo info = {};
+        if (proc_pidinfo((int)process.Id, PROC_PIDTBSDINFO, 0, &info, sizeof(info)) != (int)sizeof(info)) return 0;
+        return info.pbi_start_tvsec * 1000 + info.pbi_start_tvusec / 1000;
     }
 
     Result WaitForExit(Process process, u32 timeoutMs, int* exitCode)

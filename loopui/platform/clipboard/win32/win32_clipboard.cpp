@@ -1,9 +1,23 @@
 #include "loopui/pch_platform.h"
 #include "loopui/platform/clipboard/clipboard_internal.h"
 
+namespace
+{
+    bool Open(HWND owner)
+    {
+        constexpr u32 attempts = 5;
+        for (u32 i = 0; i < attempts; ++i)
+        {
+            if (i) ::Sleep(10);
+            if (::OpenClipboard(owner)) return true;
+        }
+        return false;
+    }
+}
+
 bool Clipboard::Internal::Write(void* window, const SChar* text, u32 length)
 {
-    if (!::OpenClipboard((HWND)window)) return false;
+    if (!Open((HWND)window)) return false;
 
     HGLOBAL memory = ::GlobalAlloc(GMEM_MOVEABLE, ((SIZE_T)length + 1) * sizeof(SChar));
     SChar* dest = memory ? (SChar*)::GlobalLock(memory) : nullptr;
@@ -26,7 +40,7 @@ bool Clipboard::Internal::Write(void* window, const SChar* text, u32 length)
 
 SChar* Clipboard::Internal::Read(SArena* arena, u32* outLength)
 {
-    if (!::OpenClipboard(nullptr)) return nullptr;
+    if (!Open(nullptr)) return nullptr;
 
     HANDLE data = ::GetClipboardData(CF_UNICODETEXT);
     const SChar* clipboardText = data ? (const SChar*)::GlobalLock(data) : nullptr;

@@ -46,7 +46,7 @@ loopui start
 ```
 
 `loopui doctor` checks the tools you need: CMake 3.25+ and Ninja, with LLVM and the Windows SDK on Windows
-10 or 11 (x64 or ARM64), or Xcode on macOS 14+ (Apple Silicon).
+11 (x64 or ARM64), or Xcode on macOS 14+ (Apple Silicon).
 
 The installer also adds a [`loopui` skill](skills/loopui/SKILL.md) that teaches coding agents to build,
 drive and test LoopUI apps.

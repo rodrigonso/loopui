@@ -109,6 +109,7 @@ namespace Harness::Cli
         const SChar* Endpoint = S("");
         const SChar* DataDirectory = S("");
         u64 Pid = 0;
+        u64 StartedMs = 0;
         const SChar* WindowInstance = S("");
         const SChar* Grant = S("");
         bool Exists() const { return Owner != Ownership::None; }

@@ -742,6 +742,13 @@ namespace UI::MarkdownCore
         return paragraph;
     }
 
+    u32 LanguageLength(const SChar* info, u32 length)
+    {
+        u32 end = 0;
+        while (end < length && !Contains(S(" \t\n`"), info[end])) ++end;
+        return end;
+    }
+
     u32 SplitCells(const SChar* text, const Line& line, TextRange (&cells)[MaxColumns])
     {
         const u32 count = Blocks::ForEachCell(text, line.Start + line.TextStart, line.Start + line.TextEnd, [&](u32 index, u32 start, u32 end)
@@ -1248,7 +1255,7 @@ namespace UI::MarkdownCore
                             if (!SChar_IsDigitAscii(digit) && !(hex && digit >= u'a' && digit <= u'f')) return at + 1;
                             value = value * (hex ? 16 : 10) + (SChar_IsDigitAscii(digit) ? digit - u'0' : digit - u'a' + 10);
                         }
-                        if (value < u' ' || value > UINT16_MAX || SChar_IsHighSurrogate((SChar)value) || SChar_IsLowSurrogate((SChar)value)) return at + 1;
+                        if (value < u' ' || value > 0x10FFFF || (value >= 0xD800 && value <= 0xDFFF)) return at + 1;
                     }
                     else
                     {
@@ -1256,7 +1263,7 @@ namespace UI::MarkdownCore
                             if (SStr_EqualsCounted(Text + at + 1, end - at - 1, entity.Name, SStr_Length(entity.Name))) value = entity.Char;
                         if (!value) return at + 1;
                     }
-                    SArray_Push(&Items, { InlineKind::Entity, (SChar)value, at, at, end + 1, end + 1 });
+                    SArray_Push(&Items, { InlineKind::Entity, value, at, at, end + 1, end + 1 });
                     return end + 1;
                 }
 
@@ -1979,7 +1986,7 @@ namespace UI::MarkdownCore
                     const auto rich = [arena](const RichText& r) { return CopyRich(arena, r.Text, r.Length, r.Spans, r.SpanCount); };
                     Block out = src;
                     out.Content = rich(src.Content);
-                    out.Language = view(src.Language);
+                    out.Info = view(src.Info);
                     out.Image = CopyResource(arena, src.Image);
                     out.ImageAlt = view(src.ImageAlt);
                     if (src.Kind == NodeKind::Table)
@@ -2463,7 +2470,9 @@ namespace UI::MarkdownCore
                             if (item.Start < range.Start || item.End > range.End || item.End <= at) continue;
                             if (item.Kind == InlineKind::Entity)
                             {
-                                emit(item.Char);
+                                SChar units[2];
+                                const u32 count = SChar_EncodeUtf16(item.CodePoint, units);
+                                for (u32 i = 0; i < count; ++i) emit(units[i]);
                                 at = item.End;
                             }
                             else if (item.Kind == InlineKind::Escape)
@@ -2511,12 +2520,6 @@ namespace UI::MarkdownCore
                     return b;
                 }
 
-                u32 LanguageLength(const SChar* text, u32 length)
-                {
-                    u32 end = 0;
-                    while (end < length && !Contains(S(" \t\n`"), text[end])) ++end;
-                    return end;
-                }
                 RichText ReadVerbatim(Doc* doc, const Document& parsed, const SChar* source, u32* at)
                 {
                     const Line* lines = parsed.Lines.Data;
@@ -2543,7 +2546,7 @@ namespace UI::MarkdownCore
                     if (lines[at].Kind == BlockKind::FenceOpen)
                     {
                         const SChar* info = source + lines[at].Start + lines[at].TextStart;
-                        b.Language = DocOps::CopyView(doc->DataArena, info, LanguageLength(info, lines[at].TextEnd - lines[at].TextStart));
+                        b.Info = DocOps::CopyView(doc->DataArena, info, lines[at].TextEnd - lines[at].TextStart);
                         ++at;
                     }
                     if (at < count && lines[at].Kind == BlockKind::Code) b.Content = ReadVerbatim(doc, parsed, source, &at);
@@ -3038,9 +3041,10 @@ namespace UI::MarkdownCore
                 }
                 void SerializeCode(const Block& b, const LinePrefix& prefix, SArray<SChar>* out)
                 {
-                    const u32 fence = max(3u, LongestRun(b.Content.Text, b.Content.Length, u'`') + 1);
-                    Repeat(out, u'`', fence);
-                    Write(out, b.Language);
+                    const SChar mark = LongestRun(b.Info.Data, b.Info.Length, u'`') ? u'~' : u'`';
+                    const u32 fence = max(3u, LongestRun(b.Content.Text, b.Content.Length, mark) + 1);
+                    Repeat(out, mark, fence);
+                    Write(out, b.Info);
                     SArray_Push(out, u'\n');
                     if (b.Content.Length)
                     {
@@ -3049,7 +3053,7 @@ namespace UI::MarkdownCore
                         SArray_Push(out, u'\n');
                     }
                     prefix.Write(out);
-                    Repeat(out, u'`', fence);
+                    Repeat(out, mark, fence);
                 }
                 void SerializeBlock(const Doc& doc, const Block& b, const LinePrefix& prefix, bool holdsPlace, SArray<SChar>* out)
                 {
@@ -3272,7 +3276,7 @@ namespace UI::MarkdownCore
                         if (paragraph) return false;
                         b.Kind = NodeKind::Paragraph;
                         b.Level = 0;
-                        b.Language = {};
+                        b.Info = {};
                     }
                     return ReplaceBlock(doc, index, b, History::Caret({ .Block = index }));
                 }
@@ -3504,9 +3508,9 @@ namespace UI::MarkdownCore
                         next->Level = (u8)run;
                         return true;
                     case u'`':
-                        if (run < 3 || Codec::LanguageLength(text + run, length - run) != length - run) return false;
+                        if (run < 3 || LanguageLength(text + run, length - run) != length - run) return false;
                         next->Kind = NodeKind::CodeBlock;
-                        next->Language = DocOps::CopyView(arena, text + run, length - run);
+                        next->Info = DocOps::CopyView(arena, text + run, length - run);
                         return true;
                     case u'>':
                         if (length != 1 || next->Path.Depth >= MaxDepth) return false;
@@ -4073,7 +4077,7 @@ namespace UI::MarkdownCore
                 if (DocOps::IsListKind(b->Kind)) b->Path = b->Path.OuterQuotes();
                 b->Kind = kind;
                 b->Level = target;
-                b->Language = {};
+                b->Info = {};
                 return true;
             });
         }
@@ -4108,7 +4112,7 @@ namespace UI::MarkdownCore
                 if (DocOps::IsListKind(b->Kind) && !DocOps::IsListKind(target)) b->Path = b->Path.OuterQuotes();
                 b->Kind = target;
                 b->Level = 0;
-                b->Language = {};
+                b->Info = {};
                 if (!DocOps::HoldsMarks(target)) b->Content.SpanCount = 0;
                 return true;
             });
@@ -4139,9 +4143,15 @@ namespace UI::MarkdownCore
         {
             if (!doc || blockIndex >= doc->Blocks.Count || doc->Blocks.Data[blockIndex].Kind != NodeKind::CodeBlock) return false;
             Block b = DocOps::Edited(doc->Blocks.Data[blockIndex]);
-            length = Codec::LanguageLength(lang, length);
-            if (b.Language.Length == length && SStr_EqualsCounted(b.Language.Data, length, lang, length)) return false;
-            b.Language = DocOps::CopyView(doc->DataArena, lang, length);
+            const TextView old = b.Language();
+            length = LanguageLength(lang, length);
+            if (SStr_EqualsCounted(old.Data, old.Length, lang, length)) return false;
+            const SArenaTemp scratch = SArena_BeginScratch(doc->DataArena);
+            SArray<SChar> info = SArray_Make<SChar>(scratch.Arena, 32);
+            Codec::Write(&info, lang, length);
+            Codec::Write(&info, b.Info.Data + old.Length, b.Info.Length - old.Length);
+            b.Info = DocOps::CopyView(doc->DataArena, info.Data, info.Count);
+            SArena_EndScratch(scratch);
             return Editing::ReplaceBlock(doc, blockIndex, b, doc->Sel);
         }
 
@@ -5014,7 +5024,8 @@ namespace UI::MarkdownCore
                         .Lines = SArray_Make<TextCore::LineBand>(arena, 8),
                     };
                     TextHighlightSink sink = collector.Sink();
-                    Callbacks.HighlightCode(Callbacks.CodeUserData, b.Language.Data, b.Language.Length, b.Content.Text, b.Content.Length, 0, &sink);
+                    const TextView language = b.Language();
+                    Callbacks.HighlightCode(Callbacks.CodeUserData, language.Data, language.Length, b.Content.Text, b.Content.Length, 0, &sink);
                     *out = collector.Spans;
                 }
 
@@ -5092,7 +5103,7 @@ namespace UI::MarkdownCore
                 void PaintCodePanel(u32 index, const Rect32& rect) const
                 {
                     const bool renaming = Options.Editable && Target->Sel.Focus.Block == index;
-                    const TextView language = renaming ? TextView{} : Target->Blocks.Data[index].Language;
+                    const TextView language = renaming ? TextView{} : Target->Blocks.Data[index].Language();
                     Style::DrawCodePanel(rect, Type, language.Data, language.Length);
                 }
 

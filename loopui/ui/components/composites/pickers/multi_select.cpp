@@ -147,7 +147,7 @@ namespace UI::MultiSelect
         }
         else
         {
-            IdTableSet(&state->Selected, (u64)index + 1, 0);
+            IdTableRemove(&state->Selected, (u64)index + 1);
             for (u32 i = 0; i < state->Order.Count; ++i)
             {
                 if (state->Order.Data[i] == index)

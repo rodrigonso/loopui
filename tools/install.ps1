@@ -44,7 +44,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $extractDir 'loopui.exe') -Destination (Join-Path $binDir 'loopui.exe') -Force
 
     $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-    $parts = if ($userPath) { $userPath -split ';' | Where-Object { $_ } } else { @() }
+    $parts = @($userPath -split ';' | Where-Object { $_ })
     if ($parts -notcontains $binDir) {
         [Environment]::SetEnvironmentVariable('Path', (($parts + $binDir) -join ';'), 'User')
         Write-Host "Added $binDir to your user PATH."
