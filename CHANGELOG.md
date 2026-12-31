@@ -17,6 +17,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- HTTP redirects to another origin no longer carry `Authorization`, `Cookie` or `Proxy-Authorization`.
+- `loopui stop` ends an app that doesn't respond and reports `forced: true`, instead of failing with
+  `not_responding`. This includes an app that is still busy with another command.
 - In `Markdown` WYSIWYG mode, Home, End and deleting to a line's edge follow the lines you see, and arrows and
   Delete step over whole emoji.
 - `Markdown` WYSIWYG mode looks like the reader: same fonts, spacing, markers and code blocks. Tables keep their
@@ -52,6 +55,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - An agent driving an attached app no longer stays locked out after a key's release is lost, such as after Cmd+C on
   macOS.
 - Popovers near the window's bottom edge open above their anchor instead of shrinking.
+- Deselecting an item in `MultiSelect` after selecting them all no longer drops or repeats other items.
+- Cut keeps the text when the clipboard can't be written, and Windows retries while another app holds the clipboard.
+- `Markdown` WYSIWYG edits keep emoji written as character references, and everything after a code fence's
+  language.
+- The Windows installer no longer breaks a user `PATH` that has a single entry.
 
 ## [0.8.1] - 2026-12-23
 

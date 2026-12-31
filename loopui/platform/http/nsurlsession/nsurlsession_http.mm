@@ -16,6 +16,7 @@ namespace Http
         void OnNativeData(RequestId requestId, NSURLSessionDataTask* task, NSData* data);
         void OnNativeTaskComplete(RequestId requestId, NSURLSessionTask* task, NSError* error);
         void OnNativeSessionInvalid();
+        NSURLRequest* RedirectedRequest(NSURLRequest* original, NSURLRequest* request);
     }
 }
 
@@ -53,6 +54,17 @@ namespace Http
 {
     long long value = task.taskDescription.longLongValue;
     return value > 0 && value <= UINT32_MAX ? Http::RequestId((u32)value) : Http::InvalidRequestId;
+}
+
+- (void)URLSession:(NSURLSession*)session
+                          task:(NSURLSessionTask*)task
+    willPerformHTTPRedirection:(NSHTTPURLResponse*)response
+                    newRequest:(NSURLRequest*)request
+             completionHandler:(void (^)(NSURLRequest* request))completionHandler
+{
+    (void)session;
+    (void)response;
+    completionHandler(Http::RedirectedRequest(task.originalRequest, request));
 }
 
 - (void)URLSession:(NSURLSession*)session
@@ -128,6 +140,32 @@ namespace Http
             if (!string) return nil;
             static_assert(sizeof(SChar) == sizeof(unichar));
             return [[NSString alloc] initWithCharacters:(const unichar*)string length:SStr_Length(string)];
+        }
+
+        NSInteger PortOf(NSURL* url)
+        {
+            if (url.port) return url.port.integerValue;
+            return [url.scheme.lowercaseString isEqualToString:@"https"] ? 443 : 80;
+        }
+
+        bool SameOrigin(NSURL* a, NSURL* b)
+        {
+            return a.host && b.host && [a.host caseInsensitiveCompare:b.host] == NSOrderedSame
+                && [a.scheme caseInsensitiveCompare:b.scheme] == NSOrderedSame && PortOf(a) == PortOf(b);
+        }
+
+        NSURLRequest* RedirectedRequest(NSURLRequest* original, NSURLRequest* request)
+        {
+            const bool sameOrigin = SameOrigin(original.URL, request.URL);
+            NSMutableURLRequest* redirected = [request mutableCopy];
+            for (const SChar* name : Internal::c_credentialHeaders)
+            {
+                NSString* field = NSStringFromSChar(name);
+                if (!sameOrigin) [redirected setValue:nil forHTTPHeaderField:field];
+                else if (![request valueForHTTPHeaderField:field])
+                    [redirected setValue:[original valueForHTTPHeaderField:field] forHTTPHeaderField:field];
+            }
+            return redirected;
         }
 
         SChar* CopyNSString(SArena* arena, NSString* string)

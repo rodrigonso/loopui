@@ -450,6 +450,19 @@ namespace UiTests
         }
     };
 
+    void MultiSelect_DeselectAfterSelectAll_KeepsOtherItems()
+    {
+        constexpr i64 c_count = 200;
+        Session* app = OpenFor<PickerSelectionApp>();
+        UI::MultiSelect::State* multi = PickerSelectionApp::Multi;
+        UI::MultiSelect::SelectAll(multi, c_count);
+        for (i64 i = 0; i < c_count; i += 3) UI::MultiSelect::SetSelected(multi, i, false);
+        i64 wrong = 0;
+        for (i64 i = 0; i < c_count; ++i) wrong += UI::MultiSelect::IsSelected(multi, i) != (i % 3 != 0);
+        CHECK(wrong == 0);
+        Close(app);
+    }
+
     void MultiSelectAndTreeSelect_FilteredSelection_UpdatesChipsAndRevealsLeaves()
     {
         Session* app = OpenFor<PickerSelectionApp>({ 700, 520 });

@@ -42,7 +42,7 @@ namespace Harness::Cli
                 "    --restart forces a fresh process. --no-build uses an existing binary or fails with\n"
                 "    stale_build if sources are newer. Example local time: --clock 2026-01-15T09:30.\n"
                 "    The app keeps running between commands; --time stepped holds time still instead.\n" },
-            { S("stop"), "  stop    Quit a launched app, or detach from a window.\n" },
+            { S("stop"), "  stop    Quit a launched app, by force if it does not respond, or detach from a window.\n" },
             { S("reload"), "  reload    Run App::Shutdown and App::Initialize in place, keeping data and process.\n"
                 "    Hot-reload builds also unload and reload the app module.\n" },
             { S("windows"), "  windows    List running windows that accept attachment requests.\n" },

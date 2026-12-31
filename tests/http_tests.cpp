@@ -42,6 +42,8 @@ namespace
         Socket CancelSockets[c_cancelRounds] = {};
         u32 CancelSocketsCount = 0;
         u16 Port = 0;
+        Socket OtherListener = c_noSocket;
+        u16 OtherPort = 0;
         Http::RequestId Body = Http::InvalidRequestId;
         Http::RequestId CancelId = Http::InvalidRequestId;
         u32 CancelsStarted = 0;
@@ -57,6 +59,10 @@ namespace
         bool MethodValidationChecked = false;
         bool MethodServed = false;
         bool MethodsOk = true;
+        u32 RedirectIndex = 0;
+        Http::RequestId RedirectId = Http::InvalidRequestId;
+        bool RedirectSent = false;
+        bool RedirectsOk = true;
         Http::RequestId ParseDrainId = Http::InvalidRequestId;
         bool ParseDrainServed = false;
         u32 ParseEntered = 0;
@@ -91,6 +97,9 @@ namespace
     };
     constexpr u32 c_methodCaseCount = LoopUI::ArrayCount(c_methodCases);
 
+    constexpr bool c_redirectsToOtherOrigin[] = { false, true };
+    constexpr u32 c_redirectCaseCount = LoopUI::ArrayCount(c_redirectsToOtherOrigin);
+
     u8 BodyByte(u32 i) { return (u8)(i * 7 + (i >> 8)); }
 
     void SetBlocking(Socket s, bool blocking)
@@ -116,7 +125,7 @@ namespace
         return true;
     }
 
-    bool Listen()
+    bool Listen(Socket* outListener, u16* outPort)
     {
 #if S_PLATFORM_WINDOWS
         WSADATA data = {};
@@ -125,16 +134,17 @@ namespace
 #else
         socklen_t length = sizeof(sockaddr_in);
 #endif
-        g.Listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-        if (g.Listener == c_noSocket) return false;
+        const Socket listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        *outListener = listener;
+        if (listener == c_noSocket) return false;
         sockaddr_in address = {};
         address.sin_family = AF_INET;
         address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         address.sin_port = 0;
-        if (bind(g.Listener, (sockaddr*)&address, sizeof(address)) != 0 || listen(g.Listener, 4) != 0) return false;
-        SetBlocking(g.Listener, false);
-        if (getsockname(g.Listener, (sockaddr*)&address, &length) != 0) return false;
-        g.Port = ntohs(address.sin_port);
+        if (bind(listener, (sockaddr*)&address, sizeof(address)) != 0 || listen(listener, 4) != 0) return false;
+        SetBlocking(listener, false);
+        if (getsockname(listener, (sockaddr*)&address, &length) != 0) return false;
+        *outPort = ntohs(address.sin_port);
         return true;
     }
 
@@ -250,6 +260,58 @@ namespace
         ++g.MethodIndex;
     }
 
+    void StartRedirect()
+    {
+        SChar url[64];
+        SStr_Format(url, S("http://127.0.0.1:%u/redirect"), (u32)g.Port);
+        const Http::Header headers[] = {
+            { S("Authorization"), S("Bearer secret-token") },
+            { S("Cookie"), S("session=secret-cookie") },
+            { S("X-Test"), S("ordinary") },
+        };
+        Http::Request request = {};
+        request.Url = url;
+        request.Headers = headers;
+        request.HeaderCount = LoopUI::ArrayCount(headers);
+        request.ResponseCallback = [](Http::Response* response)
+        {
+            if (!response->Succeeded() || !g.RedirectSent) g.RedirectsOk = false;
+            g.RedirectId = Http::InvalidRequestId;
+            g.RedirectSent = false;
+            ++g.RedirectIndex;
+        };
+        g.RedirectId = Http::Start(request);
+    }
+
+    void ServeRedirect()
+    {
+        const bool otherOrigin = c_redirectsToOtherOrigin[g.RedirectIndex];
+        const Socket s = accept(g.RedirectSent && otherOrigin ? g.OtherListener : g.Listener, nullptr, nullptr);
+        if (s == c_noSocket) return;
+
+        char head[1024] = {};
+        ReadRequest(s, head, sizeof(head));
+        char reply[192];
+        if (!g.RedirectSent)
+        {
+            snprintf(reply, sizeof(reply),
+                "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:%u/target\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                (u32)(otherOrigin ? g.OtherPort : g.Port));
+            g.RedirectSent = true;
+        }
+        else
+        {
+            const bool authorized = strstr(head, "secret-token") != nullptr;
+            const bool cookie = strstr(head, "secret-cookie") != nullptr;
+            if (strncmp(head, "GET /target ", 12) != 0 || !strstr(head, "ordinary\r\n")
+                || authorized == otherOrigin || cookie == otherOrigin)
+                g.RedirectsOk = false;
+            snprintf(reply, sizeof(reply), "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        }
+        SendAll(s, reply, strlen(reply));
+        CloseSocket(s);
+    }
+
     void HangResponded(Http::Response*) { g.HangResponded = true; }
 
     Http::RequestId Get(const SChar* path, Http::ResponseFn responded, void* userData = nullptr, Http::ParseFn parse = nullptr)
@@ -354,7 +416,12 @@ namespace
                 }
             }
         }
-        if (g.BodyChecked && g.MethodIndex == c_methodCaseCount && g.CancelsCompleted < c_cancelRounds)
+        if (g.MethodIndex == c_methodCaseCount && g.RedirectIndex < c_redirectCaseCount)
+        {
+            if (!g.RedirectId) StartRedirect();
+            ServeRedirect();
+        }
+        if (g.RedirectIndex == c_redirectCaseCount && g.CancelsCompleted < c_cancelRounds)
         {
             if (g.CancelId == Http::InvalidRequestId && g.CancelsStarted == g.CancelsCompleted)
             {
@@ -427,7 +494,7 @@ namespace
 int RunHttpTests(const SChar* dataDir)
 {
     g = {};
-    if (!Listen())
+    if (!Listen(&g.Listener, &g.Port) || !Listen(&g.OtherListener, &g.OtherPort))
     {
         printf("FAIL Http: could not listen on loopback\n");
         return 1;
@@ -443,10 +510,12 @@ int RunHttpTests(const SChar* dataDir)
     for (u32 i = 0; i < g.CancelSocketsCount; i++) CloseSocket(g.CancelSockets[i]);
     if (g.Held != c_noSocket) CloseSocket(g.Held);
     CloseSocket(g.Listener);
+    CloseSocket(g.OtherListener);
     SleepMs(500);
 
     const bool bodyPassed = g.BodyChecked && g.BodyIntact;
     const bool methodsPassed = g.MethodIndex == c_methodCaseCount && g.MethodsOk;
+    const bool redirectsPassed = g.RedirectIndex == c_redirectCaseCount && g.RedirectsOk;
     const bool cancelPassed = g.CancelsStarted == c_cancelRounds && g.CancelsCompleted == c_cancelRounds && g.CancelsAllCancelled;
     const bool parseDrainPassed = g.ParseDrainChecked && g.ParseDrainWaited && !g.ParseDrainResponded;
     SChar path[FileSystem::MaxPathLength];
@@ -460,6 +529,8 @@ int RunHttpTests(const SChar* dataDir)
         g.BodyIntact);
     printf("%s Http: PUT/PATCH/DELETE and UserData round-trip (done %u/%u, ok %d)\n", methodsPassed ? "pass" : "FAIL", g.MethodIndex,
         c_methodCaseCount, g.MethodsOk);
+    printf("%s Http: redirects keep credentials on the same origin only (done %u/%u, ok %d)\n", redirectsPassed ? "pass" : "FAIL",
+        g.RedirectIndex, c_redirectCaseCount, g.RedirectsOk);
     printf("%s Http: %u cancelled requests complete and release slots (started %u, completed %u, cancelled %d)\n",
         cancelPassed ? "pass" : "FAIL", c_cancelRounds, g.CancelsStarted, g.CancelsCompleted, g.CancelsAllCancelled);
     printf("%s Http: context teardown drains in-flight ParseCallback (checked %d, waited %d, responded %d)\n",
@@ -467,5 +538,6 @@ int RunHttpTests(const SChar* dataDir)
     printf("%s Http: shutdown with a pending request and slow parser (result %d, connected %d, responded %d, waited %d, warned %d)\n",
         shutdownPassed && result == 0 ? "pass" : "FAIL", result, g.Held != c_noSocket, g.HangResponded, g.ShutdownWaited, warned);
     printf("%s Http: a second response can arrive during parsing\n", g.ConcurrentDelivered ? "pass" : "FAIL");
-    return result == 0 && bodyPassed && methodsPassed && cancelPassed && parseDrainPassed && shutdownPassed && g.ConcurrentDelivered ? 0 : 1;
+    return result == 0 && bodyPassed && methodsPassed && redirectsPassed && cancelPassed && parseDrainPassed && shutdownPassed
+        && g.ConcurrentDelivered ? 0 : 1;
 }

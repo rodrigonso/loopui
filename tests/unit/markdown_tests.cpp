@@ -58,7 +58,12 @@ namespace UnitTests
                 for (u32 i = 0; i < inlines.Count; ++i)
                 {
                     const Inline& item = inlines.Items[i];
-                    if (item.Kind == InlineKind::Entity && item.Start == at) out->Add(item.Char);
+                    if (item.Kind == InlineKind::Entity && item.Start == at)
+                    {
+                        SChar units[3] = {};
+                        SChar_EncodeUtf16(item.CodePoint, units);
+                        out->Add(units);
+                    }
                     if (item.TextStart != at || !TagOf(item.Kind)) continue;
                     out->Add(u'<');
                     out->Add(TagOf(item.Kind));
@@ -184,6 +189,7 @@ namespace UnitTests
         ExpectInline(S("*a _b* c_ **a*"), S("<i>a _b</i> c_ *<i>a</i>"));
         ExpectInline(S("`a *b*` ``c ` d`` ` e ` `open"), S("<c>a *b*</c> <c>c ` d</c> <c>e</c> `open"));
         ExpectInline(S("\\*a\\* \\q &amp; &#65; &#x42; &nope; &copy"), S("*a* \\q & A B &nope; &copy"));
+        ExpectInline(S("&#127881; &#x1F389; &#x10FFFF; &#x110000; &#xD83C;"), S("\U0001F389 \U0001F389 \U0010FFFF &#x110000; &#xD83C;"));
         ExpectReads(S("a  \nb\\\nc \nd"), S("p a<br>\n+p b<br>\n+p c\n+p d"));
         ExpectReads(S("> *a\n> b*"), S(">p <i>a\n>+p b</i>"));
     }
@@ -680,6 +686,7 @@ namespace UnitTests
         ExpectCodec(S("**a*b*c**"), S("**a*b*c**"));
         ExpectCodec(S("**_a_&#98;_c_**"), S("**_a_&#98;_c_**"));
         ExpectCodec(S("**bold!**&#116;wo"), S("**bold!**&#116;wo"));
+        ExpectCodec(S("**Done!**&#127881;"), S("**Done!**&#127881;"));
         ExpectCodec(S("[**a** b](u)"), S("[**a** b](u)"));
         ExpectCodec(S("[a](<my file.md>)"), S("[a](<my file.md>)"));
         ExpectCodec(S("a\\\nb"), S("a  \nb"));
@@ -825,6 +832,12 @@ namespace UnitTests
         ExpectEdit(S("- a"), 1, 1, paste(S("b\n\nc")), S("- ab\n\nc"));
         ExpectEdit(S("bold!two"), 0, 5, bold, S("**bold!**&#116;wo"));
         ExpectEdit(S("```c\nx\n```"), 0, 0, [](Doc* doc) { SetCodeLanguage(doc, 0, S("c++ x"), 5); }, S("```c++\nx\n```"));
+        ExpectEdit(S("```js title=\"a b\" {1,3}\nx\n```"), 0, 0, [](Doc* doc)
+        {
+            SetCodeLanguage(doc, 0, S(""), 0);
+            SetCodeLanguage(doc, 0, S("ts"), 2);
+        }, S("```ts title=\"a b\" {1,3}\nx\n```"));
+        ExpectEdit(S("~~~~js `a`\nx\n~~~\n~~~~"), 0, 0, [](Doc* doc) { InsertText(doc, S("y"), 1); }, S("~~~~js `a`\nyx\n~~~\n~~~~"));
         ExpectEdit(S("a\n\n5. b"), 0, 0, number, S("1. a\n2. b"));
         ExpectEdit(S("a\n\n5. b"), 0, 0, [&](Doc* doc) { number(doc); Undo(doc); }, S("a\n\n5. b"));
         ExpectEdit(S("a\n\nb"), 0, 3, [](Doc* doc) { Expect(!RemoveLink(doc), "nothing to remove across blocks"); }, S("a\n\nb"));

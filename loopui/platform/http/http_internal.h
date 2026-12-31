@@ -14,6 +14,8 @@ namespace Http::Internal
 
     inline constexpr size_t c_maxRequestBytes = 32ull * 1024 * 1024;
 
+    inline constexpr const SChar* c_credentialHeaders[] = { LOOPUI_S("Authorization"), LOOPUI_S("Cookie"), LOOPUI_S("Proxy-Authorization") };
+
     struct PreparedRequest
     {
         const SChar* Verb;
