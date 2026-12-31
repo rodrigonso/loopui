@@ -99,71 +99,85 @@ namespace Image
                    || ::IsEqualGUID(containerFormat, GUID_ContainerFormatPng) || ::IsEqualGUID(containerFormat, GUID_ContainerFormatTiff);
         }
 
-        bool ConfigureColorSource(IWICImagingFactory* factory, IWICBitmapFrameDecode* frame, const Image::DecodeOptions& options,
-            IWICBitmapSource** outSource, ComObject<IWICColorContext>* sourceContext, ComObject<IWICColorContext>* destinationContext,
-            ComObject<IWICColorTransform>* colorTransform, Image::Error* outError, HRESULT* outNativeError)
+        bool IsOutOfMemory(HRESULT hr) { return hr == E_OUTOFMEMORY || hr == HRESULT_FROM_WIN32(ERROR_NOT_ENOUGH_MEMORY); }
+
+        struct ColorPipeline
+        {
+            ComObject<IWICColorContext> Source;
+            ComObject<IWICColorContext> Destination;
+            ComObject<IWICFormatConverter> Converter;
+            ComObject<IWICColorTransform> Transform;
+        };
+
+        WICPixelFormatGUID ColorTransformInputFormat(const WICPixelFormatGUID& format)
+        {
+            struct Conversion
+            {
+                const WICPixelFormatGUID& From;
+                const WICPixelFormatGUID& To;
+            };
+            const Conversion conversions[] = {
+                { GUID_WICPixelFormat1bppIndexed, GUID_WICPixelFormat32bppBGRA },
+                { GUID_WICPixelFormat2bppIndexed, GUID_WICPixelFormat32bppBGRA },
+                { GUID_WICPixelFormat4bppIndexed, GUID_WICPixelFormat32bppBGRA },
+                { GUID_WICPixelFormat8bppIndexed, GUID_WICPixelFormat32bppBGRA },
+                { GUID_WICPixelFormatBlackWhite, GUID_WICPixelFormat8bppGray },
+                { GUID_WICPixelFormat2bppGray, GUID_WICPixelFormat8bppGray },
+                { GUID_WICPixelFormat4bppGray, GUID_WICPixelFormat8bppGray },
+                { GUID_WICPixelFormat48bppRGB, GUID_WICPixelFormat48bppBGR },
+            };
+            for (const Conversion& conversion : conversions)
+            {
+                if (::IsEqualGUID(format, conversion.From)) return conversion.To;
+            }
+            return format;
+        }
+
+        HRESULT InitializeConverter(IWICFormatConverter* converter, IWICBitmapSource* source, const WICPixelFormatGUID& format)
+        {
+            return converter->Initialize(source, format, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom);
+        }
+
+        HRESULT ConfigureColorSource(IWICImagingFactory* factory, IWICBitmapFrameDecode* frame, ColorPipeline* color,
+            IWICBitmapSource** outSource)
         {
             *outSource = frame;
-            if (!options.ManageColor) return true;
 
             UINT contextCount = 0;
             HRESULT hr = frame->GetColorContexts(0, nullptr, &contextCount);
-            if (hr == WINCODEC_ERR_UNSUPPORTEDOPERATION) return true;
-            if (FAILED(hr))
-            {
-                *outError = Image::Error::ColorProfileFailed;
-                *outNativeError = hr;
-                return false;
-            }
-            if (contextCount == 0) return true;
+            if (IsOutOfMemory(hr)) return hr;
+            if (FAILED(hr) || contextCount == 0) return S_OK;
 
-            hr = factory->CreateColorContext(sourceContext->Out());
-            if (FAILED(hr))
-            {
-                *outError = Image::Error::ColorProfileFailed;
-                *outNativeError = hr;
-                return false;
-            }
+            WICPixelFormatGUID frameFormat = {};
+            hr = frame->GetPixelFormat(&frameFormat);
+            if (SUCCEEDED(hr)) hr = factory->CreateColorContext(color->Source.Out());
+            if (SUCCEEDED(hr)) hr = factory->CreateColorContext(color->Destination.Out());
+            if (SUCCEEDED(hr)) hr = color->Destination->InitializeFromExifColorSpace(1);
+            if (SUCCEEDED(hr)) hr = factory->CreateFormatConverter(color->Converter.Out());
+            if (SUCCEEDED(hr)) hr = factory->CreateColorTransformer(color->Transform.Out());
+            if (FAILED(hr)) return hr;
 
-            IWICColorContext* contexts[1] = { sourceContext->Get() };
+            IWICColorContext* context = color->Source.Get();
             UINT actualCount = 0;
-            hr = frame->GetColorContexts(1, contexts, &actualCount);
-            if (FAILED(hr) || actualCount == 0)
+            hr = frame->GetColorContexts(1, &context, &actualCount);
+            if (SUCCEEDED(hr) && actualCount == 0) return S_OK;
+
+            IWICBitmapSource* input = frame;
+            const WICPixelFormatGUID inputFormat = ColorTransformInputFormat(frameFormat);
+            if (SUCCEEDED(hr) && !::IsEqualGUID(inputFormat, frameFormat))
             {
-                *outError = Image::Error::ColorProfileFailed;
-                *outNativeError = FAILED(hr) ? hr : E_FAIL;
-                return false;
+                hr = InitializeConverter(color->Converter.Get(), frame, inputFormat);
+                input = color->Converter.Get();
             }
 
-            hr = factory->CreateColorContext(destinationContext->Out());
             if (SUCCEEDED(hr))
             {
-                hr = destinationContext->Get()->InitializeFromExifColorSpace(1);
+                hr = color->Transform->Initialize(input, context, color->Destination.Get(), GUID_WICPixelFormat32bppBGRA);
             }
 
-            if (FAILED(hr))
-            {
-                *outError = Image::Error::ColorProfileFailed;
-                *outNativeError = hr;
-                return false;
-            }
-
-            hr = factory->CreateColorTransformer(colorTransform->Out());
-            if (SUCCEEDED(hr))
-            {
-                hr =
-                    colorTransform->Get()->Initialize(frame, sourceContext->Get(), destinationContext->Get(), GUID_WICPixelFormat32bppBGRA);
-            }
-
-            if (FAILED(hr))
-            {
-                *outError = Image::Error::ColorProfileFailed;
-                *outNativeError = hr;
-                return false;
-            }
-
-            *outSource = colorTransform->Get();
-            return true;
+            if (IsOutOfMemory(hr)) return hr;
+            if (SUCCEEDED(hr)) *outSource = color->Transform.Get();
+            return S_OK;
         }
 
         bool DecodeEncoded(const byte* encodedBytes, u32 encodedByteCount, const Image::DecodeOptions& options, Pixels* outImage,
@@ -280,21 +294,30 @@ namespace Image
             }
 
             IWICBitmapSource* source = frame.Get();
-            ComObject<IWICColorContext> sourceContext;
-            ComObject<IWICColorContext> destinationContext;
-            ComObject<IWICColorTransform> colorTransform;
-            if (!ConfigureColorSource(factory.Get(), frame.Get(), options, &source, &sourceContext, &destinationContext, &colorTransform,
-                    outError, outNativeError))
+            ColorPipeline color;
+            if (options.ManageColor)
             {
-                return false;
+                hr = ConfigureColorSource(factory.Get(), frame.Get(), &color, &source);
+                if (FAILED(hr))
+                {
+                    *outError = Image::Error::ColorProfileFailed;
+                    *outNativeError = hr;
+                    return false;
+                }
             }
 
+            ComObject<IWICBitmap> profileFree;
             ComObject<IWICFormatConverter> converter;
             hr = factory->CreateFormatConverter(converter.Out());
             if (SUCCEEDED(hr))
             {
-                hr = converter->Initialize(source, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0.0,
-                    WICBitmapPaletteTypeCustom);
+                hr = InitializeConverter(converter.Get(), source, GUID_WICPixelFormat32bppPBGRA);
+                if (FAILED(hr) && !IsOutOfMemory(hr) && source == frame.Get())
+                {
+                    hr = factory->CreateBitmapFromSource(source, WICBitmapCacheOnLoad, profileFree.Out());
+                    if (SUCCEEDED(hr)) hr = factory->CreateFormatConverter(converter.Out());
+                    if (SUCCEEDED(hr)) hr = InitializeConverter(converter.Get(), profileFree.Get(), GUID_WICPixelFormat32bppPBGRA);
+                }
             }
 
             if (FAILED(hr))
