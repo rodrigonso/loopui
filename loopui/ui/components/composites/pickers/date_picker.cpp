@@ -32,6 +32,9 @@ namespace UI::DatePicker
     {
         Overlay::FlyoutState Core = {};
         Calendar::State* Calendar = nullptr;
+        Calendar::DateRange Original = {};
+        u8 NeedsSeed : 1 = false;
+        u8 CanRevert : 1 = false;
     };
 
     namespace
@@ -42,6 +45,27 @@ namespace UI::DatePicker
             if (Calendar::IsValid(options._Min) && Calendar::Compare(start, options._Min) < 0) start = options._Min;
             if (Calendar::IsValid(options._Max) && Calendar::Compare(start, options._Max) > 0) start = options._Max;
             Calendar::SetCursor(state->Calendar, start);
+        }
+
+        bool IsHalfPicked(Calendar::DateRange range) { return Calendar::IsValid(range.Start) && !Calendar::IsValid(range.End); }
+
+        void SeedOriginal(State*, Calendar::Date) {}
+        void SeedOriginal(State* state, Calendar::DateRange value)
+        {
+            if (!IsOpen(state) || !state->NeedsSeed) return;
+            if (!state->CanRevert || !IsHalfPicked(value)) state->Original = value;
+            state->NeedsSeed = false;
+            state->CanRevert = true;
+        }
+
+        bool RevertHalfPicked(State*, Calendar::Date*) { return false; }
+        bool RevertHalfPicked(State* state, Calendar::DateRange* chosen)
+        {
+            if (!state->CanRevert || Overlay::IsShowing(&state->Core)) return false;
+            state->CanRevert = false;
+            if (!IsHalfPicked(*chosen)) return false;
+            *chosen = state->Original;
+            return true;
         }
     }
 
@@ -90,6 +114,7 @@ namespace UI::DatePicker
     {
         if (!state || Overlay::IsShowing(&state->Core)) return;
         Overlay::Open(&state->Core);
+        state->NeedsSeed = true;
         Calendar::RequestFocus(state->Calendar);
     }
 
@@ -102,13 +127,14 @@ namespace UI::DatePicker
     namespace
     {
         template <typename TResult, typename TValue, typename FormatFn, typename FlyoutFn>
-        TResult BuildPicker(const SChar* id, State* state, TValue chosen, Calendar::Date anchor, bool hasValue, f32 defaultWidthEm,
+        TResult BuildPicker(const SChar* id, State* state, TValue value, Calendar::Date anchor, bool hasValue, f32 defaultWidthEm,
             const Options& options, FormatFn formatTrigger, FlyoutFn buildCalendar)
         {
             S_FAIL_IF(!id || !id[0]);
             S_FAIL_IF(!state);
 
             const ComponentSize size = EffectiveComponentSize(options._Size);
+            TValue chosen = value;
             bool changed = false;
             bool committed = false;
 
@@ -135,6 +161,8 @@ namespace UI::DatePicker
                 Open(state);
                 SeedCalendarCursor(state, anchor, options);
             }
+            SeedOriginal(state, value);
+            const bool closing = Overlay::IsClosing(&state->Core);
             if (PickerCore::TakeClear(triggerResult, options._Required, hasValue))
             {
                 chosen = {};
@@ -145,12 +173,22 @@ namespace UI::DatePicker
             bool commitPick = false;
             if (Overlay::AcceptsContent(&state->Core))
             {
-                buildCalendar(Overlay::SuffixedID(id, S("_calendar")), state->Calendar, &chosen, size, &changed, &commitPick);
+                TValue picked = chosen;
+                bool pickedAny = false;
+                bool complete = false;
+                buildCalendar(Overlay::SuffixedID(id, S("_calendar")), state->Calendar, &picked, size, &pickedAny, &complete);
+                if (pickedAny && !closing)
+                {
+                    chosen = picked;
+                    changed = true;
+                    commitPick = complete;
+                }
             }
             const PickerCore::Ending ending = PickerCore::ResolveEnding(&state->Core, toggle, commitPick);
             if (ending == PickerCore::Ending::Commit) committed = true;
             if (ending != PickerCore::Ending::None) Close(state);
             Overlay::EndFlyout(&state->Core);
+            if (RevertHalfPicked(state, &chosen)) changed = chosen != value;
 
             return PickerCore::FinishResult<TResult>(trigger, triggerResult, chosen, changed, committed, IsOpen(state), options._Status);
         }

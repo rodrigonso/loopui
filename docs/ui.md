@@ -42,8 +42,8 @@ const auto result = UI::ListView::End(list);
 
 Behaviour shared by families:
 
-- **Pickers** report edits in `Changed` and finish with `Committed`. Escape reverts. Delete clears a date
-  or time unless it is `Required()`.
+- **Pickers** report edits in `Changed` and finish with `Committed`. Escape reverts. A date range
+  closed before its end is picked also reverts. Delete clears a date or time unless it is `Required()`.
 - **Overlays** go after the content they float over. Open a flyout inside the `Modal` or `Sheet` it belongs
   to, or it appears behind. Custom ones can use `UI::Overlay`.
 - **Collections** build only `FirstVisibleRow(state)..LastVisibleRow(state)`. The app sorts and

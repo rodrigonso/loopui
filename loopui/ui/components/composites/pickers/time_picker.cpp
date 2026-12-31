@@ -108,7 +108,6 @@ namespace UI::TimePicker
         Overlay::Open(&state->Core);
         state->NeedsSeed = true;
         state->Keyed = false;
-        state->Touched = false;
         state->FocusColumn = 0;
         for (u32 column = 0; column < c_columnCount; column++) state->Reveal[column] = true;
     }
@@ -415,11 +414,13 @@ namespace UI::TimePicker
             if (IsOpen(state) && state->NeedsSeed)
             {
                 const TimeOfDay now = Now();
-                state->Original = value;
+                if (!state->Touched) state->Original = value;
                 state->Pending = hasValue ? value : TimeOfDay{ now.Hour, (u8)(now.Minute - now.Minute % clock.MinuteStep) };
                 state->NeedsSeed = false;
             }
 
+            const bool closing = Overlay::IsClosing(&state->Core);
+            const bool abandoned = closing && state->Touched;
             TimeOfDay chosen = value;
             bool changed = false;
             bool committed = false;
@@ -434,13 +435,18 @@ namespace UI::TimePicker
             const Element& flyout = PickerCore::BeginFlyout(id, &state->Core, params, size, Theme::Spacing::XS);
             Outcome outcome = {};
             if (Overlay::AcceptsContent(&state->Core)) outcome = BuildContent(state, clock, size, Chrome::ContentRadius(flyout));
+            if (closing)
+            {
+                outcome = {};
+                state->Touched = false;
+            }
 
             if (state->Touched && state->Pending != chosen)
             {
                 chosen = state->Pending;
                 changed = true;
             }
-            switch (PickerCore::ResolveEnding(&state->Core, toggle, outcome.Commit, outcome.Cancel))
+            switch (PickerCore::ResolveEnding(&state->Core, abandoned ? PickerCore::Toggle::Closed : toggle, outcome.Commit, outcome.Cancel))
             {
             case PickerCore::Ending::Commit:
                 if (state->Pending != value)
