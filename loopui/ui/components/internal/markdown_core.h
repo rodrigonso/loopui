@@ -236,12 +236,28 @@ namespace UI::MarkdownCore
             TextStyle Style = {};
         };
 
+        namespace CharOrigin
+        {
+            inline constexpr u32 None = UINT32_MAX;
+            inline constexpr u32 Restyled = 1u << 31;
+            inline constexpr u32 Opaque = 1u << 30;
+            inline constexpr u32 Coded = 1u << 29;
+            inline constexpr u32 Offset = Coded - 1;
+        }
+
         struct RichText
         {
             const SChar* Text = LOOPUI_S("");
             u32 Length = 0;
             const Span* Spans = nullptr;
             u32 SpanCount = 0;
+            const u32* Origins = nullptr;
+        };
+
+        struct CellOrigin
+        {
+            TextRange Text = {};
+            u32 Length = 0;
         };
 
         struct TableData
@@ -250,6 +266,7 @@ namespace UI::MarkdownCore
             u32 RowCount = 0;
             Align Aligns[MaxColumns] = {};
             const RichText* Cells = nullptr;
+            const CellOrigin* Origins = nullptr;
 
             const RichText& Cell(u32 row, u32 col) const { return Cells[row * ColumnCount + col]; }
         };
@@ -264,6 +281,7 @@ namespace UI::MarkdownCore
         {
             TextView Url = {};
             TextView Title = {};
+            TextView Label = {};
         };
 
         struct Nesting
@@ -284,6 +302,47 @@ namespace UI::MarkdownCore
         };
         static_assert(MaxDepth <= 8);
 
+        struct InlineOrigin
+        {
+            u32 Start = 0;
+            u32 End = 0;
+            u32 First = 0;
+            u32 Count = 0;
+            TextStyle Outer = {};
+            InlineKind Kind = InlineKind::Emphasis;
+            bool Reference = false;
+            bool Bare = false;
+        };
+
+        struct BlockOrigin
+        {
+            u32 Start = 0;
+            u32 TextStart = 0;
+            u32 TextEnd = 0;
+            u32 End = 0;
+            u32 Length = 0;
+            u32 Number = 1;
+            Nesting Path = {};
+            u8 Indents[MaxDepth] = {};
+            NodeKind Kind = NodeKind::Paragraph;
+            u8 Level = 0;
+            SChar Fence = 0;
+            u8 FenceLength = 0;
+            u8 Checked : 1 = false;
+            u8 Parenthesis : 1 = false;
+            u8 Setext : 1 = false;
+            u8 Patchable : 1 = false;
+            u8 Leads : 1 = false;
+            u8 Follows : 1 = false;
+            u8 Open : 1 = false;
+        };
+
+        struct DefinitionOrigin
+        {
+            u64 Label = 0;
+            TextRange Text = {};
+        };
+
         struct Block
         {
             u32 Id = 0;
@@ -293,6 +352,7 @@ namespace UI::MarkdownCore
             Nesting Path = {};
             u8 Checked : 1 = false;
             u8 Parenthesis : 1 = false;
+            SChar Bullet = u'-';
             u32 StartNumber = 1;
             u32 Number = 1;
             RichText Content = {};
@@ -300,6 +360,9 @@ namespace UI::MarkdownCore
             Resource Image = {};
             TextView ImageAlt = {};
             TableData Table = {};
+            u32 Origin = UINT32_MAX;
+            mutable u8 Escaping = 0;
+            mutable u64 EscapingRevision = 0;
 
             TextView Language() const { return { Info.Data, LanguageLength(Info.Data, Info.Length) }; }
         };
@@ -367,6 +430,14 @@ namespace UI::MarkdownCore
             SArena* LayoutArena = nullptr;
             SArray<Block> Blocks = {};
             SArray<Resource> Resources = {};
+            SArray<SChar> Source = {};
+            u32 SourceLength = 0;
+            u32 FrontMatterEnd = 0;
+            bool CrlfEndings = false;
+            bool Fragment = false;
+            SArray<BlockOrigin> Origins = {};
+            SArray<InlineOrigin> Inlines = {};
+            SArray<DefinitionOrigin> Definitions = {};
             u32 NextBlockId = 1;
             u64 Revision = 0;
             size_t LiveDataBytes = 0;

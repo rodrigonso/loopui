@@ -1,6 +1,7 @@
 #include "tests/unit/support.h"
 #include "loopui/core/perf_internal.h"
 #include "loopui/ui/components/internal/markdown_core.h"
+#include <initializer_list>
 
 namespace UnitTests
 {
@@ -382,6 +383,74 @@ namespace UnitTests
             return z;
         }
 
+        const SChar* Normalized(const Wysiwyg::Doc* doc)
+        {
+            Wysiwyg::Doc plain = *doc;
+            plain.Source = {};
+            plain.SourceLength = 0;
+            plain.FrontMatterEnd = 0;
+            plain.CrlfEndings = false;
+            plain.Origins = {};
+            plain.Inlines = {};
+            plain.Definitions = {};
+            return SerializeToArena(&plain);
+        }
+
+        u32 EndOf(const SChar* text, u32 length, const SChar* word)
+        {
+            const u32 size = SStr_Length(word);
+            for (u32 at = 0; at + size <= length; ++at)
+                if (SStr_EqualsCounted(text + at, size, word, size)) return at + size;
+            Expect(false, "the word is in the text");
+            return 0;
+        }
+
+        Wysiwyg::Pos EndOf(const Wysiwyg::Doc& doc, const SChar* word)
+        {
+            const SString text = Wysiwyg::PlainText(doc, g_arena);
+            return Wysiwyg::OffsetToPos(doc, EndOf(text.Data->Base, SString_Length(text), word));
+        }
+
+        void ExpectTyping(const SChar* source, std::initializer_list<const SChar*> words)
+        {
+            Wysiwyg::Doc doc = {};
+            Wysiwyg::Init(&doc);
+            Wysiwyg::Parse(&doc, source, SStr_Length(source));
+            const SChar* expected = source;
+            for (const SChar* word : words)
+            {
+                const Wysiwyg::Pos caret = EndOf(doc, word);
+                doc.Sel = { caret, caret };
+                Wysiwyg::InsertText(&doc, S("x"), 1);
+
+                const u32 length = SStr_Length(expected);
+                const u32 at = EndOf(expected, length, word);
+                SChar* typed = SArena_PushArray<SChar>(g_arena, length + 2);
+                memcpy(typed, expected, at * sizeof(SChar));
+                typed[at] = u'x';
+                memcpy(typed + at + 1, expected + at, (length - at) * sizeof(SChar));
+                expected = typed;
+                ExpectText(SerializeToArena(&doc), expected);
+            }
+            while (Wysiwyg::Undo(&doc)) {}
+            ExpectText(SerializeToArena(&doc), source);
+            while (Wysiwyg::Redo(&doc)) {}
+            ExpectText(SerializeToArena(&doc), expected);
+            Wysiwyg::Release(&doc);
+        }
+
+        const SChar* WithCrlf(const SChar* text)
+        {
+            SArray<SChar> out = SArray_Make<SChar>(g_arena);
+            for (; *text; ++text)
+            {
+                if (*text == u'\n') SArray_Push(&out, u'\r');
+                SArray_Push(&out, *text);
+            }
+            SArray_Push(&out, u'\0');
+            return out.Data;
+        }
+
         template <typename EditT>
         void ExpectEdit(const SChar* source, u32 anchor, u32 focus, EditT&& edit, const SChar* expected)
         {
@@ -418,7 +487,14 @@ namespace UnitTests
 
         void ExpectCodec(const SChar* source, const SChar* expected)
         {
-            ExpectEdit(source, 0, 0, [](Wysiwyg::Doc*) {}, expected);
+            Wysiwyg::Doc doc = {};
+            Wysiwyg::Init(&doc);
+            for (const SChar* text : { source, expected })
+            {
+                Wysiwyg::Parse(&doc, text, SStr_Length(text));
+                ExpectText(Normalized(&doc), expected);
+            }
+            Wysiwyg::Release(&doc);
         }
     }
 
@@ -489,12 +565,12 @@ namespace UnitTests
         Wysiwyg::Doc doc = {};
         Wysiwyg::Init(&doc);
         Wysiwyg::Parse(&doc, source, SStr_Length(source));
-        const SChar* first = SerializeToArena(&doc);
+        const SChar* first = Normalized(&doc);
 
         Wysiwyg::Doc reparsed = {};
         Wysiwyg::Init(&reparsed);
         Wysiwyg::Parse(&reparsed, first, SStr_Length(first));
-        const SChar* second = SerializeToArena(&reparsed);
+        const SChar* second = Normalized(&reparsed);
 
         ExpectText(second, first);
         Expect(doc.Blocks.Count == reparsed.Blocks.Count, "round-trip preserves block count");
@@ -758,7 +834,7 @@ namespace UnitTests
         const auto enter = [](Doc* doc) { InsertNewline(doc, false); };
         const auto type = [](Doc* doc) { InsertText(doc, S("x"), 1); };
         const auto outdent = [](Doc* doc) { Indent(doc, false); };
-        ExpectEdit(S("1. a\n\n   > b\n2. c"), 3, 3, type, S("1. a\n\n   > bx\n\n2. c"));
+        ExpectEdit(S("1. a\n\n   > b\n2. c"), 3, 3, type, S("1. a\n\n   > bx\n2. c"));
         ExpectEdit(S("1. a\n\n   b\n2. c"), 2, 2, quote, S("1. a\n\n   > b\n\n2. c"));
         ExpectEdit(S("1. a\n\n   > b\n2. c"), 2, 2, quote, S("1. a\n\n   b\n\n2. c"));
         ExpectEdit(S("- a\n  - b\n  - c\n- d"), 2, 5, quote, S("- a\n  > - b\n  > - c\n\n- d"));
@@ -770,7 +846,7 @@ namespace UnitTests
         ExpectEdit(S("- a\n  > - b"), 2, 2, outdent, S("- a\n  > - b"));
         ExpectEdit(S("- a\n  > - b"), 2, 2, [](Doc* doc) { SetHeading(doc, 2); }, S("- a\n\n  > ## b"));
         ExpectEdit(S("- - - - - - - - a"), 14, 14, [](Doc* doc) { Expect(!ToggleBlock(doc, NodeKind::Paragraph, true) && !Indent(doc, true), "nesting stops at the deepest level"); },
-            S("- \n  - \n    - \n      - \n        - \n          - \n            - \n              - a"));
+            S("- - - - - - - - a"));
     }
 
     void Markdown_WysiwygHtml_SurvivesEdits()
@@ -838,7 +914,7 @@ namespace UnitTests
             SetCodeLanguage(doc, 0, S("ts"), 2);
         }, S("```ts title=\"a b\" {1,3}\nx\n```"));
         ExpectEdit(S("~~~~js `a`\nx\n~~~\n~~~~"), 0, 0, [](Doc* doc) { InsertText(doc, S("y"), 1); }, S("~~~~js `a`\nyx\n~~~\n~~~~"));
-        ExpectEdit(S("a\n\n5. b"), 0, 0, number, S("1. a\n2. b"));
+        ExpectEdit(S("a\n\n5. b"), 0, 0, number, S("1. a\n\n5. b"));
         ExpectEdit(S("a\n\n5. b"), 0, 0, [&](Doc* doc) { number(doc); Undo(doc); }, S("a\n\n5. b"));
         ExpectEdit(S("a\n\nb"), 0, 3, [](Doc* doc) { Expect(!RemoveLink(doc), "nothing to remove across blocks"); }, S("a\n\nb"));
         const auto enter = [](Doc* doc) { InsertNewline(doc, false); };
@@ -846,10 +922,138 @@ namespace UnitTests
         ExpectEdit(S("1. a\n\n   b\n\n2. c"), 3, 3, [&](Doc* doc) { enter(doc); enter(doc); }, S("1. a\n\n   b\n\n&nbsp;\n\n2. c"));
         ExpectEdit(S("1. a\n2. b"), 1, 1, [&](Doc* doc) { enter(doc); enter(doc); }, S("1. a\n\n&nbsp;\n\n2. b"));
         ExpectEdit(S("1. a\n2. b\n\n> 1. c"), 0, 0, [](Doc* doc) { InsertText(doc, S("x"), 1); }, S("1. xa\n2. b\n\n> 1. c"));
-        ExpectEdit(S("| a\\\\\\|b |\n| --- |"), 0, 4, [](Doc* doc) { ToggleMark(doc, Mark::Code); }, S("| a\\\\\\|b |\n| --- |\n|  |"));
+        ExpectEdit(S("| a\\\\\\|b |\n| --- |"), 0, 4, [](Doc* doc) { ToggleMark(doc, Mark::Code); }, S("| a\\\\\\|b |\n| --- |"));
         ExpectEdit(S("- a\n\n  b"), 0, 1, [](Doc* doc) { Delete(doc, false); }, S("- &nbsp;\n\n  b"));
         ExpectEdit(S("- a\n\n  b"), 2, 2, [](Doc* doc) { Delete(doc, false); }, S("- a\n\nb"));
         ExpectEdit(S("a"), 0, 0, [](Doc* doc) { Expect(!Delete(doc, false) && !CanUndo(*doc), "deleting nothing leaves no undo step"); }, S("a"));
+    }
+
+    void Markdown_WysiwygTyping_KeepsUntouchedSource()
+    {
+        const SChar* mixed = S(
+            "---\ntitle: Hello\ntags: [a, b]\n---\n\n"
+            "Setext title\n============\n\n"
+            "Soft\nwrapped [ref][id], https://example.com and $a_b*c$.[^1] See [[wiki]].\n\n\n"
+            "> [!NOTE]\n> Keep *this*\n> apart.\n\n"
+            "    indented\n\n"
+            "- loose\n\n- list\n\n"
+            "* star\n* next\n\n"
+            "1. first\n1. second\n1. third\n\n"
+            "| Name | b |\n|---|:-:|\n| `c` | yes |\n\n"
+            "[id]: https://example.com \"T\"\n[unused]: <u>\n\n"
+            "[^1]: https://example.com\n[^2]: Prose *note*.\n\n"
+            "last\n");
+        const SChar* nested = S(
+            "- one\n\n  > quo*ted*\n  > text\n\n  ```js\n  code\n  ```\n-  wide\n   more\n\n"
+            "> lead\nlazy\n>\n> > deep\n\n"
+            "|name|size|\n|-|:-|\n|cell||\n");
+        for (const SChar* source : { mixed, WithCrlf(mixed) })
+            ExpectTyping(source, { S("last"), S("Setext title"), S("wrapped"), S("this"), S("loose"), S("star"), S("third"), S("yes"), S("Name"), S("note") });
+        for (const SChar* source : { nested, WithCrlf(nested) })
+            ExpectTyping(source, { S("one"), S("ted"), S("text"), S("code"), S("wide"), S("more"), S("lead"), S("lazy"), S("deep"), S("name"), S("cell") });
+        ExpectTyping(S("above\n~~~~\ncode\n~~~~\nbelow"), { S("code"), S("below") });
+    }
+
+    void Markdown_WysiwygBlockEdits_KeepUntouchedSource()
+    {
+        using namespace Wysiwyg;
+        const auto cut = [](Doc* doc, const SChar* from, const SChar* to)
+        {
+            doc->Sel = { EndOf(*doc, from), EndOf(*doc, to) };
+            Delete(doc, false);
+        };
+
+        ExpectEdit(S("* a\n* b\n\n\nOne\ntwo three\n***\nUnder\n---\n\n1) c\n1) d\n"), 11, 11,
+            [](Doc* doc) { InsertNewline(doc, false); },
+            S("* a\n* b\n\n\nOne\ntwo\n\nthree\n\n***\nUnder\n---\n\n1) c\n1) d\n"));
+        ExpectEdit(S("Soft\none.\n\n\nTwo_a\nthree\n\n- a\n\n- b\n"), 10, 10,
+            [](Doc* doc) { Delete(doc, false); },
+            S("Soft\none.Two_a\nthree\n\n- a\n\n- b\n"));
+        ExpectEdit(S("a\nb\n\n\n* c\n\n* d\n"), 3, 3,
+            [](Doc* doc) { InsertNewline(doc, false); InsertText(doc, S("new"), 3); },
+            S("a\nb\n\nnew\n\n\n* c\n\n* d\n"));
+        ExpectEdit(S("* a\n* b\n"), 1, 1,
+            [](Doc* doc) { InsertNewline(doc, false); InsertText(doc, S("n"), 1); },
+            S("* a\n* n\n* b\n"));
+        ExpectEdit(S("One\n\n\nGone\n===\n\n***\n\nlast_one\n"), 0, 0,
+            [&](Doc* doc) { cut(doc, S("One"), S("Gone")); },
+            S("One\n\n***\n\nlast_one\n"));
+        ExpectEdit(S("[a] b\n\n[a]: u\n\nGone\n\nlast\n"), 0, 0,
+            [&](Doc* doc) { cut(doc, S("b"), S("Gone")); },
+            S("[a] b\n\nlast\n\n[a]: u\n"));
+        ExpectEdit(S("One\n\n\n* a\n* b\n"), 3, 3,
+            [](Doc* doc) { PasteText(doc, S("x\n\n> y"), 6); },
+            S("Onex\n\n> y\n\n\n* a\n* b\n"));
+        ExpectEdit(S("One\ntwo\r\n\r\n* a"), 0, 0,
+            [](Doc* doc) { InsertNewline(doc, false); Undo(doc); },
+            S("One\ntwo\r\n\r\n* a"));
+        ExpectEdit(S("a\r\n\r\n1. b\r\n1. c\r\n"), 1, 1,
+            [](Doc* doc) { InsertNewline(doc, false); InsertText(doc, S("new"), 3); },
+            S("a\r\n\r\nnew\r\n\r\n1. b\r\n1. c\r\n"));
+    }
+
+    void Markdown_WysiwygEditedBlock_KeepsSyntaxItDoesNotKnow()
+    {
+        using namespace Wysiwyg;
+        const auto add = [](const SChar* word, const SChar* text)
+        {
+            return [word, text](Doc* doc)
+            {
+                const Pos caret = EndOf(*doc, word);
+                doc->Sel = { caret, caret };
+                InsertText(doc, text, SStr_Length(text), false);
+            };
+        };
+        ExpectEdit(S("Text[^1] and [!NOTE] [[wiki|name]] $a_b*c$ end"), 0, 0, add(S("end"), S("x")), S("Text[^1] and [!NOTE] [[wiki|name]] $a_b*c$ endx"));
+        ExpectEdit(S("[^1]: note *text*"), 0, 0, add(S("note"), S("s")), S("[^1]: notes *text*"));
+        ExpectEdit(S("a \\_ &copy; b\\\nc"), 0, 0, add(S("c"), S("x")), S("a \\_ &copy; b\\\ncx"));
+        ExpectEdit(S("$a_b$ end"), 0, 0, add(S("end"), S("[b]*")), S("$a_b$ end\\[b\\]\\*"));
+        ExpectEdit(S("[a] b"), 0, 0, add(S("[a]"), S("(u)")), S("[a]\\(u) b"));
+        ExpectEdit(S("2 * 3 * 4"), 3, 4, [](Doc* doc)
+        {
+            Delete(doc, false);
+            doc->Sel = { OffsetToPos(*doc, 4), OffsetToPos(*doc, 5) };
+            Delete(doc, false);
+        }, S("2 \\*3\\* 4"));
+
+        const SChar* links = S("See [the docs][d] and [d].\n\n[d]: https://example.com \"T\"");
+        ExpectEdit(links, 0, 0, add(S("See"), S("x")), S("Seex [the docs][d] and [d].\n\n[d]: https://example.com \"T\""));
+        ExpectEdit(links, 0, 0, add(S("the"), S("x")), S("See [thex docs][d] and [d].\n\n[d]: https://example.com \"T\""));
+        ExpectEdit(links, 0, 0, add(S("and d"), S("x")), S("See [the docs][d] and [dx][d].\n\n[d]: https://example.com \"T\""));
+        ExpectEdit(S("ab"), 1, 1, [](Doc* doc) { PasteText(doc, S("$x_y$"), 5); }, S("a$x_y$b"));
+    }
+
+    void Markdown_WysiwygFrontMatter_StaysOutsideTheText()
+    {
+        using namespace Wysiwyg;
+        const auto type = [](Doc* doc) { InsertText(doc, S("x"), 1); };
+        ExpectEdit(S("---\ntitle: a\n---\nBody"), 0, 0, type, S("---\ntitle: a\n---\nxBody"));
+        ExpectEdit(S("---\ntitle: a\n---\nBody"), 0, 4, [](Doc* doc) { Delete(doc, false); }, S("---\ntitle: a\n---\n"));
+        ExpectEdit(S("---\ntitle: a\n---\n"), 0, 0, type, S("---\ntitle: a\n---\n\nx"));
+
+        for (const SChar* source : { S("---\n\nAbout: a\n\n---\n"), S("---\nAbout\n---\n") })
+        {
+            Doc doc = {};
+            Init(&doc);
+            Parse(&doc, source, SStr_Length(source));
+            Expect(doc.Blocks.Data[0].Kind == NodeKind::Rule, "a rule above text starts no front matter");
+            Release(&doc);
+            ExpectTyping(source, { S("About") });
+        }
+    }
+
+    void Markdown_WysiwygSelectionDelete_KeepsTheRestOfTables()
+    {
+        using namespace Wysiwyg;
+        const auto erase = [](Doc* doc) { Delete(doc, false); };
+        const SChar* below = S("One two\n\n| a | b |\n|---|:-:|\n| c1 | d1 |\n");
+        ExpectEdit(below, 3, 8, erase, S("One\n\n| a | b |\n|---|:-:|\n| c1 | d1 |\n"));
+        ExpectEdit(below, 3, 9, erase, S("One\n\n|  | b |\n|---|:-:|\n| c1 | d1 |\n"));
+        ExpectEdit(below, 3, 13, erase, S("One\n\n|  |  |\n|---|:-:|\n| 1 | d1 |\n"));
+        ExpectEdit(below, 3, 17, erase, S("One\n"));
+        ExpectEdit(below, 9, 3, [](Doc* doc) { Delete(doc, false); Undo(doc); }, below);
+        ExpectEdit(S("| a | b |\n|---|---|\n| c1 | d1 |\n\nlast words\n"), 8, 15, erase, S("| a | b |\n|---|---|\n| c1 | d |\n\nwords\n"));
+        ExpectEdit(S("| a | b |\n|---|---|\n\n| c | d |\n|---|---|\n"), 3, 5, erase, S("| a | b |\n|---|---|\n\n|  | d |\n|---|---|\n"));
     }
 
     void Markdown_WysiwygRandomEdits_SurviveReloadAndUndo()
@@ -905,8 +1109,8 @@ namespace UnitTests
                 Doc reloaded = {};
                 Init(&reloaded);
                 Parse(&reloaded, saved, SStr_Length(saved));
-                const SChar* again = SerializeToArena(&reloaded);
-                const bool stable = SStr_Compare(WithoutBlanks(saved), WithoutBlanks(again)) == 0;
+                const SChar* again = Normalized(&reloaded);
+                const bool stable = SStr_Compare(WithoutBlanks(Normalized(&doc)), WithoutBlanks(again)) == 0;
                 Release(&reloaded);
                 if (!stable)
                 {
