@@ -28,6 +28,12 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   to keep it on the same rows when they move.
 - Images with an embedded colour profile no longer fail to load on Windows. Palette and 16-bit RGB PNGs show their
   correct colours, and a damaged or mismatched profile is ignored.
+- Editing in `Markdown` WYSIWYG mode no longer rewrites the whole document. Blocks you don't edit keep their exact
+  source, including blank lines, list and heading style, link definitions and line endings.
+- Blocks you edit in `Markdown` WYSIWYG mode keep footnotes, `[!NOTE]` admonitions, `[[wiki]]` links, `$math$`,
+  reference links and soft line breaks.
+- `Markdown` WYSIWYG mode hides YAML front matter and keeps it in the source, instead of turning it into a heading.
+- Deleting a selection that starts or ends inside a table in `Markdown` WYSIWYG mode keeps the rest of the table.
 
 ## [0.8.2] - 2026-12-31
 
