@@ -13,11 +13,11 @@ namespace UI
         {
             DefaultRenderBackground(element);
             const auto& data = element->DataAs<SpinnerResult>();
-            const Rect32 box = element->Geometry.ContentRect;
+            const Physical::Rect box = element->Geometry.ContentRect;
             const f32 w = (f32)(box.Right - box.Left);
             const f32 h = (f32)(box.Bottom - box.Top);
             const f32 diameter = min(w, h);
-            const f32 thickness = data.Thickness > 0.0f ? max(1.0f, data.Thickness) : max(1.25f, diameter * 0.095f);
+            const f32 thickness = data.Thickness > 0.0f ? max(1.0f, ToPhysical(data.Thickness)) : max(ToPhysical(1.25f), diameter * 0.095f);
             const f32 radius = (diameter - thickness) * 0.5f;
             if (radius <= 0.5f) return;
 

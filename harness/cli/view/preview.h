@@ -5,15 +5,13 @@ namespace Harness::Cli::ViewApp
 {
     struct Preview
     {
-        static f32 FitZoom(Size32 frame, Size32 available);
-        Preview(Size32 frame, f32 zoom);
-        void Build(Image::Handle image, Color border, Point32 origin, f32 centerX, f32 centerY) const;
+        static f32 FitZoom(Physical::Size frame, Physical::Size available);
+        Preview(Physical::Size frame, f32 zoom);
+        void Build(Image::Handle image, Color border, Physical::Point origin, f32 centerX, f32 centerY) const;
 
-        u16 BoxWidth;
-        u16 BoxHeight;
+        Physical::Size Box;
 
     private:
-        Size32 Pixels;
         Image::Sampling Sampling;
         u16 Radius;
     };

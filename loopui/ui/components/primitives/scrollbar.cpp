@@ -22,19 +22,19 @@ namespace UI
             return elementID.IsValid() && drag.SourceID == elementID && !drag.Cancelled && (drag.DragID.IsValid() || drag.Released);
         }
 
-        u32 TrackExtent(Rect32 track, bool isHorizontal)
+        u32 TrackExtent(Physical::Rect track, bool isHorizontal)
         {
             return (u32)max(0, isHorizontal ? (track.Right - track.Left) : (track.Bottom - track.Top));
         }
 
-        Rect32 TrackRect(const Element* bar, bool isHorizontal)
+        Physical::Rect TrackRect(const Element* bar, bool isHorizontal)
         {
-            Rect32 track = bar->Geometry.BorderRect;
+            Physical::Rect track = bar->Geometry.BorderRect;
 
             const Element* parent = VisualParentOf(bar);
             if (!parent || !parent->Internal.ClipChildren) return track;
 
-            const Corners clip = InnerClipRadii(parent);
+            const Physical::Corners clip = InnerClipRadii(parent);
 
             if (isHorizontal)
             {
@@ -59,7 +59,7 @@ namespace UI
             if (params.ContentExtent <= 0.0f || params.ViewportExtent <= 0.0f || trackExtent == 0) return geo;
 
             f32 thumbPct = params.ViewportExtent / params.ContentExtent;
-            u32 thumbSize = max((u32)Sp(params.MinThumbDesign), (u32)(thumbPct * (f32)trackExtent));
+            u32 thumbSize = max((u32)ToPhysical(Sp(params.MinThumbDesign)), (u32)(thumbPct * (f32)trackExtent));
 
             geo.ThumbSize = min(thumbSize, trackExtent);
             geo.TrackTravel = trackExtent - geo.ThumbSize;
@@ -70,7 +70,7 @@ namespace UI
             return geo;
         }
 
-        Rect32 AxisThumbRect(Rect32 track, const AxisScrollGeometry& geo, bool isHorizontal)
+        Physical::Rect AxisThumbRect(Physical::Rect track, const AxisScrollGeometry& geo, bool isHorizontal)
         {
             if (isHorizontal)
             {
@@ -89,7 +89,7 @@ namespace UI
             };
         }
 
-        Opt<f32> TrackClickScroll(Rect32 track, const AxisScrollGeometry& geo, bool isHorizontal, Point32 pointer)
+        Opt<f32> TrackClickScroll(Physical::Rect track, const AxisScrollGeometry& geo, bool isHorizontal, Physical::Point pointer)
         {
             const u32 extent = TrackExtent(track, isHorizontal);
             if (!extent || PointInRect(pointer, AxisThumbRect(track, geo, isHorizontal)) || !PointInRect(pointer, track)) return {};
@@ -98,19 +98,19 @@ namespace UI
             return max(0.0f, min((f32)(position - origin) / (f32)extent * geo.MaxScroll, geo.MaxScroll));
         }
 
-        f32 DraggedScroll(const DragState& drag, const AxisScrollGeometry& geo, bool isHorizontal, ScrollOffset offset)
+        f32 DraggedScroll(const DragState& drag, const AxisScrollGeometry& geo, bool isHorizontal, Physical::Offset offset)
         {
-            const Point32 pointer = TransformPoint(drag.Position, offset);
-            const Point32 press = TransformPoint(drag.PressPosition, offset);
+            const Physical::Point pointer = TransformPoint(drag.Position, offset);
+            const Physical::Point press = TransformPoint(drag.PressPosition, offset);
             const i32 delta = isHorizontal ? pointer.X - press.X : pointer.Y - press.Y;
             const f32 scrollDelta = geo.TrackTravel > 0 ? (f32)delta * geo.MaxScroll / (f32)geo.TrackTravel : 0.0f;
             return max(0.0f, min(drag.DragStartValue + scrollDelta, geo.MaxScroll));
         }
 
-        void PaintScrollbarThumb(Element* element, Rect32 thumbRect, bool isHorizontal)
+        void PaintScrollbarThumb(Element* element, Physical::Rect thumbRect, bool isHorizontal)
         {
-            const f32 full = (f32)Sp(ScrollbarWidthDesign);
-            const f32 rest = (f32)Sp(ScrollbarOverlayThinDesign);
+            const f32 full = (f32)ToPhysical(Sp(ScrollbarWidthDesign));
+            const f32 rest = (f32)ToPhysical(Sp(ScrollbarOverlayThinDesign));
             const f32 drawn = rest + (full - rest) * element->State.EngagedT();
 
             const i32 trim = (i32)(full - drawn);
@@ -118,19 +118,19 @@ namespace UI
             else thumbRect.Left += trim;
 
             Color base = Theme::GetColor(Theme::ColorToken::TextSecondary);
-            const u16 cr = min(Theme::ControlRadius(), CapsuleCornerRadius((i32)full - trim));
+            const u16 cr = min(ToPhysical(Theme::ControlRadius()), CapsuleCornerRadius((i32)full - trim));
 
-            Renderer::FillRect(thumbRect, base.WithOpacity(0.4f), cr, cr, cr, cr);
+            Renderer::FillRect(thumbRect, base.WithOpacity(0.4f), cr);
 
             const f32 hotT = element->State.HotT;
             if (hotT > 0.0f)
             {
-                Renderer::FillRect(thumbRect, base.WithOpacity(0.3f).ScaleAlpha(hotT), cr, cr, cr, cr);
+                Renderer::FillRect(thumbRect, base.WithOpacity(0.3f).ScaleAlpha(hotT), cr);
             }
             const f32 activeT = element->State.ActiveT;
             if (activeT > 0.0f)
             {
-                Renderer::FillRect(thumbRect, base.ScaleAlpha(activeT), cr, cr, cr, cr);
+                Renderer::FillRect(thumbRect, base.ScaleAlpha(activeT), cr);
             }
         }
 
@@ -140,7 +140,7 @@ namespace UI
 
             const u16 thickness = Sp(ScrollbarWidthDesign);
             const u16 inset = Sp(ScrollbarOverlayInsetDesign);
-            const i16 corner = crossBar ? (i16)(thickness + inset) : (i16)0;
+            const i32 corner = crossBar ? thickness + inset : 0;
 
             Inset offset = {};
             if (isHorizontal)
@@ -148,12 +148,12 @@ namespace UI
                 offset.Left = 0;
                 offset.Right = corner;
                 offset.Top = InsetAuto;
-                offset.Bottom = (i16)inset;
+                offset.Bottom = inset;
             }
             else
             {
                 offset.Left = InsetAuto;
-                offset.Right = (i16)inset;
+                offset.Right = inset;
                 offset.Top = 0;
                 offset.Bottom = corner;
             }
@@ -178,9 +178,9 @@ namespace UI
         {
             if (isHorizontal)
             {
-                return ContainerParams(content->Geometry.PaddingRect.Right - content->Geometry.PaddingRect.Left, content->Geometry.OverflowSize.Width, content->Scroll.Transform.TranslateX, true);
+                return ContainerParams(content->Geometry.PaddingRect.Right - content->Geometry.PaddingRect.Left, content->Geometry.OverflowSize.Width, content->Scroll.Transform.X, true);
             }
-            return ContainerParams(content->Geometry.PaddingRect.Bottom - content->Geometry.PaddingRect.Top, content->Geometry.OverflowSize.Height, content->Scroll.Transform.TranslateY, false);
+            return ContainerParams(content->Geometry.PaddingRect.Bottom - content->Geometry.PaddingRect.Top, content->Geometry.OverflowSize.Height, content->Scroll.Transform.Y, false);
         }
 
         void RenderContainerScrollbar(Element* element)
@@ -193,7 +193,7 @@ namespace UI
             const ScrollbarParams params = ContainerParams(content, isHorizontal);
             if (params.ContentExtent <= params.ViewportExtent) return;
 
-            const Rect32 track = TrackRect(element, isHorizontal);
+            const Physical::Rect track = TrackRect(element, isHorizontal);
             const AxisScrollGeometry geo = ComputeAxisGeometry(params, TrackExtent(track, isHorizontal));
             if (geo.ThumbSize == 0) return;
 
@@ -243,8 +243,8 @@ namespace UI
             const ScrollbarParams params = ContainerParams(contentElement, isHorizontal);
             if (params.ContentExtent > params.ViewportExtent)
             {
-                const Rect32 track = TrackRect(source, isHorizontal);
-                const ScrollOffset offset = source->Geometry.CumulativeScrollTransform;
+                const Physical::Rect track = TrackRect(source, isHorizontal);
+                const Physical::Offset offset = source->Geometry.CumulativeScrollTransform;
                 const AxisScrollGeometry geo = ComputeAxisGeometry(params, TrackExtent(track, isHorizontal));
 
                 DragState drag = GetDragState(source->ID);
@@ -287,7 +287,7 @@ namespace UI
             if (params->ViewportExtent >= params->ContentExtent) return;
 
             bool isHorizontal = IsHorizontal(*params);
-            Rect32 track = TrackRect(element, isHorizontal);
+            Physical::Rect track = TrackRect(element, isHorizontal);
             AxisScrollGeometry geo = ComputeAxisGeometry(*params, TrackExtent(track, isHorizontal));
             if (geo.ThumbSize == 0) return;
 
@@ -299,9 +299,9 @@ namespace UI
     Json::Value ScrollbarResult::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 4);
-        Json::ObjectSet(arena, &value, S("viewportExtent"), Json::MakeNumber(data.Params.ViewportExtent));
-        Json::ObjectSet(arena, &value, S("contentExtent"), Json::MakeNumber(data.Params.ContentExtent));
-        Json::ObjectSet(arena, &value, S("scrollPixels"), Json::MakeNumber(data.Params.ScrollPixels));
+        Json::ObjectSet(arena, &value, S("viewportExtent"), CaptureLength(data.Params.ViewportExtent));
+        Json::ObjectSet(arena, &value, S("contentExtent"), CaptureLength(data.Params.ContentExtent));
+        Json::ObjectSet(arena, &value, S("scrollPixels"), CaptureLength(data.Params.ScrollPixels));
         Json::ObjectSet(arena, &value, S("horizontal"), Json::MakeBool(data.Params.Orientation == FlexDirection::Row));
         return value;
     }
@@ -320,9 +320,9 @@ namespace UI
         ScrollbarResult result = MakeResult<ScrollbarResult>(ResultFromElement(&sb));
         result.ScrollPixels = params.ScrollPixels;
 
-        const Rect32 track = TrackRect(&sb, isHorizontal);
+        const Physical::Rect track = TrackRect(&sb, isHorizontal);
         const AxisScrollGeometry geo = ComputeAxisGeometry(params, TrackExtent(track, isHorizontal));
-        const ScrollOffset offset = sb.Geometry.CumulativeScrollTransform;
+        const Physical::Offset offset = sb.Geometry.CumulativeScrollTransform;
         if (result.DragStarted() && !GetDragState(sb.ID).Cancelled && hasOverflow)
         {
             const Opt<f32> jump = TrackClickScroll(track, geo, isHorizontal, TransformPoint(GetDragState(sb.ID).PressPosition, offset));

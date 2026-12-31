@@ -14,7 +14,7 @@ namespace
 {
     using namespace UiTests;
 
-    constexpr Size32 c_window = { 1280, 800 };
+    constexpr Logical::Size c_window = { 1280, 800 };
 
     void AppendReply(std::u16string* out, u32 number)
     {

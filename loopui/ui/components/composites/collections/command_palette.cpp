@@ -161,9 +161,9 @@ namespace UI::CommandPalette
         state->_FrameCloseClicked = false;
         state->_FrameResult = {};
 
-        const i32 viewportHeight = (i32)GetWindowSize().Height;
-        const i32 limit = max(1, min(viewportHeight * c_viewportHeightPercent / 100, viewportHeight - (i32)Sp(c_viewportMarginDesign)));
-        const Size modalMaxHeight = options.Layout.MaxHeight.Or(SizePixels((u16)limit));
+        const i32 viewportHeight = (i32)GetWindowPixels().Height;
+        const i32 limit = max(1, min(viewportHeight * c_viewportHeightPercent / 100, viewportHeight - ToPhysical(Sp(c_viewportMarginDesign))));
+        const Size modalMaxHeight = options.Layout.MaxHeight.Or(SizePhysical((u32)limit));
         const ComponentSize size = EffectiveComponentSize(options._Size);
         ElementOptions contentDefaults = options._Bare ? ElementOptions{} : Chrome::Panel(size).Material();
         contentDefaults.Column().Gap(0).Width(SizePixels(Sp(c_defaultWidthDesign))).Height(SizeFit())

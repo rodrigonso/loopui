@@ -285,7 +285,7 @@ namespace UiTests
             else DO(app->Engine, "key shift+tab --wait");
             const UI::Element* focused = UI::GetElement(UI::GetKeyboardFocus().TargetID);
             CHECK(focused && focused->Is<UI::Button::Result>());
-            const Rect32 shown = ShownRect(focused->ID);
+            const Physical::Rect shown = ShownRect(focused->ID);
             CHECK(shown.Top >= 0 && shown.Bottom <= 480);
         }
         Close(app);
@@ -466,23 +466,24 @@ namespace UiTests
             UI::EndContainer();
         }
 
-        static Point32 StartOf(u64 key)
+        static Physical::Point StartOf(u64 key)
         {
-            const Rect32 shown = ShownRect(g->Shown[key]);
+            const Physical::Rect shown = ShownRect(g->Shown[key]);
             return { shown.Left, shown.Top + 4 };
         }
-        static Point32 EndOf(u64 key)
+        static Physical::Point EndOf(u64 key)
         {
-            const Rect32 shown = ShownRect(g->Shown[key]);
+            const Physical::Rect shown = ShownRect(g->Shown[key]);
             return { shown.Right - 2, shown.Bottom - 4 };
         }
-        static void Pointer(Session* app, const SChar* action, Point32 at, const SChar* rest = S(""))
+        static void Pointer(Session* app, const SChar* action, Physical::Point at, const SChar* rest = S(""))
         {
+            const Logical::Point point = UI::ToLogical(at);
             SChar command[96];
-            SStr_Format(command, S("pointer %ls %d,%d %ls"), action, at.X, at.Y, rest);
+            SStr_Format(command, S("pointer %ls %g,%g %ls"), action, point.X, point.Y, rest);
             Do(app->Engine, command, __LINE__);
         }
-        static void Drag(Session* app, Point32 from, Point32 to)
+        static void Drag(Session* app, Physical::Point from, Physical::Point to)
         {
             Pointer(app, S("down"), from);
             Pointer(app, S("move"), to);
@@ -590,7 +591,7 @@ namespace UiTests
         CHECK(App::Copies(app, S("nothing")));
 
         DO(app->Engine, "key --action edit.selectAll");
-        const Rect32 tool = ShownRect(App::g->Rows[27]);
+        const Physical::Rect tool = ShownRect(App::g->Rows[27]);
         App::Drag(app, { 600, tool.Top + 2 }, { 600, tool.Top + 2 });
         CHECK(App::Copies(app, S("nothing")));
 
@@ -692,7 +693,7 @@ namespace UiTests
         using App = ChatSelectionApp;
         Session* app = OpenFor<App>();
         DO(app->Engine, "wait");
-        const Point32 link = { App::StartOf(28).X + 6, App::EndOf(28).Y };
+        const Physical::Point link = { App::StartOf(28).X + 6, App::EndOf(28).Y };
         App::Drag(app, link, link);
         CHECK(App::g->Clicks == 1);
         App::Drag(app, link, App::EndOf(29));
@@ -721,20 +722,20 @@ namespace UiTests
         UI::Markdown::SetText(doc5, tall, tallLen);
         DO(app->Engine, "wait");
 
-        const Rect32 view = QueryBorderBox(app->Engine, S("chat"));
+        const Physical::Rect view = QueryBorderBox(app->Engine, S("chat"));
         const i32 mid = (view.Top + view.Bottom) / 2;
 
         UI::Markdown::ScrollToOffset(doc28, target, UI::ScrollAlignment::Center);
         DO(app->Engine, "step 1");
         DO(app->Engine, "wait");
-        const Opt<Rect32> mountedCenter = UI::Markdown::OffsetRect(doc28, target);
+        const Opt<Physical::Rect> mountedCenter = UI::Markdown::OffsetRect(doc28, target);
         CHECK(mountedCenter && abs((mountedCenter->Top + mountedCenter->Bottom) / 2 - mid) <= 12);
         DO(app->Engine, "assert chat atEnd == false");
 
         UI::Markdown::ScrollToOffset(doc28, target, UI::ScrollAlignment::Start);
         DO(app->Engine, "step 1");
         DO(app->Engine, "wait");
-        const Opt<Rect32> mountedStart = UI::Markdown::OffsetRect(doc28, target);
+        const Opt<Physical::Rect> mountedStart = UI::Markdown::OffsetRect(doc28, target);
         CHECK(mountedStart && abs(mountedStart->Top - view.Top) <= 8);
 
         CHECK(!UI::Markdown::OffsetRect(doc5, target));
@@ -742,7 +743,7 @@ namespace UiTests
         UI::Markdown::ScrollToOffset(doc5, target, UI::ScrollAlignment::Center);
         DO(app->Engine, "step 1");
         DO(app->Engine, "wait");
-        const Opt<Rect32> virtualizedCenter = UI::Markdown::OffsetRect(doc5, target);
+        const Opt<Physical::Rect> virtualizedCenter = UI::Markdown::OffsetRect(doc5, target);
         CHECK(virtualizedCenter && abs((virtualizedCenter->Top + virtualizedCenter->Bottom) / 2 - mid) <= 12);
         Close(app);
     }

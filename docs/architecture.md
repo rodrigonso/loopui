@@ -50,6 +50,23 @@ apps / entry / harness / tests
 - **Core code that needs the OS** becomes a capability under `platform/`.
 - **Headers compile alone.** Include what each one needs; don't rely on a precompiled header.
 
+## Pixels
+
+Sizes are rounded once, before layout:
+
+```text
+ElementOptions (logical) -> ToPhysical in MakeElement -> layout, input, scrolling, rendering (physical)
+```
+
+- **Layout, hit testing and the renderer never round edges.** They work in whole physical pixels already, so
+  repeated sizes are equal and neighbours meet.
+- Text is shaped at its logical size and scaled, so lines break in the same places at every scale. Glyphs are
+  rasterized at their physical size.
+- The renderer snaps only animated transforms, which can fall between pixels.
+- Automation converts back to logical pixels in its JSON, so scripts work at any scale.
+- A component that keeps physical state between frames, such as a scroll position, rescales it with
+  `Internal::TakeScaleChange` when the display scale changes.
+
 ## Source checks
 
 The build runs `loopui_source_checks` (`tools/check/main.cpp`) and fails on:
@@ -63,6 +80,7 @@ The build runs `loopui_source_checks` (`tools/check/main.cpp`) and fails on:
 | `LOOPUI013` | C++ exceptions |
 | `LOOPUI020` | `assert`, `abort`, `exit` or a trap instead of `S_FAIL_IF` |
 | `LOOPUI021` | Debug prints instead of `Log` |
+| `LOOPUI022` | Scaling by hand with `GetScale` in a component |
 | `LOOPUI030` | `TODO` and stub markers |
 | `LOOPUI031` | Banner comments and emoji |
 | `LOOPUI032` | `#if 0`, or `using namespace std` in a header |

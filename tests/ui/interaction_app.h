@@ -100,7 +100,7 @@ namespace UiTests
     };
 
     template <int Instance>
-    Session* Open(Size32 size = { 640, 480 }, bool reducedMotion = true)
+    Session* Open(Logical::Size size = { 640, 480 }, bool reducedMotion = true)
     {
         return OpenFor<HarnessInteractionApp<Instance>>(size, reducedMotion);
     }

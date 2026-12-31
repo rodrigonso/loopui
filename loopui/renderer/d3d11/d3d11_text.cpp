@@ -445,14 +445,6 @@ namespace Renderer
             u32 RunCapacity;
         };
 
-        u16 PhysicalSize64ForDraw(f32 logicalSize)
-        {
-            f32 physical = ceilf(logicalSize * g_frameState->DpiScale);
-            if (physical < 1.0f) physical = 1.0f;
-            if (physical > 1023.0f) physical = 1023.0f;
-            return (u16)((u32)physical * 64u);
-        }
-
         u32 CurrentFrameStamp() { return g_frameState ? g_frameState->FrameCounter : 0; }
 
         DWRITE_FONT_WEIGHT DWriteWeightOf(const FontSpec& font)
@@ -1015,7 +1007,13 @@ namespace Renderer
         bool Shape(const ShapeRequest& request, SArena* arena, ShapedText* outText) { return ShapeDirectWrite(request, arena, outText); }
         void RetainOwner(void* owner) { RetainShapedTextOwner((ShapedTextOwner*)owner); }
         void ReleaseOwner(void* owner) { ReleaseShapedTextOwner((ShapedTextOwner*)owner); }
-        u16 PhysicalSize64(const ShapedRun& run) { return PhysicalSize64ForDraw(run.FontSize); }
+        FontMetrics MeasureFont(FontSpec font) { return GetCachedFontMetrics(font); }
+
+        u16 PhysicalSize64(const ShapedRun& run)
+        {
+            const f32 size = max(1.0f, min(ceilf(run.FontSize), 1023.0f));
+            return (u16)((u32)size * 64u);
+        }
 
         bool ShapeInkBounds(const ShapedText& shaped, f32* outLeft, f32* outTop, f32* outRight, f32* outBottom)
         {
@@ -1061,7 +1059,7 @@ namespace Renderer
             return found;
         }
 
-        bool DrawSystemSymbol(const SChar*, Rect32, Color, u16, u8, u8)
+        bool DrawSystemSymbol(const SChar*, Physical::Rect, Color, u16, u8, u8)
         {
             static const bool loggedUnsupportedSymbol = []()
             {
@@ -1072,12 +1070,7 @@ namespace Renderer
             return false;
         }
 
-        bool MeasureSystemSymbol(const SChar*, u16, Size16*) { return false; }
-    }
-
-    FontMetrics MeasureFontMetrics(FontSpec font)
-    {
-        return GetCachedFontMetrics(font);
+        bool MeasureSystemSymbol(const SChar*, u16, Physical::Size*) { return false; }
     }
 
     namespace

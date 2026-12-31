@@ -11,8 +11,8 @@ namespace UiTests
     {
         static inline u32 Clicks = 0;
         static inline bool Clip = false;
-        static inline Transform32 Transform = {};
-        static inline Transform32 HostTransform = {};
+        static inline Physical::Transform Transform = {};
+        static inline Physical::Transform HostTransform = {};
 
         static void Build()
         {
@@ -34,7 +34,7 @@ namespace UiTests
         using App = LayoutRoundedChildrenApp;
         Session* app = OpenFor<App>();
         auto* engine = app->Engine;
-        auto click = [&](Point32 at, bool activates) {
+        auto click = [&](Physical::Point at, bool activates) {
             const u32 before = App::Clicks;
             Pointer(engine, S("down"), at);
             Pointer(engine, S("up"), at);
@@ -67,6 +67,90 @@ namespace UiTests
         CHECK(IsText(Json::Get(Automation::Result(DO(engine, "ink --at 22,40")), S("color")), S("#ff0000ff")));
         click({ 22, 40 }, true);
         click({ 73, 40 }, false);
+        Close(app);
+    }
+
+    struct LayoutPixelGridApp
+    {
+        static constexpr u32 c_cells = 7, c_rows = 9;
+
+        static void Build()
+        {
+            using namespace UI;
+            BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()).Padding(Padding(5)).Gap(7).BackgroundColor(Color(0, 0, 0)));
+            BeginContainer(S("cells"), ElementOptions{}.Row().Gap(3));
+            for (u32 i = 0; i < c_cells; ++i)
+            {
+                BeginContainer(KeyedID(S("cell"), i), ElementOptions{}.Row().Width(SizePixels(33)).Height(SizePixels(21))
+                    .JustifyContent(JustifyContent::Center).AlignItems(AlignItems::Center).BackgroundColor(Color(255, 255, 255)));
+                MakeElement(KeyedID(S("dot"), i), ElementOptions{}.Width(SizePixels(8)).Height(SizePixels(8)).BackgroundColor(Color(0, 0, 255)));
+                EndContainer();
+            }
+            EndContainer();
+            BeginContainer(S("rows"), ElementOptions{}.Column().Width(SizePixels(101)).Border(Border(1)).BorderColor(Color(0, 0, 255)));
+            for (u32 i = 0; i < c_rows; ++i)
+                MakeElement(KeyedID(S("row"), i), ElementOptions{}.Width(SizeFill()).Height(SizePixels(17)).Border(Border(0, 0, 1, 0))
+                    .BorderColor(Color(255, 0, 0)).BackgroundColor(Color(255, 255, 255)));
+            EndContainer();
+            EndContainer();
+        }
+    };
+
+    void Layout_FractionalScales_KeepRepeatedSizesEqualAndEdgesCovered()
+    {
+        using App = LayoutPixelGridApp;
+        Session* app = OpenFor<App>({ 320, 240 });
+        auto* engine = app->Engine;
+        for (const SChar* prefer : { S("prefer scale 1"), S("prefer scale 1.25"), S("prefer scale 1.5"), S("prefer scale 1.75"), S("prefer scale 2") })
+        {
+            Do(engine, prefer, __LINE__);
+            DO(engine, "step 2");
+            const SArenaTemp pixels = SArena_BeginScratch();
+            const Image::Pixels frame = Host::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+            const auto at = [&](i32 x, i32 y)
+            {
+                const u8* pixel = frame.Data + y * frame.Stride + x * 4;
+                return Color(pixel[2], pixel[1], pixel[0]);
+            };
+            const auto runs = [&](Physical::Point start, Physical::Point step, i32 length, Color color, i32 runLength, i32 spacing)
+            {
+                u32 count = 0;
+                i32 begin = -1, previousEnd = -1;
+                bool even = true;
+                for (i32 i = 0; i <= length; ++i)
+                {
+                    const bool matches = i < length && at(start.X + step.X * i, start.Y + step.Y * i) == color;
+                    if (matches && begin < 0)
+                    {
+                        if (count) even &= i - previousEnd == spacing;
+                        begin = i;
+                    }
+                    if (matches || begin < 0) continue;
+                    even &= i - begin == runLength;
+                    previousEnd = i;
+                    begin = -1;
+                    ++count;
+                }
+                return even ? count : 0;
+            };
+
+            const i32 line = UI::ToPhysical(1), gap = UI::ToPhysical(3), width = UI::ToPhysical(33), dot = UI::ToPhysical(8), row = UI::ToPhysical(17);
+            const Physical::Rect cells = QueryBorderBox(engine, S("cells"));
+            const i32 cellsWidth = QueryBorderBox(engine, S("cell:6")).Right - cells.Left;
+            CHECK(cellsWidth == (i32)App::c_cells * width + (i32)(App::c_cells - 1) * gap);
+            CHECK(runs({ cells.Left, cells.Top }, { 1, 0 }, cellsWidth, Color(255, 255, 255), width, gap) == App::c_cells);
+            CHECK(runs({ cells.Left, (cells.Top + cells.Bottom) / 2 }, { 1, 0 }, cellsWidth, Color(0, 0, 255), dot, width + gap - dot) == App::c_cells);
+
+            const Physical::Rect rows = QueryBorderBox(engine, S("rows"));
+            const i32 x = (rows.Left + rows.Right) / 2;
+            CHECK(rows.Bottom - rows.Top == (i32)App::c_rows * row + 2 * line);
+            CHECK(runs({ x, rows.Top }, { 0, 1 }, rows.Bottom - rows.Top, Color(255, 0, 0), line, row - line) == App::c_rows);
+            CHECK(at(rows.Left + line - 1, rows.Top + line) == Color(0, 0, 255) && at(rows.Left + line, rows.Top + line) == Color(255, 255, 255));
+            CHECK(at(rows.Right - line, rows.Top + line) == Color(0, 0, 255) && at(rows.Right - line - 1, rows.Top + line) == Color(255, 255, 255));
+            CHECK(at(x, rows.Bottom - line) == Color(0, 0, 255) && at(x, rows.Bottom - line - 1) == Color(255, 0, 0));
+            CHECK(InkAt(engine, rows.Right - line - 1, rows.Top + line) == Color(255, 255, 255) && InkAt(engine, rows.Right - line, rows.Top + line) == Color(0, 0, 255));
+            SArena_EndScratch(pixels);
+        }
         Close(app);
     }
 
@@ -383,6 +467,20 @@ namespace UiTests
             UI::EndContainer();
         }
     };
+
+    void SplitView_ScaleChange_KeepsDividerPosition()
+    {
+        Session* app = OpenFor<FlexLayoutConstraintsApp>({ 640, 900 });
+        const SChar* position = S("query minh_zero_split --fields data.position");
+        DO(app->Engine, "drag --in minh_zero_split __handle --by 0,-20");
+        DO(app->Engine, "wait");
+        const u64 dragged = QueryNumber(app->Engine, position, { S("data"), S("position") });
+        DO(app->Engine, "prefer scale 2 --wait");
+        CHECK(QueryNumber(app->Engine, position, { S("data"), S("position") }) == dragged);
+        DO(app->Engine, "prefer scale 1 --wait");
+        CHECK(QueryNumber(app->Engine, position, { S("data"), S("position") }) == dragged);
+        Close(app);
+    }
 
     void Layout_ScrollOverflow_ResolvesHeightInOnePass()
     {

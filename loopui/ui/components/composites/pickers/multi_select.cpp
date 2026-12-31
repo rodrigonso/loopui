@@ -250,7 +250,7 @@ namespace UI::MultiSelect
         BuildFrame& frame = state->Scope.Require(S("MultiSelect: BeginSelectedItem outside the trigger"));
         S_FAIL_IF(!frame.TriggerOpen || frame.SelectedOpen, S("MultiSelect: BeginSelectedItem needs an open trigger and no open item"));
         if (frame.FitChips && frame.ChipIndex < 0)
-            frame.Trigger->Layout.Padding = Chrome::ChipFieldPadding(frame.Size, Chip::Height(ComponentSize::Small));
+            frame.Trigger->Layout.Padding = ToPhysical(Chrome::ChipFieldPadding(frame.Size, (u16)Chip::Height(ComponentSize::Small).Value));
         frame.SelectedOpen = true;
         frame.ChipIndex = index;
         return Chip::Begin(KeyedID(S("__chip"), (u64)index), SelectedChipOptions(frame));

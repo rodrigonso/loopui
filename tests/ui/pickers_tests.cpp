@@ -348,13 +348,13 @@ namespace UiTests
         }
     };
 
-    static Point32 Center(Automation::Engine* engine, const SChar* target)
+    static Physical::Point Center(Automation::Engine* engine, const SChar* target)
     {
         const auto box = QueryBox(engine, target);
         return { box.X + box.Width / 2, box.Y + box.Height / 2 };
     }
 
-    static void ClickAt(Automation::Engine* engine, Point32 at)
+    static void ClickAt(Automation::Engine* engine, Physical::Point at)
     {
         Pointer(engine, S("down"), at);
         Pointer(engine, S("up"), at);
@@ -362,7 +362,7 @@ namespace UiTests
 
     static void EscapeThenClickWhileClosing(Automation::Engine* engine, const SChar* target)
     {
-        const Point32 at = Center(engine, target);
+        const Physical::Point at = Center(engine, target);
         Pointer(engine, S("move"), at);
         DO(engine, "prefer motion full");
         DO(engine, "key escape");
@@ -456,7 +456,7 @@ namespace UiTests
         App::CheckClosedWith(engine, App::c_opening);
 
         App::PickStart(engine);
-        const Point32 end = Center(engine, S("dates_calendar:20240525"));
+        const Physical::Point end = Center(engine, S("dates_calendar:20240525"));
         Pointer(engine, S("move"), end);
         DO(engine, "prefer motion full");
         ClickAt(engine, end);

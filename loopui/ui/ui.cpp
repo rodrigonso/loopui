@@ -82,12 +82,12 @@ namespace UI
             style.Shadow = SArena_PushCopy(GetArena(), &target, 1);
         }
 
-        Theme::ElevationShadow EffectiveShadow(const ElementStyle& style, Rect32 rect)
+        Theme::ElevationShadow EffectiveShadow(const ElementStyle& style, Physical::Rect rect)
         {
             if (!style.Shadow) return {};
             if (!style.GlassShadow) return *style.Shadow;
 
-            const f32 thickness = Materials::Internal::GlassThickness((f32)(rect.Right - rect.Left), (f32)(rect.Bottom - rect.Top));
+            const f32 thickness = Materials::Internal::GlassThickness(ToLogical((f32)(rect.Right - rect.Left)), ToLogical((f32)(rect.Bottom - rect.Top)));
             const f32 depth = 0.45f + 0.55f * thickness;
             const bool clear = *style.GlassShadow == GlassOptics::Clear;
             const f32 regularOpacity = Settings::IsEffectiveThemeDark() ? 0.27f : 1.0f;
@@ -146,25 +146,9 @@ namespace UI
         }
     }
 
-    Corners Internal::InsetCorners(Corners radii, Edges border)
+    Physical::Corners InnerClipRadii(const Element* element)
     {
-        auto inner = [](u16 radius, u16 edgeA, u16 edgeB) -> u16
-        {
-            const u16 inset = LoopUI::Max(edgeA, edgeB);
-            return radius > inset ? (u16)(radius - inset) : (u16)0;
-        };
-
-        return {
-            inner(radii.TopLeft, border.Left, border.Top),
-            inner(radii.TopRight, border.Right, border.Top),
-            inner(radii.BottomRight, border.Right, border.Bottom),
-            inner(radii.BottomLeft, border.Left, border.Bottom),
-        };
-    }
-
-    Corners InnerClipRadii(const Element* element)
-    {
-        return element ? Internal::InsetCorners(element->Style.BorderRadius, element->Layout.Border) : Corners{};
+        return element ? Internal::InsetCorners(element->Style.BorderRadius, element->Layout.Border) : Physical::Corners{};
     }
 
     namespace
@@ -190,21 +174,23 @@ namespace UI
         }
     }
 
-    void DrawFocusRing(Rect32 rect, BorderRadius radius, f32 t, i32 offset)
+    void DrawFocusRing(Physical::Rect rect, Physical::Corners radius, f32 t, i32 offset)
     {
         if (t <= 0.0f) return;
-        if (offset <= 0) offset = c_focusRingOffset;
-        const i32 width = LoopUI::Max(offset - c_focusRingGap, 1);
-        const Rect32f clip = Renderer::Internal::CurrentClipBounds();
+        if (offset <= 0) offset = ToPhysical(c_focusRingOffset);
+        const i32 width = LoopUI::Max(offset - ToPhysical(c_focusRingGap), 1);
+        const i32 slack = ToPhysical(1);
+        const Physical::RectF clip = Renderer::Internal::CurrentClipBounds();
         const auto low = [&](i32 edge, f32 limit) {
-            return (f32)(edge + 1) < limit ? edge - offset : LoopUI::Max(edge - offset, (i32)ceilf(limit - 0.01f));
+            return (f32)(edge + slack) < limit ? edge - offset : LoopUI::Max(edge - offset, (i32)ceilf(limit - 0.01f));
         };
         const auto high = [&](i32 edge, f32 limit) {
-            return (f32)(edge - 1) > limit ? edge + offset : LoopUI::Min(edge + offset, (i32)floorf(limit + 0.01f));
+            return (f32)(edge - slack) > limit ? edge + offset : LoopUI::Min(edge + offset, (i32)floorf(limit + 0.01f));
         };
-        const Rect32 ring = { low(rect.Left, clip.Left), low(rect.Top, clip.Top), high(rect.Right, clip.Right), high(rect.Bottom, clip.Bottom) };
-        Renderer::DrawRect(ring, Theme::GetColor(Theme::ColorToken::FocusRing).ScaleAlpha(t), (i16)width, (u16)(radius.TopLeft + offset),
-            (u16)(radius.TopRight + offset), (u16)(radius.BottomRight + offset), (u16)(radius.BottomLeft + offset));
+        const Physical::Rect ring = { low(rect.Left, clip.Left), low(rect.Top, clip.Top), high(rect.Right, clip.Right), high(rect.Bottom, clip.Bottom) };
+        const Physical::Corners ringRadius = { (u16)(radius.TopLeft + offset), (u16)(radius.TopRight + offset),
+            (u16)(radius.BottomRight + offset), (u16)(radius.BottomLeft + offset) };
+        Renderer::DrawRect(ring, Theme::GetColor(Theme::ColorToken::FocusRing).ScaleAlpha(t), (u16)width, ringRadius);
     }
 
     namespace
@@ -343,7 +329,7 @@ namespace UI
         {
             const bool scrollable = element->Internal.Scrollable;
             const bool deferExempt = DefersScrollExemptChildren(element);
-            if (scrollable) Renderer::PushMatrix(Matrix3x2::Translation(-(f32)element->Scroll.Transform.TranslateX, -(f32)element->Scroll.Transform.TranslateY));
+            if (scrollable) Renderer::PushMatrix(Matrix3x2::Translation(-(f32)element->Scroll.Transform.X, -(f32)element->Scroll.Transform.Y));
             const bool cont = ForEachChildInPaintOrder<false>(element, deferExempt ? ScrollChildren::Scrolled : ScrollChildren::All, visit);
             if (scrollable) Renderer::PopMatrix();
             if (deferExempt && cont) return ForEachChildInPaintOrder<false>(element, ScrollChildren::Exempt, visit);
@@ -353,25 +339,26 @@ namespace UI
         bool PushElementVisualTransform(Element* el)
         {
             if (el->VisualTransform.IsIdentity()) return false;
-            const Transform32 t = el->LocalVisualTransform();
+            const Physical::Transform t = el->LocalVisualTransform();
             Renderer::PushMatrix({ t.ScaleX, 0, 0, t.ScaleY, t.TranslateX, t.TranslateY });
             return true;
         }
 
         bool ElementIsClippedOut(const Element* el)
         {
-            const Rect32 margin = LayoutMarginRect(el->Geometry);
-            Rect32 b = margin;
+            const Physical::Rect margin = LayoutMarginRect(el->Geometry);
+            Physical::Rect b = margin;
             if (el->Style.Shadow)
             {
                 const auto expand = [&](const Renderer::ShadowStyle& s)
                 {
                     if (s.ShadowColor.A == 0) return;
-                    const f32 e = s.BlurRadius + s.Spread;
-                    b.Left = min(b.Left, margin.Left - max(0, (i32)ceilf(e - s.OffsetX)));
-                    b.Top = min(b.Top, margin.Top - max(0, (i32)ceilf(e - s.OffsetY)));
-                    b.Right = max(b.Right, margin.Right + max(0, (i32)ceilf(e + s.OffsetX)));
-                    b.Bottom = max(b.Bottom, margin.Bottom + max(0, (i32)ceilf(e + s.OffsetY)));
+                    const f32 e = ToPhysical(s.BlurRadius + s.Spread);
+                    const f32 offsetX = ToPhysical(s.OffsetX), offsetY = ToPhysical(s.OffsetY);
+                    b.Left = min(b.Left, margin.Left - max(0, (i32)ceilf(e - offsetX)));
+                    b.Top = min(b.Top, margin.Top - max(0, (i32)ceilf(e - offsetY)));
+                    b.Right = max(b.Right, margin.Right + max(0, (i32)ceilf(e + offsetX)));
+                    b.Bottom = max(b.Bottom, margin.Bottom + max(0, (i32)ceilf(e + offsetY)));
                 };
                 const auto shadow = Internal::EffectiveShadow(el->Style, el->Geometry.BorderRect);
                 expand(shadow.Key);
@@ -379,10 +366,11 @@ namespace UI
             }
             if (el->State.FocusT > 0.0f)
             {
-                b = { b.Left - c_focusRingOffset, b.Top - c_focusRingOffset, b.Right + c_focusRingOffset, b.Bottom + c_focusRingOffset };
+                const i32 ring = ToPhysical(c_focusRingOffset);
+                b = { b.Left - ring, b.Top - ring, b.Right + ring, b.Bottom + ring };
             }
             if (b.Right <= b.Left || b.Bottom <= b.Top) return false;
-            return !Renderer::LogicalRectIntersectsCurrentClip((f32)b.Left, (f32)b.Top, (f32)(b.Right - b.Left), (f32)(b.Bottom - b.Top));
+            return !Renderer::RectIntersectsCurrentClip((f32)b.Left, (f32)b.Top, (f32)(b.Right - b.Left), (f32)(b.Bottom - b.Top));
         }
 
         void SetBackdropInk(Renderer::Internal::BackdropScope& scope)
@@ -425,7 +413,7 @@ namespace UI
             Element* const prevRendering = g_Context->RenderingElement;
             if (paintsSelf && element->Style.RenderBackground)
             {
-                Perf::SetScope(element->PerfPlace);
+                Perf::SetScope(element->State.PerfPlace);
                 g_Context->RenderingElement = element;
                 if (element->Style.Backdrop)
                     Internal::DrawElementShader(element, g_Context->FrameContext->Backdrops.Data[element->Style.Backdrop - 1], &backdrop);
@@ -437,8 +425,7 @@ namespace UI
             }
             if (clipChildren)
             {
-                const BorderRadius clip = InnerClipRadii(element);
-                Renderer::PushClipRect(element->Geometry.PaddingRect, clip.TopLeft, clip.TopRight, clip.BottomRight, clip.BottomLeft);
+                Renderer::PushClipRect(element->Geometry.PaddingRect, InnerClipRadii(element));
             }
 
             bool hasPointerDescendants = false;
@@ -453,7 +440,7 @@ namespace UI
             if (clipChildren) Renderer::PopClipRect();
             if (paintsSelf && element->Style.RenderForeground)
             {
-                Perf::SetScope(element->PerfPlace);
+                Perf::SetScope(element->State.PerfPlace);
                 g_Context->RenderingElement = element;
                 element->Style.RenderForeground(element);
                 g_Context->RenderingElement = prevRendering;
@@ -488,9 +475,9 @@ namespace UI
                 hasClip[k] = k + 1 < depth && el->Internal.ClipChildren;
                 if (hasClip[k])
                 {
-                    const Rect32 clip = el->Geometry.PaddingRect;
-                    Renderer::PushClipRect({ clip.Left - c_focusRingOffset, clip.Top - c_focusRingOffset,
-                        clip.Right + c_focusRingOffset, clip.Bottom + c_focusRingOffset });
+                    const Physical::Rect clip = el->Geometry.PaddingRect;
+                    const i32 ring = ToPhysical(c_focusRingOffset);
+                    Renderer::PushClipRect({ clip.Left - ring, clip.Top - ring, clip.Right + ring, clip.Bottom + ring });
                 }
                 hasScroll[k] = false;
                 if (k + 1 < depth && el->Internal.Scrollable)
@@ -498,7 +485,7 @@ namespace UI
                     const Element* next = chain[depth - 2 - k];
                     if (!(next->Layout.IgnoresParentScroll && DefersScrollExemptChildren(el)))
                     {
-                        Renderer::PushMatrix(Matrix3x2::Translation(-(f32)el->Scroll.Transform.TranslateX, -(f32)el->Scroll.Transform.TranslateY));
+                        Renderer::PushMatrix(Matrix3x2::Translation(-(f32)el->Scroll.Transform.X, -(f32)el->Scroll.Transform.Y));
                         hasScroll[k] = true;
                     }
                 }
@@ -619,7 +606,7 @@ namespace UI
             element->ID = elementId;
             element->IDText = idText;
             ctx->BuiltThisFrame++;
-            Perf::ElementBuilt(&element->PerfPlace, elementId.Value, idText, isFirstFrame);
+            Perf::ElementBuilt(&element->State.PerfPlace, elementId.Value, idText, isFirstFrame);
 
             Element* oldFirst = isFirstFrame ? nullptr : FirstChildOf(element);
             if (oldFirst && oldFirst->State.LastFrameUsed == ctx->CurrentFrame) oldFirst = nullptr;
@@ -636,19 +623,20 @@ namespace UI
             const ElementLayout& lo = options.Layout;
             const FlexDirection dir = lo.Direction.Or(FlexDirection::Column);
             const bool row = dir == FlexDirection::Row;
+            const f32 scale = ctx->FrameContext->Scale;
             element->Layout = {
-                .Margin = lo.Margin.Or(Margin{}),
-                .Padding = lo.Padding.Or(Padding{}),
-                .Border = lo.Border.Or(Border{}),
-                .Width = lo.Width.Or(SizeFit()),
-                .Height = lo.Height.Or(SizeFit()),
-                .MaxWidth = lo.MaxWidth.Or(Size{}),
-                .MaxHeight = lo.MaxHeight.Or(Size{}),
-                .MinWidth = lo.MinWidth.Or(SizeFit()),
-                .MinHeight = lo.MinHeight.Or(SizeFit()),
-                .Gap = (row ? lo.ColumnGap : lo.RowGap).Or((u16)0),
-                .CrossGap = (row ? lo.RowGap : lo.ColumnGap).Or((u16)0),
-                .Inset = lo.Inset.Or(Inset{}),
+                .Margin = ToPhysical(lo.Margin.Or(Margin{}), scale),
+                .Padding = ToPhysical(lo.Padding.Or(Padding{}), scale),
+                .Border = ToPhysical(lo.Border.Or(Border{}), scale),
+                .Width = ToPhysical(lo.Width.Or(SizeFit()), scale),
+                .Height = ToPhysical(lo.Height.Or(SizeFit()), scale),
+                .MaxWidth = ToPhysical(lo.MaxWidth.Or(Size{}), scale),
+                .MaxHeight = ToPhysical(lo.MaxHeight.Or(Size{}), scale),
+                .MinWidth = ToPhysical(lo.MinWidth.Or(SizeFit()), scale),
+                .MinHeight = ToPhysical(lo.MinHeight.Or(SizeFit()), scale),
+                .Gap = ToPhysical((row ? lo.ColumnGap : lo.RowGap).Or((u16)0), scale),
+                .CrossGap = ToPhysical((row ? lo.RowGap : lo.ColumnGap).Or((u16)0), scale),
+                .Inset = ToPhysical(lo.Inset.Or(Inset{}), scale),
                 .FlexGrow = lo.FlexGrow.Or((u16)0),
                 .FlexShrink = lo.FlexShrink.Or((u8)1),
                 .Direction = dir,
@@ -673,7 +661,7 @@ namespace UI
             element->ContentMinHeightIsNatural = 0;
             style.BackgroundColor = so.BackgroundColor.Or(Color{});
             style.BorderColor = so.BorderColor.Or(Color{});
-            style.BorderRadius = so.BorderRadius.Or(BorderRadius{});
+            style.BorderRadius = ToPhysical(so.BorderRadius.Or(BorderRadius{}), scale);
             style.Backdrop = 0;
             if (so.Backdrop)
             {
@@ -740,7 +728,7 @@ namespace UI
                 ctx->RootElement = ctx->CurrentParent = ctx->CurrentLogicalParent = element;
                 ctx->ChildCursor.Next[0] = oldFirst;
                 ctx->ChildCursor.Depth = 1;
-                Perf::SetScope(element->PerfPlace);
+                Perf::SetScope(element->State.PerfPlace);
             }
             else
             {
@@ -756,7 +744,6 @@ namespace UI
                 {
                     ctx->CurrentParent->Hierarchy.First = ctx->CurrentParent->Hierarchy.Last = element;
                 }
-                ctx->CurrentParent->Hierarchy.ChildCount++;
                 ctx->CurrentParent->ChildLayerMask |= (u8)(1u << (u8)style.Layer);
             }
 
@@ -793,13 +780,13 @@ namespace UI
 
     namespace AppBar
     {
-        void AddControlArea(Rect32 area)
+        void AddControlArea(Physical::Rect area)
         {
             auto& bar = g_Context->AppBar;
             if (bar.ControlCount < Windowing::AppBarLayout::MaxAreas) bar.ControlAreas[bar.ControlCount++] = area;
         }
 
-        void AddDragArea(Rect32 area)
+        void AddDragArea(Physical::Rect area)
         {
             auto& bar = g_Context->AppBar;
             if (bar.DragCount < Windowing::AppBarLayout::MaxAreas) bar.DragAreas[bar.DragCount++] = area;
@@ -973,7 +960,7 @@ namespace UI
         Windowing::AppBarLayout layout = { bar.DragAreas, bar.DragCount };
         if (bar.PlatformControlsBar)
         {
-            const Rect32 bounds = bar.PlatformControlsBar->Geometry.BorderRect;
+            const Physical::Rect bounds = bar.PlatformControlsBar->Geometry.BorderRect;
             if (bounds.Top == 0 && bounds.Left == 0 && bounds.Right > 0 && bounds.Bottom > 0)
             {
                 layout.PlatformControlsHeight = (u32)bounds.Bottom;
@@ -989,7 +976,41 @@ namespace UI
         return { drop.Active && drop.TargetID.IsValid() ? drop.TargetKinds : 0u, drop.EventsRead };
     }
 
-    void Internal::BeginFrame(Size32 windowSize, f32 scale, u32 doubleClickTimeMs)
+    static void RescaleElements(Context* ctx, f32 ratio)
+    {
+        const auto length = [ratio](auto value) { return (decltype(value))floor((f64)value * ratio + 0.5); };
+        const auto size = [&](Physical::Size value) { return Physical::Size{ length(value.Width), length(value.Height) }; };
+        const auto rect = [&](Physical::Rect value)
+        {
+            return Physical::Rect{ length(value.Left), length(value.Top), length(value.Right), length(value.Bottom) };
+        };
+        SSparseSet_ForEach(&ctx->ElementPool, [&](u64, Element& element)
+        {
+            LayoutGeometry& geometry = element.Geometry;
+            geometry.DesiredSize = size(geometry.DesiredSize);
+            geometry.ChildrenSize = size(geometry.ChildrenSize);
+            geometry.OverflowSize = size(geometry.OverflowSize);
+            geometry.MaxContentSize = size(geometry.MaxContentSize);
+            geometry.Origin = { length(geometry.Origin.X), length(geometry.Origin.Y) };
+            geometry.Baseline = length(geometry.Baseline);
+            geometry.ClipRect = rect(geometry.ClipRect);
+            geometry.BorderRect = rect(geometry.BorderRect);
+            geometry.PaddingRect = rect(geometry.PaddingRect);
+            geometry.ContentRect = rect(geometry.ContentRect);
+            geometry.CumulativeScrollTransform = { length(geometry.CumulativeScrollTransform.X), length(geometry.CumulativeScrollTransform.Y) };
+            geometry.CumulativeVisualTransform.TranslateX *= ratio;
+            geometry.CumulativeVisualTransform.TranslateY *= ratio;
+
+            LayoutScroll& scroll = element.Scroll;
+            const f32 targetX = scroll.TargetX * ratio, targetY = scroll.TargetY * ratio;
+            scroll.Jump(0, scroll.PositionX * ratio);
+            scroll.Jump(1, scroll.PositionY * ratio);
+            scroll.TargetX = targetX;
+            scroll.TargetY = targetY;
+        });
+    }
+
+    void Internal::BeginFrame(Physical::Size windowSize, f32 scale, u32 doubleClickTimeMs)
     {
         auto* ctx = g_Context;
         S_FAIL_IF(ctx->FrameDataActive, S("Previous UI frame data was not closed"));
@@ -1004,9 +1025,14 @@ namespace UI
         ctx->AnimRate = Settings::IsMotionReduced() ? 1.0f : max(0.0f, min(rawRate, 1.0f));
 
         const f32 safeScale = (scale > 0.0f && isfinite(scale)) ? scale : 1.0f;
+        if (safeScale != ctx->FrameContext->Scale && ctx->CurrentFrame > 1)
+        {
+            RescaleElements(ctx, safeScale / ctx->FrameContext->Scale);
+            UI::RequestNextFrame(UI::FrameReason::Layout);
+        }
         ctx->FrameContext->Scale = safeScale;
         ctx->FrameContext->Backdrops = {};
-        ctx->FrameContext->WindowSize = { (u32)(windowSize.Width / safeScale), (u32)(windowSize.Height / safeScale) };
+        ctx->FrameContext->WindowSize = windowSize;
 
         Internal::BeginFrameInput(doubleClickTimeMs);
         ctx->Floating.Reset();
@@ -1022,8 +1048,8 @@ namespace UI
         ctx->ChildCursor.Reset();
         ctx->CurrentParent = ctx->CurrentLogicalParent = nullptr;
 
-        const Size32 win = ctx->FrameContext->WindowSize;
-        MakeElement(S("__root"), ElementOptions{}.Width(SizePixels(win.Width)).Height(SizePixels(win.Height)).ArrowNav(ArrowNav::Vertical));
+        const Physical::Size win = ctx->FrameContext->WindowSize;
+        MakeElement(S("__root"), ElementOptions{}.Width(SizePhysical(win.Width)).Height(SizePhysical(win.Height)).ArrowNav(ArrowNav::Vertical));
     }
 
     void Internal::EndFrame()
@@ -1035,13 +1061,13 @@ namespace UI
         Internal::FinishBuildInput();
 
         const f64 ticksToMs = 1000.0 / (f64)Time::GetHighResTickFrequency();
-        const Size32 window = ctx->FrameContext->WindowSize;
+        const Physical::Size window = ctx->FrameContext->WindowSize;
         Constraints wc;
         wc.MinWidth = wc.MaxWidth = window.Width;
         wc.MinHeight = wc.MaxHeight = window.Height;
 
         Perf::SetScope(Perf::NoElement);
-        u32 (*perfPlace)(LayoutNode*) = Perf::IsEnabled() ? +[](LayoutNode* n) { return AsElement(n)->PerfPlace; } : nullptr;
+        u32 (*perfPlace)(LayoutNode*) = Perf::IsEnabled() ? +[](LayoutNode* n) { return AsElement(n)->State.PerfPlace; } : nullptr;
         Crash::NotePhase(Crash::Phase::Layout);
         const u64 measureStart = Time::GetHighResTicks();
         LayoutMeasure(ctx->RootElement, wc, GetArena(), perfPlace);
@@ -1112,18 +1138,18 @@ namespace UI
 
     void DefaultRenderBackground(Element* element)
     {
-        const BorderRadius cr = element->Style.BorderRadius;
+        const Physical::Corners cr = element->Style.BorderRadius;
         const Color bg = element->Style.BackgroundColor;
 
         if (element->Style.Shadow && Settings::IsShadowsEnabled())
         {
             const auto rect = element->Geometry.BorderRect;
             const auto shadow = Internal::EffectiveShadow(element->Style, rect);
-            Renderer::DrawShadow(rect, shadow.Ambient, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft, bg.A == 255);
-            Renderer::DrawShadow(rect, shadow.Key, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft, bg.A == 255);
+            Renderer::DrawShadow(rect, shadow.Ambient, cr, bg.A == 255);
+            Renderer::DrawShadow(rect, shadow.Key, cr, bg.A == 255);
         }
         if (bg.A)
-            Renderer::FillRect(element->Geometry.BorderRect, bg, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
+            Renderer::FillRect(element->Geometry.BorderRect, bg, cr);
     }
 
     void DefaultRenderForeground(Element* element)
@@ -1132,10 +1158,10 @@ namespace UI
         const Color styleBorder = element->Style.BorderColor;
         if (bg.A == 0 && styleBorder.A == 0 && !element->Behavior.Hoverable) return;
 
-        const BorderRadius cr = element->Style.BorderRadius;
+        const Physical::Corners cr = element->Style.BorderRadius;
         if (bg.A != 0 || styleBorder.A != 0)
         {
-            const Border bw = element->Layout.Border;
+            const Physical::Edges bw = element->Layout.Border;
             const bool enabled = !element->Behavior.Disabled;
             const bool kbActive = enabled && !element->Behavior.SuppressKeyboardFocusRing
                                   && element->Behavior.KeyboardActivatable && element->State.IsKeyboardActive();
@@ -1160,22 +1186,19 @@ namespace UI
 
             if (edge.TopHighlight.A > 0)
             {
-                const Rect32 r = element->Geometry.BorderRect;
+                const Physical::Rect r = element->Geometry.BorderRect;
                 const i32 inset = borderColor.A > 0 ? bw.Top : 0;
-                const Rect32 inner = { r.Left + inset, r.Top + inset, r.Right - inset, r.Bottom - inset };
-                if (inner.Right - inner.Left >= 6 && inner.Bottom - inner.Top >= 6)
+                const Physical::Rect inner = { r.Left + inset, r.Top + inset, r.Right - inset, r.Bottom - inset };
+                const i32 minSide = ToPhysical(6);
+                if (inner.Right - inner.Left >= minSide && inner.Bottom - inner.Top >= minSide)
                 {
-                    const auto sub = [&](u16 rad) { return rad > (u16)inset ? (u16)(rad - inset) : (u16)0; };
-                    Renderer::DrawBorder(inner, Color{}, edge.TopHighlight, 0, 1, 0, 0,
-                        sub(cr.TopLeft), sub(cr.TopRight), sub(cr.BottomRight), sub(cr.BottomLeft));
+                    Renderer::DrawBorder(inner, Color{}, edge.TopHighlight, Physical::Edges(ToPhysical((u16)1), 0, 0, 0),
+                        Internal::InsetCorners(cr, Physical::Edges((u16)inset)));
                 }
             }
 
-            if (borderColor.A > 0 && (bw.Left | bw.Top | bw.Right | bw.Bottom))
-            {
-                Renderer::DrawBorder(element->Geometry.BorderRect, Color{}, borderColor, bw.Left, bw.Top, bw.Right, bw.Bottom,
-                    cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
-            }
+            if (borderColor.A > 0 && bw.Any())
+                Renderer::DrawBorder(element->Geometry.BorderRect, Color{}, borderColor, bw, cr);
         }
 
         if (!element->Behavior.Hoverable) return;
@@ -1187,13 +1210,11 @@ namespace UI
         if (hotT > 0.0f)
         {
             const f32 hover = hotT * (element->Behavior.Selected ? 0.5f : 1.0f);
-            Renderer::FillRect(element->Geometry.BorderRect, overlays.Hover.ScaleAlpha(hover),
-                cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
+            Renderer::FillRect(element->Geometry.BorderRect, overlays.Hover.ScaleAlpha(hover), cr);
         }
         if (activeT > 0.0f)
         {
-            Renderer::FillRect(element->Geometry.BorderRect, overlays.Pressed.ScaleAlpha(activeT),
-                cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
+            Renderer::FillRect(element->Geometry.BorderRect, overlays.Pressed.ScaleAlpha(activeT), cr);
         }
     }
 
@@ -1287,7 +1308,7 @@ namespace UI
 
     static void SyncParentPerfScope(const Context* ctx)
     {
-        Perf::SetScope(ctx->CurrentParent ? ctx->CurrentParent->PerfPlace : Perf::NoElement);
+        Perf::SetScope(ctx->CurrentParent ? ctx->CurrentParent->State.PerfPlace : Perf::NoElement);
     }
 
     void BeginParent(Element* element)
@@ -1488,12 +1509,12 @@ namespace UI
         return result;
     }
 
-    void ScrollTo(ElementID scrollableID, ScrollOffset target)
+    void ScrollTo(ElementID scrollableID, Physical::Offset target)
     {
         Element* el = GetElement(scrollableID);
         if (!el) return;
-        el->Scroll.TargetX = (f32)max(0, min(target.TranslateX, (i32)el->Geometry.OverflowSize.Width));
-        el->Scroll.TargetY = (f32)max(0, min(target.TranslateY, (i32)el->Geometry.OverflowSize.Height));
+        el->Scroll.TargetX = (f32)max(0, min(target.X, (i32)el->Geometry.OverflowSize.Width));
+        el->Scroll.TargetY = (f32)max(0, min(target.Y, (i32)el->Geometry.OverflowSize.Height));
     }
 
     void Internal::RegisterScrollRectHandler(ElementID id, ScrollRectFn fn, void* context)
@@ -1523,7 +1544,7 @@ namespace UI
         }
     }
 
-    bool Internal::ScrollRectIntoView(ElementID id, Rect32 rect, ScrollAlignment alignment, ElementID outermost)
+    bool Internal::ScrollRectIntoView(ElementID id, Physical::Rect rect, ScrollAlignment alignment, ElementID outermost)
     {
         Element* el = GetElement(id);
         if (!el) return false;
@@ -1537,12 +1558,12 @@ namespace UI
         {
             if (scroller->Internal.Scrollable)
             {
-                const Rect32 view = scroller->Geometry.ContentRect;
+                const Physical::Rect view = scroller->Geometry.ContentRect;
                 const i32 viewSize[2] = { view.Right - view.Left, view.Bottom - view.Top };
                 if (viewSize[0] <= 0 || viewSize[1] <= 0) return false;
 
-                i32 scrolled[2] = { scroller->Scroll.Transform.TranslateX, scroller->Scroll.Transform.TranslateY };
-                const Rect32 local = { rect.Left - view.Left, rect.Top - view.Top, rect.Right - view.Left, rect.Bottom - view.Top };
+                i32 scrolled[2] = { scroller->Scroll.Transform.X, scroller->Scroll.Transform.Y };
+                const Physical::Rect local = { rect.Left - view.Left, rect.Top - view.Top, rect.Right - view.Left, rect.Bottom - view.Top };
                 if (scroller->OwnsScroll)
                 {
                     scrolled[0] = (i32)RevealScrollOffset(scroller->Scroll.TargetX, (f32)local.Left, (f32)local.Right,
@@ -1556,13 +1577,13 @@ namespace UI
                 }
                 else if (const ScrollRectHandler* handler = findHandler(scroller->ID))
                 {
-                    Point32 target = { scrolled[0], scrolled[1] };
+                    Physical::Point target = { scrolled[0], scrolled[1] };
                     if (handler->Fn(handler->Context, local, alignment, &target)) alignment = ScrollAlignment::Nearest;
                     scrolled[0] = target.X;
                     scrolled[1] = target.Y;
                 }
                 rect = { rect.Left - scrolled[0], rect.Top - scrolled[1], rect.Right - scrolled[0], rect.Bottom - scrolled[1] };
-                const Rect32 p = scroller->Geometry.PaddingRect;
+                const Physical::Rect p = scroller->Geometry.PaddingRect;
                 rect = { clamp(rect.Left, p.Left, p.Right), clamp(rect.Top, p.Top, p.Bottom),
                     clamp(rect.Right, p.Left, p.Right), clamp(rect.Bottom, p.Top, p.Bottom) };
             }
@@ -1580,7 +1601,21 @@ namespace UI
 
     SArena* GetArena() { return g_Context->FrameContext->Arena; }
     SArena* GetPermanentArena() { return g_Context->Arena; }
-    Size32 GetWindowSize() { return g_Context->FrameContext->WindowSize; }
+    Physical::Size GetWindowPixels() { return g_Context->FrameContext->WindowSize; }
+    Logical::Size GetWindowSize()
+    {
+        const Physical::Size window = GetWindowPixels();
+        const f32 scale = GetScale();
+        return { (u32)(window.Width / scale), (u32)(window.Height / scale) };
+    }
+    f32 GetScale() { return g_Context ? g_Context->FrameContext->Scale : 1.0f; }
+
+    f32 LineHeight::Resolve(f32 naturalHeight, u16 fontSize) const
+    {
+        if (Encoded > 0.0f) return ToPhysical(Encoded);
+        if (Encoded < 0.0f) return -Encoded * (fontSize > 0 ? ToPhysical((f32)fontSize) : naturalHeight);
+        return naturalHeight;
+    }
     Layer GetCurrentFloatingLayer() { return g_Context->Floating.CurrentLayer; }
     Cursor Internal::GetFrameCursor() { return g_Context->FrameCursor; }
     void Internal::SetElementCursor(Element& element, Cursor cursor)

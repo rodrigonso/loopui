@@ -163,12 +163,12 @@ namespace UI::Toast
             return resolved;
         }
 
-        ElementOptions ResolveCardOptions(const Options& options, ComponentSize size, u16 maxWidth, Margin margin)
+        ElementOptions ResolveCardOptions(const Options& options, ComponentSize size, Size maxWidth, Margin margin)
         {
             const ElementOptions defaults = Overlay::SurfaceDefaults(size)
                                                 .Width(SizePixels(Sp(c_cardWidthDesign)))
                                                 .Height(SizeFit())
-                                                .MaxWidth(SizePixels(maxWidth))
+                                                .MaxWidth(maxWidth)
                                                 .Padding(Padding(Sp(Theme::Spacing::L)))
                                                 .Row()
                                                 .AlignItems(AlignItems::Start)
@@ -328,8 +328,7 @@ namespace UI::Toast
         S_FAIL_IF(state->BuildOpen, S("Toast::Begin called while another build is open"));
 
         const ComponentSize size = EffectiveComponentSize(options._Size);
-        const Size32 window = GetWindowSize();
-        const Edges margins = options._WindowMargins.Or(Edges(Sp(Theme::Spacing::XL)));
+        const Logical::Edges margins = options._WindowMargins.Or(Logical::Edges(Sp(Theme::Spacing::XL)));
         const u16 gap = Sp(Theme::Spacing::M);
         const bool bottom = options._Corner == Toast::Corner::BottomRight || options._Corner == Toast::Corner::BottomLeft;
         const bool right = options._Corner == Toast::Corner::BottomRight || options._Corner == Toast::Corner::TopRight;
@@ -348,11 +347,11 @@ namespace UI::Toast
                 .JustifyContent(bottom ? JustifyContent::End : JustifyContent::Start)
                 .AlignItems(right ? AlignItems::End : AlignItems::Start));
 
-        const u16 maxWidth = (u16)max(1, (i32)window.Width - (i32)margins.Left - (i32)margins.Right);
+        const i32 maxWidth = max(1, (i32)GetWindowPixels().Width - region.Layout.Padding.Left - region.Layout.Padding.Right);
         state->BuildRegion = &region;
-        state->BuildCardOptions = ResolveCardOptions(options, size, maxWidth, bottom ? Margin(gap, 0, 0, 0) : Margin(0, 0, gap, 0));
+        state->BuildCardOptions = ResolveCardOptions(options, size, SizePhysical((u32)maxWidth), bottom ? Margin(gap, 0, 0, 0) : Margin(0, 0, gap, 0));
         state->BuildSize = size;
-        state->BuildGap = gap;
+        state->BuildGap = ToPhysical(gap);
         state->BuildCount = state->Count;
         state->BuildActiveSlot = 0;
         state->BuildOpen = true;
@@ -385,7 +384,7 @@ namespace UI::Toast
 
         ElementOptions slotOptions =
             ElementOptions{}.Width(SizeFit()).Column().AlignItems(state->BuildRight ? AlignItems::End : AlignItems::Start).FlexShrink(0);
-        slotOptions.Layout.Height = presence >= 1.0f ? SizeFit() : SizePixels((u16)max(0, (i32)(presence * extent + 0.5f)));
+        slotOptions.Layout.Height = presence >= 1.0f ? SizeFit() : SizePhysical((u32)max(0.0f, RoundToPixel(presence * extent)));
         BeginContainer(KeyedID(S("__slot"), entry.ID.Value), slotOptions);
 
         const ElementOptions resolvedCard =

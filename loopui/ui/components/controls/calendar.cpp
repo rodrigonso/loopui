@@ -304,7 +304,7 @@ namespace UI::Calendar
             S("9"), S("10"), S("11"), S("12"), S("13"), S("14"), S("15"), S("16"), S("17"), S("18"), S("19"), S("20"),
             S("21"), S("22"), S("23"), S("24"), S("25"), S("26"), S("27"), S("28"), S("29"), S("30"), S("31") };
 
-        Size32 MeasureDayCell(LayoutNode* node, Constraints constraints)
+        Physical::Size MeasureDayCell(LayoutNode* node, Constraints constraints)
         {
             return Internal::MeasureLabel(node, &AsElement(node)->DataAs<DayResult>().LabelText, constraints);
         }
@@ -313,12 +313,14 @@ namespace UI::Calendar
         {
             DefaultRenderBackground(cell);
             TextResult::Data& label = cell->DataAs<DayResult>().LabelText;
-            const Rect32 content = cell->Geometry.ContentRect;
+            const Physical::Rect content = cell->Geometry.ContentRect;
             const i32 cw = max(0, content.Right - content.Left), ch = max(0, content.Bottom - content.Top);
             const i32 w = min((i32)label.Metrics.LineBox.Width, cw), h = min((i32)label.Metrics.LineBox.Height, ch);
             const i32 x = content.Left + (cw - w) / 2, y = content.Top + (ch - h) / 2;
             Internal::DrawLabel(&label, { x, y, x + w, y + h });
         }
+
+        constexpr u16 c_focusRingWidth = 3;
 
         void RenderGridForeground(Element* grid)
         {
@@ -331,7 +333,7 @@ namespace UI::Calendar
                 for (Element* cell = FirstChildOf(week); cell; cell = NextSiblingOf(cell))
                 {
                     if (!cell->Is<DayResult>() || cell->DataAs<DayResult>().Day != cursor) continue;
-                    UI::DrawFocusRing(cell->Geometry.BorderRect, BorderRadius(cell->Style.BorderRadius.TopLeft), focus, 3);
+                    UI::DrawFocusRing(cell->Geometry.BorderRect, cell->Style.BorderRadius, focus, ToPhysical(c_focusRingWidth));
                     return;
                 }
             }
@@ -357,10 +359,10 @@ namespace UI::Calendar
             if (!IsValid(state->Cursor)) state->Cursor = state->Month;
         }
 
-        void BuildHeader(State* state, const Range& range, ComponentSize size, u16 width, u16 fontSize, bool disabled, f32 childDisabledOpacity)
+        void BuildHeader(State* state, const Range& range, ComponentSize size, u32 width, u16 fontSize, bool disabled, f32 childDisabledOpacity)
         {
             BeginContainer(S("__header"),
-                ElementOptions{}.Row().AlignItems(AlignItems::Center).Width(SizePixels(width)).Height(SizeFit()).Gap(Sp(Theme::Spacing::XXS)));
+                ElementOptions{}.Row().AlignItems(AlignItems::Center).Width(SizePhysical(width)).Height(SizeFit()).Gap(Sp(Theme::Spacing::XXS)));
 
             SChar title[32];
             SStr_Format(title, S("%s %d"), MonthName(state->Month.Month), (i32)state->Month.Year);
@@ -449,7 +451,7 @@ namespace UI::Calendar
 
             const f32 childDisabledOpacity = disabled ? 1.0f : Theme::DisabledOpacity;
 
-            BuildHeader(state, bounds, size, (u16)(7 * cell + 6 * cellGap), fontSize, disabled, childDisabledOpacity);
+            BuildHeader(state, bounds, size, 7u * ToPhysical(cell) + 6u * ToPhysical(cellGap), fontSize, disabled, childDisabledOpacity);
             BuildWeekdays(options._FirstDayOfWeek, cell, cellGap);
 
             ElementOptions gridOptions =

@@ -37,34 +37,33 @@ namespace UI::Toggle
             Color targetColor = data->IsOn ? data->OnColor : data->OffColor;
             Color trackColor = Animation::To(&data->TrackColor, targetColor, Motion::State);
 
-            const u16 trackCR = CapsuleCornerRadius(data->TrackHeight);
-
-            Rect32 trackRect = element->Geometry.BorderRect;
-            Renderer::FillRect(trackRect, trackColor, trackCR, trackCR, trackCR, trackCR);
+            const Physical::Rect trackRect = element->Geometry.BorderRect;
+            const i32 trackHeight = trackRect.Bottom - trackRect.Top;
+            const u16 trackCR = CapsuleCornerRadius(trackHeight);
+            Renderer::FillRect(trackRect, trackColor, trackCR);
 
             const Color baseEdge = data->IsOn ? Chrome::EdgeColor(Chrome::Edge::Control) : Chrome::EdgeColor(Chrome::Edge::Quiet);
             const bool interactive = outer->Behavior.Hoverable && !outer->Behavior.Disabled;
             const f32 hotT = interactive ? outer->State.SampleHotT() : 0.0f;
             const Theme::Internal::ForegroundEdge edge = Theme::Internal::ResolveForegroundEdge(trackColor, baseEdge, hotT > 0.0f);
             const Color trackBorder = hotT > 0.0f ? Color::Lerp(edge.Border, edge.HoverBorder, hotT) : edge.Border;
-            Renderer::DrawBorder(trackRect, {}, trackBorder, c_controlBorderWidth, c_controlBorderWidth,
-                c_controlBorderWidth, c_controlBorderWidth, trackCR, trackCR, trackCR, trackCR);
+            Renderer::DrawBorder(trackRect, {}, trackBorder, ToPhysical(ControlBorder()), trackCR);
             if (interactive) Chrome::DrawStateOverlays(outer, trackRect, trackCR, trackColor);
 
             f32 knobTarget = data->IsOn ? 1.0f : 0.0f;
             f32 knobT = Animation::To(&data->KnobT, knobTarget, Motion::State);
 
-            f32 knobRadius = data->KnobDiameter / 2.0f;
+            const i32 knobInset = (trackHeight - ToPhysical((i32)data->KnobDiameter)) / 2;
+            const i32 knobDiameter = trackHeight - 2 * knobInset;
+            f32 knobRadius = knobDiameter / 2.0f;
             f32 trackLeft = (f32)trackRect.Left;
             f32 trackTop = (f32)trackRect.Top;
             f32 trackW = (f32)(trackRect.Right - trackRect.Left);
-            f32 trackH = (f32)(trackRect.Bottom - trackRect.Top);
 
-            u16 knobInset = (data->TrackHeight - data->KnobDiameter) / 2;
             f32 leftX = trackLeft + knobInset + knobRadius;
             f32 rightX = trackLeft + trackW - knobInset - knobRadius;
             f32 centerX = leftX + knobT * (rightX - leftX);
-            f32 centerY = trackTop + trackH / 2.0f;
+            f32 centerY = trackTop + trackHeight / 2.0f;
 
             Color knobColor = Color::Lerp(Theme::GetColor(Theme::ColorToken::ControlThumb), Chrome::ContentOn(data->OnColor), knobT);
 
@@ -74,13 +73,13 @@ namespace UI::Toggle
             }
             else
             {
-                Rect32 knobRect = {};
+                Physical::Rect knobRect = {};
                 knobRect.Left = (i32)(centerX - knobRadius);
                 knobRect.Top = (i32)(centerY - knobRadius);
-                knobRect.Right = knobRect.Left + data->KnobDiameter;
-                knobRect.Bottom = knobRect.Top + data->KnobDiameter;
-                const u16 cr = CapsuleCornerRadius(data->KnobDiameter);
-                Renderer::FillRect(knobRect, knobColor, cr, cr, cr, cr);
+                knobRect.Right = knobRect.Left + knobDiameter;
+                knobRect.Bottom = knobRect.Top + knobDiameter;
+                const u16 cr = CapsuleCornerRadius(knobDiameter);
+                Renderer::FillRect(knobRect, knobColor, cr);
             }
         }
 

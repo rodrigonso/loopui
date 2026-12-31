@@ -56,7 +56,7 @@ namespace UI::ReorderCore
     struct Input
     {
         f32 Pointer = 0;
-        f32 Hysteresis = 4;
+        f32 Hysteresis = 0;
         f32 MinOffset = -3.402823466e+38F;
         f32 MaxOffset = 3.402823466e+38F;
         u8 AllowDrop : 1 = true;

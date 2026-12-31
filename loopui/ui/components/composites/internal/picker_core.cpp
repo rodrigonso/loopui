@@ -112,29 +112,31 @@ namespace UI::PickerCore
         Overlay::FlyoutOptions surface = options.WithDefaults(Overlay::SurfaceDefaults(Size).Column().Gap(0).ClipChildren());
         auto params = FlyoutParams(Trigger, options._Anchor);
         params.Focus.Navigation = layout.Actions ? FocusScopeNavigation::DismissAtBoundary : FocusScopeNavigation::DismissOnTab;
-        params.Width = (u16)max(1, params.AnchorRect.Right - params.AnchorRect.Left);
-        params.MinWidth = Overlay::DefaultMinWidth();
-        const Border border = surface.Layout.Border.Or(Border{});
-        const Corners corners = Chrome::InnerCorners(surface);
+        params.Width = SizePhysical((u32)max(1, params.AnchorRect.Right - params.AnchorRect.Left));
+        params.MinWidth = SizePixels(Overlay::DefaultMinWidth());
+        const Physical::Edges border = ToPhysical(surface.Layout.Border.Or(Border{}));
+        const Logical::Corners corners = Chrome::InnerCorners(surface);
 
         const bool searchable = options._Searchable && layout.SearchID;
-        RowHeight = ControlMinHeight(Size).Value;
+        RowHeight = (i32)ControlMinHeight(Size).Value;
         i64 rows = min(layout.Count, (i64)options._MaxRows);
         if ((searchable || layout.ReserveEmptyRow) && rows < 1) rows = 1;
         const auto filter = searchable ? FilterCore::Measure(Size, corners) : FilterCore::Metrics{};
-        i32 height = (i32)(rows * RowHeight) + filter.Height;
+        i32 height = (i32)rows * RowHeight + (i32)filter.Height.Value;
         Padding actionPadding = {};
         if (layout.Actions)
         {
-            const Corners top = searchable ? Corners{} : Corners(corners.TopLeft, corners.TopRight, 0, 0);
+            const Logical::Corners top = searchable ? Logical::Corners{} : Logical::Corners(corners.TopLeft, corners.TopRight, 0, 0);
             actionPadding = Chrome::SafePadding(top, Padding(Sp(Theme::Spacing::XS), Sp(Theme::Spacing::S)));
-            height += (i32)ControlMinHeight(ComponentSize::Small).Value + actionPadding.Top + actionPadding.Bottom + c_controlBorderWidth;
+            const Physical::Edges insets = ToPhysical(actionPadding);
+            height += (i32)ControlMinHeight(ComponentSize::Small).Value + insets.Top + insets.Bottom + ToPhysical(c_controlBorderWidth);
         }
         const auto bounds = Overlay::ResolvePlacement(params, { 0, (u32)max(0, height) });
-        const auto region = Chrome::InsetRegion(surface, *bounds.Width, bounds.MaxHeight, height);
+        const auto region = Chrome::InsetRegion(surface, (u16)ToLogical(bounds.Width->Value), (u16)ToLogical(bounds.MaxHeight.Value), (i32)ToLogical(height));
         surface.Layout.Padding = Padding{};
-        height += border.Top + border.Bottom + region.Insets.Top + region.Insets.Bottom;
-        params.Height = (u16)min(max(1, height), (i32)UINT16_MAX);
+        const Physical::Edges insets = ToPhysical(region.Insets);
+        height += border.Top + border.Bottom + insets.Top + insets.Bottom;
+        params.Height = SizePhysical((u32)max(1, height));
 
         ListPopup popup = {
             .Flyout = Overlay::BeginFlyout(id, core, params, surface, type),
@@ -198,7 +200,7 @@ namespace UI::PickerCore
         const bool opening = Overlay::IsFreshOpen(&core);
         const bool searchable = popup.SearchID.IsValid();
         const auto options = ListCore::Embedded(Size, false, popup.SuppressFocus, !searchable);
-        ListView::Params params = { .Rows = { .Count = setup.Count, .UniformRowHeight = RowHeight },
+        ListView::Params params = { .Rows = { .Count = setup.Count, .UniformRowHeight = ToLogical(RowHeight) },
             .LabelAt = searchable ? nullptr : setup.LabelAt,
             .LabelContext = searchable ? nullptr : setup.LabelContext,
             .RevealCursor = opening };

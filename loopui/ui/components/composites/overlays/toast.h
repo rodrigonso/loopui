@@ -47,14 +47,14 @@ namespace UI::Toast
     struct Options : OptionsBase<Options, OptionCap::Flow | OptionCap::Box | OptionCap::Surface | OptionCap::Size>
     {
         Toast::Corner _Corner = Toast::Corner::BottomRight;
-        Opt<Edges> _WindowMargins = {};
+        Opt<Logical::Edges> _WindowMargins = {};
 
         Options& Corner(Toast::Corner corner)
         {
             _Corner = corner;
             return *this;
         }
-        Options& WindowMargins(Edges margins)
+        Options& WindowMargins(Logical::Edges margins)
         {
             _WindowMargins = margins;
             return *this;

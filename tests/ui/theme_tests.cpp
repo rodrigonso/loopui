@@ -340,7 +340,7 @@ namespace UiTests
         for (u32 button = 0; button < 3; ++button)
         {
             DO(app->Engine, "key tab --wait");
-            const Rect32 box = QueryBorderBox(app->Engine, App::c_buttons[button]);
+            const Physical::Rect box = QueryBorderBox(app->Engine, App::c_buttons[button]);
             const i32 x = (box.Left + box.Right) / 2;
             for (const Theme::Id theme : { Theme::Dark, Theme::Light })
             {
@@ -368,7 +368,7 @@ namespace UiTests
         const Theme::Id id = Theme::IdOf(S("Brand"));
         CHECK(Theme::Set(id, brand) && Settings::SetTheme(id));
         DO(app->Engine, "click on_window --wait");
-        const Rect32 box = QueryBorderBox(app->Engine, S("on_window"));
+        const Physical::Rect box = QueryBorderBox(app->Engine, S("on_window"));
         const i32 x = (box.Left + box.Right) / 2;
         CHECK(InkAt(app->Engine, x, box.Top - 2) != Color(0x305070));
         DO(app->Engine, "key tab --wait");
@@ -400,13 +400,46 @@ namespace UiTests
         DO(app->Engine, "key tab --wait");
         DO(app->Engine, "assert item state.keyboardFocus == hot");
         DO(app->Engine, "scroll list --by 0,20 --wait");
-        const Rect32 list = QueryBorderBox(app->Engine, S("list"));
-        const Rect32 item = QueryBorderBox(app->Engine, S("item"));
-        const i32 x = (item.Left + item.Right) / 2;
-        if (CHECK(item.Top < list.Top - 4 && item.Bottom > list.Top))
+        for (const SChar* prefer : { S("prefer scale 1 --wait"), S("prefer scale 1.5 --wait") })
         {
-            CHECK(InkAt(app->Engine, x, item.Top - 2) == InkAt(app->Engine, list.Right + 10, item.Top - 2));
-            CHECK(InkAt(app->Engine, x, item.Bottom + 1) == Theme::GetColor(Theme::ColorToken::FocusRing));
+            Do(app->Engine, prefer, __LINE__);
+            const Physical::Rect list = QueryBorderBox(app->Engine, S("list"));
+            const Physical::Rect item = QueryBorderBox(app->Engine, S("item"));
+            const i32 x = (item.Left + item.Right) / 2;
+            if (CHECK(item.Top < list.Top - 4 && item.Bottom > list.Top))
+            {
+                CHECK(InkAt(app->Engine, x, item.Top - 2) == InkAt(app->Engine, list.Right + 10, item.Top - 2));
+                CHECK(InkAt(app->Engine, x, item.Bottom + UI::ToPhysical(3) - 1) == Theme::GetColor(Theme::ColorToken::FocusRing));
+            }
+        }
+        Close(app);
+    }
+
+    struct FocusRingWindowApp
+    {
+        static void Build()
+        {
+            UI::Button::Build(S("fill"), SString_Literal(UI::GetArena(), S("Fill")),
+                UI::Button::Options{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+        }
+    };
+
+    void Theme_FocusRing_StaysInsideWindowAtEveryScale()
+    {
+        using App = FocusRingWindowApp;
+        Session* app = OpenFor<App>();
+        CHECK(Settings::SetTheme(Theme::Dark));
+        DO(app->Engine, "key tab --wait");
+        for (const SChar* prefer : { S("prefer scale 1 --wait"), S("prefer scale 1.25 --wait"), S("prefer scale 1.5 --wait"),
+            S("prefer scale 1.75 --wait") })
+        {
+            Do(app->Engine, prefer, __LINE__);
+            const Physical::Rect box = QueryBorderBox(app->Engine, S("fill"));
+            const Physical::Size window = UI::GetWindowPixels();
+            CHECK(box.Right == (i32)window.Width && box.Bottom == (i32)window.Height);
+            const Color ring = Theme::GetColor(Theme::ColorToken::FocusRing);
+            CHECK(InkAt(app->Engine, box.Right - 1, (box.Top + box.Bottom) / 2) == ring);
+            CHECK(InkAt(app->Engine, (box.Left + box.Right) / 2, box.Bottom - 1) == ring);
         }
         Close(app);
     }

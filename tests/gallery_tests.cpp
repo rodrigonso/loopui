@@ -321,20 +321,21 @@ namespace
         { "ThemeStudio_Roundness_ScalesControlsAndSurfacesAcrossThemes", [](Automation::Engine* engine) {
             DO(engine, "prefer scale 1.25");
             OpenPage(engine, PageId::ComboBox);
-            DO(engine, "assert stage_cb style.borderRadius == 6");
+            CHECK(QueryBox(engine, S("stage_cb")).Radius == UI::ToPhysical(UI::ControlCornerRadius()));
             DO(engine, "click bar_studio --wait");
             DO(engine, "click sp_roundness --wait");
             DO(engine, "key end --wait");
             DO(engine, "key escape --wait");
             const auto trigger = QueryBox(engine, S("stage_cb"));
-            CHECK(trigger.Radius == trigger.Height / 2);
+            CHECK(trigger.Radius >= trigger.Height / 2);
             DO(engine, "click stage_cb --wait");
             DO(engine, "hover __row:1 --wait");
             const auto popup = QueryBox(engine, S("stage_cb_pop"));
             const auto row = QueryBox(engine, S("__row:1"));
             const i32 inset = row.X - popup.X;
-            CHECK(inset == 3 && row.Y - popup.Y == inset);
-            CHECK(row.Radius == row.Height / 2 && popup.Radius == row.Radius + inset);
+            CHECK(inset == UI::ToPhysical((u16)3) && row.Y - popup.Y == inset);
+            const u16 panelRadius = UI::PanelCornerRadius();
+            CHECK(row.Radius == UI::ToPhysical((u16)(panelRadius - 3)) && popup.Radius == UI::ToPhysical(panelRadius));
             CHECK(QueryBox(engine, S("__label --in __row:1")).X - row.X >= 10);
             MaybeCapture(engine, S("roundness_picker.png"));
             DO(engine, "key escape --wait");
@@ -353,7 +354,7 @@ namespace
             if (CHECK(Json::IsArray(corners) && corners->ArrayValue.Count == 4))
             {
                 for (u32 i = 0; i < 4; ++i)
-                    CHECK(Json::AsNumber(&corners->ArrayValue.Items[i], -1) == (i < 2 ? popup.Radius : 0));
+                    CHECK(RoundToPixel(UI::ToPhysical((f32)Json::AsNumber(&corners->ArrayValue.Items[i], -1))) == (i < 2 ? popup.Radius : 0));
             }
             MaybeCapture(engine, S("roundness_sheet.png"));
             DO(engine, "key escape --wait");
@@ -370,13 +371,13 @@ namespace
             DO(engine, "assert studio_settings style.borderRadius == 0");
             DO(engine, "assert btn_reset_theme style.borderRadius == 0");
             DO(engine, "key page-up --wait");
-            DO(engine, "assert studio_settings style.borderRadius == 3");
+            CHECK(QueryBox(engine, S("studio_settings")).Radius == UI::ToPhysical((u16)3));
             DO(engine, "click custom_accent --wait");
-            DO(engine, "assert __hue style.borderRadius == 2");
+            CHECK(QueryBox(engine, S("__hue")).Radius == UI::ToPhysical((u16)2));
             DO(engine, "key escape --wait");
             DO(engine, "click btn_reset_theme --wait");
             DO(engine, "assert roundness value == 100");
-            DO(engine, "assert studio_settings style.borderRadius == 10");
+            CHECK(QueryBox(engine, S("studio_settings")).Radius == UI::ToPhysical((u16)10));
         } },
         { "ThemeStudio_RoundnessPresets_KeepHighlightsInsideThePanel", [](Automation::Engine* engine) {
             DO(engine, "prefer motion reduced");
@@ -1064,7 +1065,7 @@ namespace
                 CHECK(step.Y + step.Height - description.Y - description.Height >= metrics.Padding.Bottom);
                 const auto crumb = QueryBox(engine, S("__crumb:1"));
                 const auto label = QueryBox(engine, S("__label --in __crumb:1"));
-                CHECK(crumb.Radius == metrics.CornerRadius && crumb.Height >= metrics.Height);
+                CHECK(crumb.Radius == metrics.CornerRadius && crumb.Height >= (i32)metrics.Height.Value);
                 CHECK(label.X - crumb.X == metrics.Padding.Left);
                 CHECK(crumb.X + crumb.Width - label.X - label.Width == metrics.Padding.Right);
                 CHECK(label.Y - crumb.Y >= metrics.Padding.Top);
@@ -1086,7 +1087,9 @@ namespace
             const auto list = QueryBox(engine, S("stage_listview"));
             const auto row = QueryBox(engine, S("__row:1"));
             const auto badge = QueryBox(engine, S("b --in __row:1"));
-            CHECK(row.Radius + row.X - list.X == list.Radius);
+            CHECK(row.X - list.X == UI::ToPhysical((u16)3));
+            const u16 panelRadius = UI::PanelCornerRadius();
+            CHECK(row.Radius == UI::ToPhysical((u16)(panelRadius - 3)) && list.Radius == UI::ToPhysical(panelRadius));
             CHECK(QueryBox(engine, S("t --in __row:1")).X - row.X >= 10);
             CHECK(row.X + row.Width - badge.X - badge.Width >= 10);
             MaybeCapture(engine, S("roundness_list.png"));
@@ -1515,7 +1518,7 @@ namespace
         auto* host = app->Host;
         const auto bounds = [] {
             const auto* label = AgentLabel();
-            return CHECK(label) ? label->Geometry.BorderRect : Rect32{};
+            return CHECK(label) ? label->Geometry.BorderRect : Physical::Rect{};
         };
         DO(app->Engine, "key arrow-left");
         const auto wide = bounds();

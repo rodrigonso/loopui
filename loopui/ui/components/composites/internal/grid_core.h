@@ -134,7 +134,6 @@ namespace UI::GridCore
 
     bool FixedColumns(const State* state);
     u32 FrozenCount(const State* state);
-    u16 RowWidthPixels(const State* state);
     HeaderEvent CaptureHeaderEvent(const State* state);
 
     template <typename ResultT>

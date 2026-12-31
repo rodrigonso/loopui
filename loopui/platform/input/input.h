@@ -237,7 +237,7 @@ namespace Input
         Key Key = {};
         KeyPhase KeyPhase = KeyPhase::Press;
         PointerButton PointerButton = PointerButton::None;
-        Point32 Position = {};
+        Physical::Point Position = {};
         f32 ScrollDeltaX = 0;
         f32 ScrollDeltaY = 0;
         ScrollUnit ScrollUnit = ScrollUnit::Line;
@@ -269,7 +269,7 @@ namespace Input
     }
 
     u32 GetDoubleClickTimeMs();
-    Size32 GetDragThreshold();
+    Logical::Size GetDragThreshold();
 
     u16 GetPrimaryModifier();
 

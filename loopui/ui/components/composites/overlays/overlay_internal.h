@@ -44,7 +44,7 @@ namespace UI::Overlay::Internal
         Element* Scrim = nullptr;
         SString Title = {};
         ComponentSize Size = ComponentSize::Medium;
-        Edges Inset = {};
+        Logical::Edges Inset = {};
         u16 Gap = 0;
         u8 Side = 0;
         u8 Emitted : 1 = false;
@@ -80,14 +80,14 @@ namespace UI::HoverIntent
 
     struct State
     {
-        Point32 Position = {};
-        Point32 Origin = {};
+        Physical::Point Position = {};
+        Physical::Point Origin = {};
         f64 Progress = 0;
         u64 DeadlineUs = 0;
     };
 
     bool Track(State* state);
     bool Wait(State* state, u64 delayUs);
-    bool ShouldDefer(State* state, Rect32 panel, Axis axis);
+    bool ShouldDefer(State* state, Physical::Rect panel, Axis axis);
     void Reset(State* state);
 }

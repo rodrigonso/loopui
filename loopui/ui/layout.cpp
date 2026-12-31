@@ -18,7 +18,7 @@ namespace UI
 
         (axis == 0 ? PositionX : PositionY) = value;
         (axis == 0 ? TargetX : TargetY) = value;
-        (axis == 0 ? Transform.TranslateX : Transform.TranslateY) = (i32)roundf(value);
+        (axis == 0 ? Transform.X : Transform.Y) = (i32)roundf(value);
     }
 
     namespace
@@ -56,7 +56,7 @@ namespace UI
             }
         };
 
-        struct MeasureEntry { Offer Key; Size32 Size; Size32 MaxContentSize; u32 Baseline; };
+        struct MeasureEntry { Offer Key; Physical::Size Size; Physical::Size MaxContentSize; u32 Baseline; };
 
         struct MeasureCache
         {
@@ -112,14 +112,14 @@ namespace UI
         S_FORCEINLINE bool IsMarginAuto(u16 v) { return v == MarginAuto; }
         S_FORCEINLINE u16 EffectiveMargin(u16 v) { return IsMarginAuto(v) ? 0 : v; }
         S_FORCEINLINE u8 MainAxisOf(const LayoutNode* el) { return el->Layout.Direction == FlexDirection::Row ? 0 : 1; }
-        S_FORCEINLINE u32& SizeAxis(Size32& s, u8 axis) { return axis == 0 ? s.Width : s.Height; }
-        S_FORCEINLINE u32 SizeAxis(const Size32& s, u8 axis) { return axis == 0 ? s.Width : s.Height; }
-        S_FORCEINLINE i32& PointAxis(Point32& p, u8 axis) { return axis == 0 ? p.X : p.Y; }
-        S_FORCEINLINE u16 EdgeLeading(const Edges& e, u8 axis) { return axis == 0 ? e.Left : e.Top; }
-        S_FORCEINLINE u16 EdgeTrailing(const Edges& e, u8 axis) { return axis == 0 ? e.Right : e.Bottom; }
-        S_FORCEINLINE u16 EdgeSum(const Edges& e, u8 axis) { return EdgeLeading(e, axis) + EdgeTrailing(e, axis); }
-        S_FORCEINLINE u16 MarginSum(const Margin& m, u8 axis) { return EffectiveMargin(EdgeLeading(m, axis)) + EffectiveMargin(EdgeTrailing(m, axis)); }
-        S_FORCEINLINE Rect32 DeflateRect(const Rect32& r, const Edges& e) { return { r.Left + e.Left, r.Top + e.Top, r.Right - e.Right, r.Bottom - e.Bottom }; }
+        S_FORCEINLINE u32& SizeAxis(Physical::Size& s, u8 axis) { return axis == 0 ? s.Width : s.Height; }
+        S_FORCEINLINE u32 SizeAxis(const Physical::Size& s, u8 axis) { return axis == 0 ? s.Width : s.Height; }
+        S_FORCEINLINE i32& PointAxis(Physical::Point& p, u8 axis) { return axis == 0 ? p.X : p.Y; }
+        S_FORCEINLINE u16 EdgeLeading(const Physical::Edges& e, u8 axis) { return axis == 0 ? e.Left : e.Top; }
+        S_FORCEINLINE u16 EdgeTrailing(const Physical::Edges& e, u8 axis) { return axis == 0 ? e.Right : e.Bottom; }
+        S_FORCEINLINE u16 EdgeSum(const Physical::Edges& e, u8 axis) { return EdgeLeading(e, axis) + EdgeTrailing(e, axis); }
+        S_FORCEINLINE u16 MarginSum(const Physical::Edges& m, u8 axis) { return EffectiveMargin(EdgeLeading(m, axis)) + EffectiveMargin(EdgeTrailing(m, axis)); }
+        S_FORCEINLINE Physical::Rect DeflateRect(const Physical::Rect& r, const Physical::Edges& e) { return { r.Left + e.Left, r.Top + e.Top, r.Right - e.Right, r.Bottom - e.Bottom }; }
         S_FORCEINLINE u16 FrameLeading(const LayoutNode* el, u8 axis)
         {
             return EffectiveMargin(EdgeLeading(el->Layout.Margin, axis)) + EdgeLeading(el->Layout.Border, axis) + EdgeLeading(el->Layout.Padding, axis);
@@ -140,13 +140,14 @@ namespace UI
         {
             switch (spec.Kind)
             {
-            case SizeKind::Pixels:  *out = OuterFromBorderBox((u32)spec.Value, el, axis); return true;
+            case SizeKind::PhysicalPixels: *out = OuterFromBorderBox((u32)spec.Value, el, axis); return true;
             case SizeKind::Percent:
                 if (!definite || basis == SizeUnbounded) return false;
                 *out = OuterFromBorderBox((u32)((u64)basis * spec.Value / 100), el, axis);
                 return true;
             case SizeKind::Fill:    if (!definite) return false; *out = avail; return true;
             case SizeKind::Fit:     return false;
+            case SizeKind::Pixels:  S_FAIL(S("Layout sizes are physical; convert them with UI::ToPhysical"));
             }
             return false;
         }
@@ -158,7 +159,7 @@ namespace UI
 
         S_FORCEINLINE bool ResolveBound(const Size& spec, u32 basis, const LayoutNode* el, u8 axis, u32* out)
         {
-            return !(spec.Kind == SizeKind::Pixels && spec.Value == 0) && ResolveMinBound(spec, basis, el, axis, out);
+            return !(spec.Kind == SizeKind::PhysicalPixels && spec.Value == 0) && ResolveMinBound(spec, basis, el, axis, out);
         }
 
         S_FORCEINLINE u8 ExplicitMinMask(const LayoutNode* node)
@@ -167,7 +168,7 @@ namespace UI
             for (u8 axis = 0; axis < 2; ++axis)
             {
                 const SizeKind kind = MinSpec(node, axis).Kind;
-                if (kind == SizeKind::Pixels || kind == SizeKind::Percent) mask |= (u8)(1u << axis);
+                if (kind == SizeKind::PhysicalPixels || kind == SizeKind::Percent) mask |= (u8)(1u << axis);
             }
             return mask;
         }
@@ -222,7 +223,7 @@ namespace UI
             return SizeSpec(child, mainAxis).Kind != SizeKind::Fit || (child->Internal.Shrinkable & (1u << mainAxis)) != 0;
         }
 
-        S_FORCEINLINE void AccumulateChildMaxContent(Size32& children, const LayoutNode* child, u8 mainAxis)
+        S_FORCEINLINE void AccumulateChildMaxContent(Physical::Size& children, const LayoutNode* child, u8 mainAxis)
         {
             for (u8 axis = 0; axis < 2; ++axis)
             {
@@ -395,7 +396,7 @@ namespace UI
                         }
 
                         const u32 childMain = SizeAxis(child->Geometry.DesiredSize, mainAxis);
-                        Point32 origin;
+                        Physical::Point origin;
                         PointAxis(origin, mainAxis) = (i32)(reverse ? (mainOffset - childMain) : mainOffset);
                         PointAxis(origin, crossAxis) = (i32)(crossOffset + itemCross);
                         child->Geometry.Origin = origin;
@@ -418,7 +419,7 @@ namespace UI
             return baseline < 0 ? 0u : min((u32)baseline, contentCross);
         }
 
-        u32 ResolveBaseline(const LayoutNode* element, Size32 outer)
+        u32 ResolveBaseline(const LayoutNode* element, Physical::Size outer)
         {
             const u32 topFrame = FrameLeading(element, 1);
             if (element->HasContentBaseline) return topFrame + ContentBaselineAt(element, SubSat(outer.Height, FrameSum(element, 1)));
@@ -448,7 +449,7 @@ namespace UI
             return (u32)max(0, (i32)topFrame + source->Geometry.Origin.Y + (i32)ascent);
         }
 
-        Size32 MeasureElement(PassState& pass, LayoutNode* element, Offer offer);
+        Physical::Size MeasureElement(PassState& pass, LayoutNode* element, Offer offer);
 
         S_NOINLINE void ResolveFlexLine(
             PassState& pass, const FlexLine& line, u8 mainAxis, u8 crossAxis, const Offer& cc, u64 gapsTotal, bool growing)
@@ -472,7 +473,7 @@ namespace UI
                 u32 floor = MarginSum(child->Layout.Margin, mainAxis);
                 if (child->Layout.Overflow == Overflow::Visible && SizeSpec(child, mainAxis).Kind == SizeKind::Fit)
                 {
-                    const Size32 kept = child->Geometry.DesiredSize;
+                    const Physical::Size kept = child->Geometry.DesiredSize;
                     Offer probe;
                     probe.Axis[mainAxis].SetLoose(1);
                     probe.Axis[crossAxis].SetLoose(crossOffer.Max, !crossOffer.Definite());
@@ -572,7 +573,7 @@ namespace UI
             ForEachLineChild(line, [&](LayoutNode* child, u32 ci) { SizeAxis(child->Geometry.DesiredSize, mainAxis) = items[ci].Target; });
         }
 
-        Size32 MeasureChildren(PassState& pass, LayoutNode* element, const Offer& cc, Size32* outChildrenMaxContent)
+        Physical::Size MeasureChildren(PassState& pass, LayoutNode* element, const Offer& cc, Physical::Size* outChildrenMaxContent)
         {
             const u8 mainAxis = MainAxisOf(element);
             const u8 crossAxis = mainAxis ^ 1;
@@ -704,7 +705,7 @@ namespace UI
             }
 
             const bool inlinePosition = simplePosition && (crossDefinite || !anyWantsCross);
-            Size32 childrenMaxContent = {};
+            Physical::Size childrenMaxContent = {};
             u32 totalInFlow = 0;
 
             for (u32 li = 0; li < lines.Count; ++li)
@@ -769,7 +770,7 @@ namespace UI
                         const u32 childMain = SizeAxis(child->Geometry.DesiredSize, mainAxis);
                         if (inlinePosition)
                         {
-                            Point32 origin = {};
+                            Physical::Point origin = {};
                             PointAxis(origin, mainAxis) = (i32)mainPos;
                             child->Geometry.Origin = origin;
                             mainPos += childMain + gap;
@@ -848,13 +849,13 @@ namespace UI
             }
 
             *outChildrenMaxContent = childrenMaxContent;
-            Size32 content;
+            Physical::Size content;
             SizeAxis(content, mainAxis) = totals.MaxMain;
             SizeAxis(content, crossAxis) = totals.Cross;
             return content;
         }
 
-        void MeasureAbsoluteChildren(PassState& pass, LayoutNode* element, Size32 paddingBox)
+        void MeasureAbsoluteChildren(PassState& pass, LayoutNode* element, Physical::Size paddingBox)
         {
             if (!element->HasAbsoluteChild) return;
             for (LayoutNode* child = element->Hierarchy.First; child != nullptr; child = child->Hierarchy.Next)
@@ -879,7 +880,7 @@ namespace UI
                 }
                 MeasureElement(pass, child, c);
 
-                Point32 origin;
+                Physical::Point origin;
                 for (u8 axis = 0; axis < 2; ++axis)
                 {
                     const i32 parentExtent = (i32)SizeAxis(paddingBox, axis);
@@ -896,13 +897,13 @@ namespace UI
             }
         }
 
-        void MeasureContent(PassState& pass, LayoutNode* element, const Offer& inner, Size32* content, Size32* maxContent)
+        void MeasureContent(PassState& pass, LayoutNode* element, const Offer& inner, Physical::Size* content, Physical::Size* maxContent)
         {
             *content = {};
-            Size32 childrenMax = {};
+            Physical::Size childrenMax = {};
             if (element->Hierarchy.First) *content = MeasureChildren(pass, element, inner, &childrenMax);
 
-            Size32 ownMax = {};
+            Physical::Size ownMax = {};
             if (element->Measure)
             {
                 Constraints pub;
@@ -919,15 +920,15 @@ namespace UI
                 pub.MinContent = inner.MinContent;
 
                 element->HasContentMaxSize = 0;
-                const Size32 own = element->Measure(element, pub);
+                const Physical::Size own = element->Measure(element, pub);
                 content->Width = max(content->Width, own.Width);
                 content->Height = max(content->Height, own.Height);
-                ownMax = element->HasContentMaxSize ? element->ContentMaxSize : own;
+                ownMax = element->HasContentMaxSize ? element->Geometry.MaxContentSize : own;
             }
             *maxContent = { max(childrenMax.Width, ownMax.Width), max(childrenMax.Height, ownMax.Height) };
         }
 
-        S_FORCEINLINE Size32 MeasureLeaf(PassState& pass, LayoutNode* element, const Offer& c)
+        S_FORCEINLINE Physical::Size MeasureLeaf(PassState& pass, LayoutNode* element, const Offer& c)
         {
             Perf::Count(Perf::Counter::LayoutComputed);
             if (pass.PerfPlace) [[unlikely]] { Perf::SetScope(Perf::EnterLayout(pass.PerfPlace(element))); }
@@ -941,7 +942,7 @@ namespace UI
                 outer[axis] = max(min(loose ? (u32)FrameSum(element, axis) : val, hi), lo);
             }
 
-            const Size32 result = { outer[0], outer[1] };
+            const Physical::Size result = { outer[0], outer[1] };
             element->Geometry.ChildrenSize = {};
             element->Geometry.MaxContentSize = {};
             element->Geometry.DesiredSize = result;
@@ -965,12 +966,12 @@ namespace UI
                 if (percentBound || (!a.Tight && kind == SizeKind::Percent)) c.Axis[axis].Basis = a.Basis;
 
                 if (a.Tight) c.Axis[axis].SetTight(a.Max);
-                else if (kind != SizeKind::Pixels) c.Axis[axis].SetLoose(a.Max, kind != SizeKind::Fit && !a.Definite());
+                else if (kind != SizeKind::PhysicalPixels) c.Axis[axis].SetLoose(a.Max, kind != SizeKind::Fit && !a.Definite());
             }
             return c;
         }
 
-        Size32 ComputeElement(PassState& pass, LayoutNode* element, const Offer& c)
+        Physical::Size ComputeElement(PassState& pass, LayoutNode* element, const Offer& c)
         {
             Perf::Count(Perf::Counter::LayoutComputed);
             const u32 previousScope = pass.PerfPlace ? Perf::EnterLayout(pass.PerfPlace(element)) : Perf::NoElement;
@@ -990,7 +991,7 @@ namespace UI
                 inner.Axis[axis].Basis = loose[axis] ? SizeUnbounded : innerAvail;
             }
 
-            Size32 content = {}, maxContent = {};
+            Physical::Size content = {}, maxContent = {};
             MeasureContent(pass, element, inner, &content, &maxContent);
 
             u32 fitted[2];
@@ -1017,7 +1018,7 @@ namespace UI
             element->Geometry.ChildrenSize = content;
             element->Geometry.MaxContentSize = maxContent;
 
-            const Size32 result = { outer[0], outer[1] };
+            const Physical::Size result = { outer[0], outer[1] };
             element->Geometry.DesiredSize = result;
             element->Geometry.Baseline = element->NeedsBaseline ? ResolveBaseline(element, result) : 0;
 
@@ -1080,7 +1081,7 @@ namespace UI
             return false;
         }
 
-        Size32 MeasureElement(PassState& pass, LayoutNode* element, Offer offer)
+        Physical::Size MeasureElement(PassState& pass, LayoutNode* element, Offer offer)
         {
             if (element->MeasureIndex == c_noCache) return MeasureLeaf(pass, element, offer);
 
@@ -1100,7 +1101,7 @@ namespace UI
                 }
             }
 
-            const Size32 result = ComputeElement(pass, element, c);
+            const Physical::Size result = ComputeElement(pass, element, c);
             const u8 slot = cache.Next;
             if (slot > 0 && !cache.Extra)
             {
@@ -1116,8 +1117,8 @@ namespace UI
         S_FORCEINLINE u8 NonPixelMask(const LayoutNode* node)
         {
             u8 mask = 0;
-            if (node->Layout.Width.Kind != SizeKind::Pixels) mask |= c_axisX;
-            if (node->Layout.Height.Kind != SizeKind::Pixels) mask |= c_axisY;
+            if (node->Layout.Width.Kind != SizeKind::PhysicalPixels) mask |= c_axisX;
+            if (node->Layout.Height.Kind != SizeKind::PhysicalPixels) mask |= c_axisY;
             return mask;
         }
 
@@ -1192,7 +1193,7 @@ namespace UI
                 MeasureCache& cache = pass.Caches[element->MeasureIndex];
                 if (cache.Count > 0 && cache.Live != cache.Last)
                 {
-                    const Size32 desired = element->Geometry.DesiredSize;
+                    const Physical::Size desired = element->Geometry.DesiredSize;
                     ComputeElement(pass, element, cache.Entry(cache.Last).Key);
                     element->Geometry.DesiredSize = desired;
                     cache.Live = cache.Last;
@@ -1204,7 +1205,7 @@ namespace UI
             }
         }
 
-        void UpdateScroll(PassState& pass, LayoutNode* element, Size32 innerSize)
+        void UpdateScroll(PassState& pass, LayoutNode* element, Physical::Size innerSize)
         {
             const u32 overflow[2] = { SubSat(element->Geometry.ChildrenSize.Width, innerSize.Width),
                 SubSat(element->Geometry.ChildrenSize.Height, innerSize.Height) };
@@ -1212,7 +1213,7 @@ namespace UI
                                      || (element->Layout.Overflow == Overflow::Auto && (overflow[0] > 0 || overflow[1] > 0));
 
             element->Internal.Scrollable = needsScroll;
-            element->Geometry.OverflowSize = needsScroll ? Size32{ overflow[0], overflow[1] } : Size32{};
+            element->Geometry.OverflowSize = needsScroll ? Physical::Size{ overflow[0], overflow[1] } : Physical::Size{};
             if (!needsScroll) { element->Scroll = {}; return; }
 
             for (u8 axis = 0; axis < 2; ++axis)
@@ -1221,7 +1222,7 @@ namespace UI
                 f32& target = axis == 0 ? element->Scroll.TargetX : element->Scroll.TargetY;
                 target = max(0.0f, min(target, (f32)overflow[axis]));
                 if (Animation::Approach(current, target, pass.AnimationRate)) pass.NeedsAnotherFrame = true;
-                (axis == 0 ? element->Scroll.Transform.TranslateX : element->Scroll.Transform.TranslateY) = (i32)roundf(current);
+                (axis == 0 ? element->Scroll.Transform.X : element->Scroll.Transform.Y) = (i32)roundf(current);
             }
         }
 
@@ -1230,16 +1231,16 @@ namespace UI
             const LayoutNode* parent = element->Hierarchy.Parent;
             if (parent)
             {
-                const Rect32& ref = element->Layout.Position == Position::Absolute ? parent->Geometry.PaddingRect : parent->Geometry.ContentRect;
+                const Physical::Rect& ref = element->Layout.Position == Position::Absolute ? parent->Geometry.PaddingRect : parent->Geometry.ContentRect;
                 element->Geometry.Origin.X += ref.Left;
                 element->Geometry.Origin.Y += ref.Top;
             }
 
-            const Margin& m = element->Layout.Margin;
-            const Rect32 marginRect = LayoutMarginRect(element->Geometry);
-            const Rect32 borderRect = DeflateRect(marginRect, { EffectiveMargin(m.Top), EffectiveMargin(m.Right), EffectiveMargin(m.Bottom), EffectiveMargin(m.Left) });
-            const Rect32 paddingRect = DeflateRect(borderRect, element->Layout.Border);
-            const Rect32 contentRect = DeflateRect(paddingRect, element->Layout.Padding);
+            const Physical::Edges& m = element->Layout.Margin;
+            const Physical::Rect marginRect = LayoutMarginRect(element->Geometry);
+            const Physical::Rect borderRect = DeflateRect(marginRect, { EffectiveMargin(m.Top), EffectiveMargin(m.Right), EffectiveMargin(m.Bottom), EffectiveMargin(m.Left) });
+            const Physical::Rect paddingRect = DeflateRect(borderRect, element->Layout.Border);
+            const Physical::Rect contentRect = DeflateRect(paddingRect, element->Layout.Padding);
 
             element->Geometry.BorderRect = borderRect;
             element->Geometry.PaddingRect = paddingRect;
@@ -1257,8 +1258,8 @@ namespace UI
             }
             element->Internal.ClipChildren = element->Layout.ClipChildren || element->Internal.Scrollable || element->Layout.Overflow == Overflow::Hidden;
 
-            Rect32 clip = paddingRect;
-            Transform32 inheritedVisual = {};
+            Physical::Rect clip = paddingRect;
+            Physical::Transform inheritedVisual = {};
             element->HasTransformedClip = false;
             if (parent)
             {
@@ -1273,28 +1274,28 @@ namespace UI
                 }
                 else
                 {
-                    const Transform32 parentVisual = parent->Geometry.CumulativeVisualTransform;
-                    Rect32 parentClip = parent->Geometry.ClipRect;
+                    const Physical::Transform parentVisual = parent->Geometry.CumulativeVisualTransform;
+                    Physical::Rect parentClip = parent->Geometry.ClipRect;
                     if (clipChildren)
                     {
                         parentClip = parentVisual.HasScale()
                                          ? parent->Geometry.PaddingRect
                                          : RectIntersection(
-                                               TransformRect(parentClip, Transform32{ -parentVisual.TranslateX, -parentVisual.TranslateY }),
+                                               TransformRect(parentClip, Physical::Transform{ -parentVisual.TranslateX, -parentVisual.TranslateY }),
                                                parent->Geometry.PaddingRect);
                     }
-                    const ScrollOffset parentScroll = parentScrollable ? parent->Scroll.Transform : ScrollOffset{};
+                    const Physical::Offset parentScroll = parentScrollable ? parent->Scroll.Transform : Physical::Offset{};
                     clip = TransformRect(parentClip, parentScroll);
                     element->Geometry.CumulativeScrollTransform = parent->Geometry.CumulativeScrollTransform + parentScroll;
-                    inheritedVisual = clipChildren ? Transform32{} : parentVisual;
+                    inheritedVisual = clipChildren ? Physical::Transform{} : parentVisual;
                 }
             }
             element->Geometry.ClipRect = clip;
 
-            const Transform32 effectiveVisual = inheritedVisual * element->LocalVisualTransform();
+            const Physical::Transform effectiveVisual = inheritedVisual * element->LocalVisualTransform();
             element->Geometry.CumulativeVisualTransform = effectiveVisual;
 
-            const Rect32 visualBounds = !effectiveVisual.HasTranslation() ? marginRect : TransformRect(marginRect, effectiveVisual);
+            const Physical::Rect visualBounds = !effectiveVisual.HasTranslation() ? marginRect : TransformRect(marginRect, effectiveVisual);
             element->Internal.Visible =
                 clip.Right > clip.Left && clip.Bottom > clip.Top && (effectiveVisual.HasScale() || RectIntersects(visualBounds, clip));
 

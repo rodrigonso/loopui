@@ -225,7 +225,7 @@ namespace UiTests
         down(); move(28); step();
         CHECK(!App::Result.DragStarted());
         move(30); step();
-        CHECK(App::Result.DragStarted() && App::Drag.PressPosition.X == 10 && App::Drag.Position.X == 15);
+        CHECK(App::Result.DragStarted() && App::Drag.PressPosition.X == 20 && App::Drag.Position.X == 30);
         up(); step();
         CHECK(!App::Result.Activated());
         Close(app);
@@ -476,6 +476,12 @@ namespace UiTests
         DO(app->Engine, "click target --offset 2,2");
         DO(app->Engine, "click target --offset 40,2");
         CHECK(App::Double == doubles);
+        DO(app->Engine, "prefer scale 2");
+        DO(app->Engine, "step 60");
+        DO(app->Engine, "click target --offset 10,2");
+        DO(app->Engine, "click target --offset 17,2");
+        CHECK(App::Double == doubles + 1);
+        DO(app->Engine, "prefer scale 1 --wait");
 
         const Json::Value& to = DO(app->Engine, "drag slider --to marker");
         CHECK(App::Value > 70.0f && App::Value < 85.0f);

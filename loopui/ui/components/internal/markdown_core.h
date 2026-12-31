@@ -163,8 +163,9 @@ namespace UI::MarkdownCore
         u16 CodeSize = 0;
         u16 CodeHeader = 0;
 
-        u16 Em(f32 multiplier) const { return (u16)(Font.Size * multiplier + 0.5f); }
-        f32 LineHeight() const { return ceilf((f32)Font.Size * 1.5f); }
+        u16 FontSize(f32 multiplier) const { return (u16)(Font.Size * multiplier + 0.5f); }
+        u16 Em(f32 multiplier) const { return (u16)RoundToPixel(ToPhysical((f32)Font.Size * multiplier)); }
+        f32 LineHeight() const { return ceilf(ToPhysical((f32)Font.Size * 1.5f)); }
         u16 CodeSizeAt(u16 fontSize) const;
         bool operator==(const Typography&) const = default;
     };
@@ -182,12 +183,12 @@ namespace UI::MarkdownCore
         void ApplyCode(TextSpan* span, const Typography& type, u16 fontSize);
         void ApplyLink(TextSpan* span, bool active = false);
 
-        Rect32 TaskBox(const Rect32& indent, const Typography& type);
-        void DrawMarker(const Container& item, Opt<bool> checked, Rect32 indent, const Typography& type);
+        Physical::Rect TaskBox(const Physical::Rect& indent, const Typography& type);
+        void DrawMarker(const Container& item, Opt<bool> checked, Physical::Rect indent, const Typography& type);
         void DrawQuoteBar(i32 left, i32 top, i32 bottom);
-        void DrawRule(const Rect32& row);
-        void DrawCodePanel(const Rect32& rect, const Typography& type, const SChar* language, u32 length);
-        void DrawPicture(::Image::Handle image, const Rect32& rect, const Typography& type, const SChar* label, u32 length, bool selected);
+        void DrawRule(const Physical::Rect& row);
+        void DrawCodePanel(const Physical::Rect& rect, const Typography& type, const SChar* language, u32 length);
+        void DrawPicture(::Image::Handle image, const Physical::Rect& rect, const Typography& type, const SChar* label, u32 length, bool selected);
     }
 
     namespace Wysiwyg
@@ -561,15 +562,16 @@ namespace UI::MarkdownCore
         void ClearSelection(Doc* doc);
         bool PasteText(Doc* doc, const SChar* text, u32 length);
 
+        void RescaleLayout(Doc* doc, f32 ratio);
         f32 LayoutDocument(Doc* doc, f32 width, const Typography& type, const RenderCallbacks& callbacks, f32 scrollY, f32 viewportHeight);
         void VisibleBlockRange(const Doc& doc, f32 scrollY, f32 viewportHeight, u32* outFirst, u32* outLast);
-        Rect32 BlockRect(const Doc& doc, u32 blockIndex, Rect32 contentOrigin, f32 scrollY);
-        Rect32 CaretRect(Doc* doc, Pos pos, const Typography& type, Rect32 contentOrigin, f32 scrollY);
-        HitResult HitTest(Doc* doc, Point32 point, const Typography& type, Rect32 contentOrigin, f32 scrollY);
+        Physical::Rect BlockRect(const Doc& doc, u32 blockIndex, Physical::Rect contentOrigin, f32 scrollY);
+        Physical::Rect CaretRect(Doc* doc, Pos pos, const Typography& type, Physical::Rect contentOrigin, f32 scrollY);
+        HitResult HitTest(Doc* doc, Physical::Point point, const Typography& type, Physical::Rect contentOrigin, f32 scrollY);
         void Navigate(Doc* doc, const Input::NavigateInfo& nav, const Typography& type, f32 viewportHeight);
         void SelectWordAt(Doc* doc, Pos pos);
         void SelectBlockAt(Doc* doc, u32 blockIndex);
         void Paint(Doc* doc, const Typography& type, const PaintOptions& options, const RenderCallbacks& callbacks,
-            Rect32 contentOrigin, Rect32 clipRect, f32 scrollY);
+            Physical::Rect contentOrigin, Physical::Rect clipRect, f32 scrollY);
     }
 }

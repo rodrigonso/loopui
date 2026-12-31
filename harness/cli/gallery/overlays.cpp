@@ -53,12 +53,12 @@ namespace Harness::Cli::GalleryApp
             UI::ComboBox::State* SheetSidePicker = nullptr;
 
             UI::Popover::State* PopState = nullptr;
-            Rect32 PopAnchor = {};
+            Physical::Rect PopAnchor = {};
             bool PopNotify = true;
 
             UI::MenuBar::State* MenuBarState = nullptr;
             UI::DropdownMenu::State* DropState = nullptr;
-            Rect32 DropAnchor = {};
+            Physical::Rect DropAnchor = {};
             UI::DropdownMenu::State* CtxState = nullptr;
             const SChar* LastMenuCmd = S("No command invoked yet");
 
@@ -291,7 +291,7 @@ namespace Harness::Cli::GalleryApp
                     UI::TextInput::Options{}.Width(UI::SizeFill()).LeadingIcon(UI::IconId::Search).Placeholder(S("Filter components...")).Clearable());
 
                 const SString q = UI::TextInput::Text(g->ListFilter);
-                const f32 rowH = UI::GetControlMetrics().Height + UI::Sp(12);
+                const f32 rowH = UI::ToLogical((f32)UI::GetControlMetrics().Height.Value) + UI::Sp(12);
                 u32 matched[8] = {};
                 UI::ListView::RowInfo rows[8] = {};
                 u32 mCount = 0;

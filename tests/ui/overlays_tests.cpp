@@ -95,7 +95,7 @@ namespace UiTests
         {
             UI::Popover::Options options = {};
             if (MaxHeight) options.MaxHeight(UI::SizePixels((f32)MaxHeight));
-            UI::Popover::Begin(S("pop"), Pop, Rect32{ 100, 340, 120, 360 }, options);
+            UI::Popover::Begin(S("pop"), Pop, Physical::Rect{ 100, 340, 120, 360 }, options);
             if (UI::Popover::AcceptsContent(Pop)) UI::MakeElement(S("content"), UI::ElementOptions{}.Width(UI::SizePixels(100)).Height(UI::SizePixels(200)).FlexShrink(0));
             UI::Popover::End(Pop);
         }
@@ -108,7 +108,7 @@ namespace UiTests
             Session* app = OpenFor<PopoverLowAnchorApp>({ 640, 400 });
             PopoverLowAnchorApp::MaxHeight = maxHeight;
             DO(app->Engine, "step 60");
-            const Rect32 box = QueryBorderBox(app->Engine, S("pop"));
+            const Physical::Rect box = QueryBorderBox(app->Engine, S("pop"));
             CHECK(box.Bottom <= 340);
             CHECK(maxHeight ? box.Bottom - box.Top == (i32)maxHeight : box.Bottom - box.Top > 200);
             Close(app);
@@ -298,32 +298,32 @@ namespace UiTests
         UI::Overlay::FlyoutParams params = {};
         params.Gap = 4;
         params.ViewportInset = 8;
-        const Size32 window = { 800, 600 };
-        const Size32 measured = { 150, 200 };
+        const Physical::Size window = { 800, 600 };
+        const Physical::Size measured = { 150, 200 };
 
         params.Anchor = UI::Overlay::Anchor::Top;
         params.AnchorRect = { 100, 20, 200, 50 };
         UI::Overlay::Placement placement = UI::Overlay::ResolvePlacement(params, measured, window);
         CHECK(placement.PanelOffset.Top == 54);
         CHECK(placement.PanelOffset.Bottom == UI::InsetAuto);
-        CHECK(placement.MaxHeight >= 200);
+        CHECK(placement.MaxHeight.Value >= 200);
 
         params.Anchor = UI::Overlay::Anchor::Bottom;
         params.AnchorRect = { 100, 540, 200, 570 };
         placement = UI::Overlay::ResolvePlacement(params, measured, window);
         CHECK(placement.PanelOffset.Bottom == 64);
         CHECK(placement.PanelOffset.Top == UI::InsetAuto);
-        CHECK(placement.MaxHeight >= 200);
+        CHECK(placement.MaxHeight.Value >= 200);
 
         params.Anchor = UI::Overlay::Anchor::Top;
         params.AnchorRect = { 100, 300, 200, 330 };
         placement = UI::Overlay::ResolvePlacement(params, measured, window);
         CHECK(placement.PanelOffset.Bottom == 304);
 
-        params.Height = 500;
+        params.Height = UI::SizePixels(500);
         placement = UI::Overlay::ResolvePlacement(params, measured, window);
         CHECK(placement.PanelOffset.Top == 8);
-        CHECK(placement.MaxHeight == 288);
+        CHECK(placement.MaxHeight.Value == 288);
     }
 
     struct OverlayDismissalApp
@@ -446,7 +446,7 @@ namespace UiTests
                     .Width(UI::SizeFit())
                     .AlignItems(UI::AlignItems::Center)
                     .Gap(UI::Sp(UI::Theme::Spacing::S))
-                    .WindowMargins(Edges(10, 40, 60, 20)));
+                    .WindowMargins(Logical::Edges(10, 40, 60, 20)));
             for (u32 i = 0; i < UI::Toast::VisibleItemCount(g->Toasts); ++i)
             {
                 UI::Toast::Item item;

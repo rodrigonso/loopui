@@ -41,8 +41,8 @@ namespace UI::Tabs
             ElementID LiftedTabElementID = {};
             Color ActiveBgColor = {};
             Opt<Color> ActiveBorderColor = {};
-            BorderRadius ActiveCornerRadius = {};
-            u16 ActionSize = 0;
+            Physical::Corners ActiveCornerRadius = {};
+            u16 DividerHeight = 0;
             u16 OverflowFadeWidth = 0;
             f32 HideT = 0.0f;
             bool IsVertical = false;
@@ -94,8 +94,8 @@ namespace UI::Tabs
 
     struct BarGeometry
     {
-        Rect32 Bar = {};
-        Rect32 List = {};
+        Physical::Rect Bar = {};
+        Physical::Rect List = {};
         i32 ContentEnd = 0;
         ElementID BarID = {};
         ElementID ListID = {};
@@ -305,9 +305,9 @@ namespace UI::Tabs
     BarResult EndBar(State* state);
     Result End(State* state);
 
-    HitTestResult HitTestBar(const State* state, Point32 point);
+    HitTestResult HitTestBar(const State* state, Physical::Point point);
 
-    u16 DefaultBarHeight(Opt<ComponentSize> size = {});
+    Size DefaultBarHeight(Opt<ComponentSize> size = {});
 
     bool HasReservedHotkeyEvent();
 

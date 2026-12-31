@@ -182,7 +182,7 @@ Input::ScrollDelta Input::Internal::TranslateWheelDelta(i32 nativeDelta, bool ho
 
 u32 Input::GetDoubleClickTimeMs() { return ::GetDoubleClickTime(); }
 
-Size32 Input::GetDragThreshold()
+Logical::Size Input::GetDragThreshold()
 {
     return { (u32)::GetSystemMetricsForDpi(SM_CXDRAG, 96), (u32)::GetSystemMetricsForDpi(SM_CYDRAG, 96) };
 }

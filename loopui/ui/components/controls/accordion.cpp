@@ -82,7 +82,7 @@ namespace UI::Accordion
             if (!header) return;
             const f32 t = header->DataAs<HeaderResult>().OpenT;
 
-            const Rect32 r = element->Geometry.ContentRect;
+            const Physical::Rect r = element->Geometry.ContentRect;
             const f32 w = (f32)(r.Right - r.Left);
             const f32 h = (f32)(r.Bottom - r.Top);
             const f32 dim = min(w, h);
@@ -104,7 +104,7 @@ namespace UI::Accordion
                 if (i == 0) path.MoveTo(x, y);
                 else path.LineTo(x, y);
             }
-            const f32 thickness = max(1.0f, (f32)Sp(Theme::Spacing::XXS) * 0.75f);
+            const f32 thickness = max(1.0f, (f32)ToPhysical(Sp(Theme::Spacing::XXS)) * 0.75f);
             Renderer::DrawPath(path.View(), Renderer::PathStyle{}
                                                 .Stroke(Chrome::FieldAffixColor(), thickness)
                                                 .Join(Renderer::PathStrokeJoin::Round)
@@ -138,7 +138,7 @@ namespace UI::Accordion
         void BeginContent(const State* state, f32 contentHeight, bool expanded, f32 t)
         {
             const bool settled = expanded && t >= 1.0f;
-            const Size clipHeight = settled ? SizeFit() : SizePixels((u16)(t * contentHeight + 0.5f));
+            const Size clipHeight = settled ? SizeFit() : SizePhysical((u32)RoundToPixel(t * contentHeight));
             BeginContainer(S("__clip"), ElementOptions{}.Column().Width(SizeFill()).Height(clipHeight).Overflow(Overflow::Hidden));
             const u16 inset = Sp(Theme::Spacing::L);
             const u16 top = Sp(Theme::Spacing::M);

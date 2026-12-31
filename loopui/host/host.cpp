@@ -255,9 +255,9 @@ namespace Host
         u64 UserQuietAtUs = 0;
         Gestures NativeGestures = {};
         Gestures SyntheticGestures = {};
-        Point32 DriverPosition = {};
+        Physical::Point DriverPosition = {};
         bool HasDriverPosition = false;
-        Point32 NativePosition = { -32768, -32768 };
+        Physical::Point NativePosition = { -32768, -32768 };
         bool AutomatedPointer = false;
     };
 
@@ -702,7 +702,7 @@ namespace Host
         WindowHooks Hooks = {};
 
         SEvent* OffscreenWake = nullptr;
-        Size32 Size = {};
+        Logical::Size Size = {};
         i64 ClockBaseMs = 0;
     };
 
@@ -721,8 +721,6 @@ namespace Host
         u64 OffscreenClock(void* userData) { return ((Instance*)userData)->TimeUs; }
 
         void WakeOffscreen(void* userData) { SEventSignal(((Instance*)userData)->OffscreenWake); }
-
-        Size32 Physical(Size32 size, f32 scale) { return { (u32)(size.Width * scale + 0.5f), (u32)(size.Height * scale + 0.5f) }; }
 
         void RunWindowCommand(void* userData, UI::WindowCommand command)
         {
@@ -879,7 +877,7 @@ namespace Host
             { .User = instance, .Clock = OffscreenClock, .Wake = desc.Wake ? WakeOffscreen : nullptr, .VirtualTime = true });
         instance->Target = Renderer::CreateTarget();
         instance->Size = desc.Size;
-        instance->Environment.Viewport = Physical(desc.Size, desc.Scale);
+        instance->Environment.Viewport = ToPhysical(desc.Size, desc.Scale);
         instance->Environment.Scale = desc.Scale;
         instance->Environment.SystemDark = desc.SystemDark;
         instance->Environment.ReducedMotion = desc.ReducedMotion;
@@ -995,20 +993,20 @@ namespace Host
 
     Windowing::BackdropState GetFrameBackdrop(Instance* instance) { return instance->FrameBackdrop; }
 
-    Image::Pixels ReadFrame(Instance* instance, Rect32 region, SArena* arena)
+    Image::Pixels ReadFrame(Instance* instance, Physical::Rect region, SArena* arena)
     {
         return Renderer::ReadTarget(instance->Target, region, arena);
     }
 
-    void Resize(Instance* instance, Size32 size, f32 scale)
+    void Resize(Instance* instance, Logical::Size size, f32 scale)
     {
         S_FAIL_IF(size.Width == 0 || size.Height == 0 || !(scale > 0), S("An offscreen host needs a size and scale"));
         Offscreen(instance)->Size = size;
-        instance->Environment.Viewport = Physical(size, scale);
+        instance->Environment.Viewport = ToPhysical(size, scale);
         instance->Environment.Scale = scale;
     }
 
-    Size32 GetSize(Instance* instance) { return Offscreen(instance)->Size; }
+    Logical::Size GetSize(Instance* instance) { return Offscreen(instance)->Size; }
 
     f32 GetScale(Instance* instance) { return instance->Environment.Scale; }
 

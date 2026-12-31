@@ -16,18 +16,17 @@ namespace UI
     {
         const ComponentSize resolved = EffectiveComponentSize(size);
         const Padding padding = ComponentPadding(resolved);
-        const u16 height = MeasureControlHeight(padding, ControlBorder());
-        return { padding, ComponentGap(resolved), height, CornerRadiusForHeight(height), c_controlBorderWidth };
+        return { padding, ComponentGap(resolved), ControlMinHeight(resolved), ControlCornerRadius(resolved), c_controlBorderWidth };
     }
 
     Size ControlMinHeight(Opt<ComponentSize> size, Opt<Border> border)
     {
-        return SizePixels(MeasureControlHeight(ComponentPadding(EffectiveComponentSize(size)), border.Or(ControlBorder())));
+        return SizePhysical(MeasureControlHeight(ComponentPadding(EffectiveComponentSize(size)), border.Or(ControlBorder())));
     }
 
     u16 ClampCornerRadius(u16 radius, f32 width, f32 height)
     {
-        const f32 limit = max(0.0f, min(width, height) * 0.5f);
+        const f32 limit = ceilf(max(0.0f, min(width, height) * 0.5f));
         return (u16)min((f32)radius, limit);
     }
 
@@ -37,7 +36,7 @@ namespace UI
         if (!base || height <= 0.0f) return 0;
         const f32 reference = (f32)Sp(DesignControlHeight(ComponentSize::Medium));
         const f32 scaled = base * height / reference;
-        return (u16)min(min(height * 0.5f, (f32)UINT16_MAX), max(1.0f, scaled + 0.5f));
+        return (u16)min(min(ceilf(height * 0.5f), (f32)UINT16_MAX), max(1.0f, scaled + 0.5f));
     }
 
     u16 CapsuleCornerRadius(i32 thickness)
@@ -49,13 +48,13 @@ namespace UI
 
     u16 ControlCornerRadius(Opt<ComponentSize> size)
     {
-        return CornerRadiusForHeight(ControlMinHeight(size).Value);
+        return CornerRadiusForHeight(ToLogical(ControlMinHeight(size).Value));
     }
 
     u16 PanelCornerRadius(Opt<ComponentSize> size)
     {
         const ComponentSize resolved = EffectiveComponentSize(size);
-        const u16 limit = ControlMinHeight(resolved).Value / 2 + CollectionSurfaceInset(resolved) + c_controlBorderWidth;
+        const u16 limit = (u16)ceilf(ToLogical(ControlMinHeight(resolved).Value) * 0.5f) + CollectionSurfaceInset(resolved) + c_controlBorderWidth;
         return min(Theme::PanelRadius(), limit);
     }
 
@@ -101,7 +100,7 @@ namespace UI
             control._Size = size;
             control.Height(SizeFit()).Padding(metrics.Padding).Gap(metrics.Gap).BorderRadius(metrics.CornerRadius);
             if (!layout.Height && !layout.MinHeight)
-                control.MinHeight(layout.Border ? ControlMinHeight(size, layout.Border) : SizePixels(metrics.Height));
+                control.MinHeight(layout.Border ? ControlMinHeight(size, layout.Border) : metrics.Height);
             return control;
         }
 
@@ -135,14 +134,14 @@ namespace UI
                 .BorderRadius(PanelCornerRadius(size)).BackgroundColor(Theme::GetColor(Theme::ColorToken::Surface));
         }
 
-        Corners InnerCorners(const ElementOptionsData& surface)
+        Logical::Corners InnerCorners(const ElementOptionsData& surface)
         {
-            return Internal::InsetCorners(surface.Style.BorderRadius.Or(Corners{}), surface.Layout.Border.Or(Border{}));
+            return Internal::InsetCorners(surface.Style.BorderRadius.Or(BorderRadius{}), surface.Layout.Border.Or(Border{}));
         }
 
         u16 ContentRadius(const Element& surface)
         {
-            return LargestCorner(Internal::InsetCorners(InnerClipRadii(&surface), surface.Layout.Padding));
+            return (u16)(ToLogical(LargestCorner(Internal::InsetCorners(InnerClipRadii(&surface), surface.Layout.Padding))) + 0.5f);
         }
 
         static f32 CornerInset(u16 radius) { return radius * (1.0f - std::numbers::sqrt2_v<f32> / 2); }
@@ -153,7 +152,7 @@ namespace UI
             return (u16)ceilf(radius - sqrtf(depth * (2.0f * radius - depth)));
         }
 
-        Padding RowPadding(Corners corners, f32 height, u16 vertical)
+        Padding RowPadding(Logical::Corners corners, f32 height, u16 vertical)
         {
             const u16 base = CollectionItemPadding().Left;
             auto side = [&](u16 a, u16 b) {
@@ -163,7 +162,7 @@ namespace UI
             return { vertical, side(corners.TopRight, corners.BottomRight), vertical, side(corners.TopLeft, corners.BottomLeft) };
         }
 
-        Padding SafePadding(Corners corners, Padding base)
+        Padding SafePadding(Logical::Corners corners, Padding base)
         {
             auto edge = [](u16 a, u16 b, u16 pad) { return max(pad, (u16)ceilf(CornerInset(max(a, b)))); };
             return { edge(corners.TopLeft, corners.TopRight, base.Top), edge(corners.TopRight, corners.BottomRight, base.Right),
@@ -191,21 +190,25 @@ namespace UI
 
         RowRegion InsetRegion(const ElementOptionsData& surface, u16 maxWidth, u16 maxHeight, Opt<i32> contentHeight)
         {
-            auto pixels = [](Opt<Size> size) -> u16 { return size && size->Kind == SizeKind::Pixels ? size->Value : UINT16_MAX; };
+            const auto extent = [](Opt<Size> size) -> i32 {
+                if (size && size->Kind == SizeKind::Pixels) return (i32)size->Value;
+                if (size && size->Kind == SizeKind::PhysicalPixels) return (i32)ToLogical(size->Value);
+                return UINT16_MAX;
+            };
             const auto& layout = surface.Layout;
             const Border border = layout.Border.Or(Border{});
             const auto& padding = layout.Padding;
-            const i32 width = min(maxWidth, min(pixels(layout.Width), pixels(layout.MaxWidth))) - border.Left - border.Right;
-            i32 height = min(maxHeight, min(pixels(layout.Height), pixels(layout.MaxHeight))) - border.Top - border.Bottom;
+            const i32 width = min((i32)maxWidth, min(extent(layout.Width), extent(layout.MaxWidth))) - border.Left - border.Right;
+            i32 height = min((i32)maxHeight, min(extent(layout.Height), extent(layout.MaxHeight))) - border.Top - border.Bottom;
             if (contentHeight)
             {
                 const i32 content = min(max(0, *contentHeight), (i32)UINT16_MAX);
                 const i32 fit = padding ? content + padding->Top + padding->Bottom : (i32)(content * std::numbers::sqrt2_v<f32>);
                 height = min(height, fit);
             }
-            const Corners corners = InnerCorners(surface);
+            const Logical::Corners corners = InnerCorners(surface);
             const u16 limit = (u16)(max(0, min(width, height)) / 2);
-            const Corners clamped = { min(corners.TopLeft, limit), min(corners.TopRight, limit),
+            const Logical::Corners clamped = { min(corners.TopLeft, limit), min(corners.TopRight, limit),
                 min(corners.BottomRight, limit), min(corners.BottomLeft, limit) };
             RowRegion region = {};
             if (padding) region.Insets = *padding;
@@ -216,7 +219,7 @@ namespace UI
             }
             if (surface.Style.BorderRadius) region.Radius = LargestCorner(Internal::InsetCorners(clamped, region.Insets));
             region.MaxWidth = (u16)max(1, width - region.Insets.Left - region.Insets.Right);
-            if (!padding) region.FitRows(ControlMinHeight(surface._Size).Value);
+            if (!padding) region.FitRows(ToLogical(ControlMinHeight(surface._Size).Value));
             return region;
         }
     }

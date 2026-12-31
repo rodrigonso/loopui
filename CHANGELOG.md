@@ -10,14 +10,55 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Added
+
+- `UI::ToPhysical`, `UI::ToLogical`, `UI::SizePhysical`, `UI::GetScale` and `UI::GetWindowPixels` convert between
+  [logical and physical pixels](docs/ui.md#logical-and-physical-pixels).
+- Points and offsets in `loopui` commands, such as `--at`, `--offset`, `--by` and `pointer move`, take decimals.
+
 ### Changed
 
+- **Breaking:** layout, input, scrolling and drawing work in physical pixels. Options are still logical. See
+  [Logical and physical pixels](docs/ui.md#logical-and-physical-pixels). These are now physical:
+  - `element->Geometry`, `Layout`, `Style`, `Scroll` and `VisualTransform`.
+  - Event, drag and `GetMousePosition` positions, `UI::ScrollTo`, and the pointer and actions reported to apps
+    being automated.
+  - `UI::WheelDelta`, `UI::ResolveWheelDelta`, and an event's `ScrollDeltaX` and `ScrollDeltaY` when it scrolls by
+    pixels.
+  - Everything `Renderer` takes and returns, except font sizes, text decoration thickness and shadows.
+  - `LayoutMeasureFn` constraints and results, `TextEditor::Viewport`, `SetScroll`, `CaretRect` and
+    `OffsetAtPoint`, `Markdown::OffsetRect`, `ListView::MeasureContentHeight` and
+    `FilterableListView::ComputeHeight`.
+- **Breaking:** geometry types are in the `Logical` and `Physical` namespaces, which say which pixels they count:
+
+  | Before | Now |
+  |---|---|
+  | `Rect32`, `Rect32f` | `Physical::Rect`, `Physical::RectF`, `Logical::Rect` |
+  | `Point32` | `Physical::Point`, `Logical::Point` |
+  | `Size16`, `Size32` | `Physical::Size`, `Logical::Size` |
+  | `Edges`, `Corners` | `Logical::Edges`, `Logical::Corners`, `Physical::Edges`, `Physical::Corners` |
+  | `Transform32` | `Physical::Transform` |
+  | `ScrollOffset` with `TranslateX`, `TranslateY` | `Physical::Offset` with `X`, `Y` |
+
+- **Breaking:** `Renderer::FillRect`, `DrawRect`, `DrawBorder`, `DrawShadow`, `FillGradient` and `PushClipRect` take
+  `Physical::Corners` instead of four radii, and `DrawBorder` takes `Physical::Edges` instead of four widths.
+- **Breaking:** `ControlMetrics::Height`, `ControlMinHeight`, `Chip::Height`, `Button::IconExtent` and
+  `Tabs::DefaultBarHeight` return a `UI::Size`. Pass it straight to `.Height(...)`.
+  `Overlay::FlyoutParams` and `Overlay::Placement` hold their widths and heights as `UI::Size` too.
+- `loopui ink --at` reads the exact pixel under the point, and `ink` bounds are exact at every scale.
 - The keyboard focus ring is a solid ring just outside the control, with at least 3:1 contrast in the built-in
   themes. A custom `FocusRing` colour is drawn as given instead of dimmed.
 - `UI::FindChild` finds an open overlay from the element it was declared in, not from the root.
 
+### Removed
+
+- **Breaking:** `Button::ResolveIconPadding`. Size an icon button with `Button::IconExtent`.
+- **Breaking:** `Renderer::InlineMetrics::Natural`. Use `LineBox`, which has the same width.
+
 ### Fixed
 
+- At display scales such as 125%, 150% and 175%, equal rows, gaps, borders and dividers no longer differ by a pixel,
+  neighbours no longer overlap or leave a gap, and centred content sits in the centre.
 - Two open overlays, such as menus, popovers or dialogs, can use the same ID in different parts of the UI instead
   of ending the app.
 - `DatePicker` ranges go back to their previous dates when the picker closes before an end date is chosen, such as

@@ -71,7 +71,7 @@ namespace UI::Button
             return !layout && !style && !behavior;
         }
 
-        Size32 MeasureLabelButton(LayoutNode* node, Constraints constraints)
+        Physical::Size MeasureLabelButton(LayoutNode* node, Constraints constraints)
         {
             constraints.MaxWidth = SizeUnbounded;
             return Internal::MeasureLabel(node, &AsElement(node)->DataAs<Result>().LabelText, constraints);
@@ -83,13 +83,31 @@ namespace UI::Button
         {
             DefaultRenderBackground(button);
             TextResult::Data& label = button->DataAs<Result>().LabelText;
-            const Rect32 content = button->Geometry.ContentRect;
+            const Physical::Rect content = button->Geometry.ContentRect;
             const i32 cw = max(0, content.Right - content.Left), ch = max(0, content.Bottom - content.Top);
             const i32 w = label.Metrics.LineBox.Width, h = min((i32)label.Metrics.LineBox.Height, ch);
             const i32 x = content.Left + AlignedOffset(max(0, cw - w), button->Layout.JustifyContent);
             const i32 y = content.Top + AlignedOffset(ch - h, button->Layout.AlignItems);
             Internal::DrawLabel(&label, { x, y, x + w, y + h });
             label.Truncated = w > cw;
+        }
+
+        Renderer::InlineMetrics MeasureIcon(Icons::Icon icon, const Options& options)
+        {
+            return Renderer::MeasureIcon(icon, options.Text.FontSize.Or((u16)Theme::FontSize()));
+        }
+
+        Physical::Edges IconPadding(const Renderer::InlineMetrics& icon, const Options& options)
+        {
+            u16 inset = ComponentPadding(EffectiveComponentSize(options._Size)).Top;
+            if (options.Layout.Padding)
+            {
+                const Padding p = *options.Layout.Padding;
+                const bool uniform = p.Top == p.Bottom && p.Left == p.Right && p.Top == p.Left;
+                if (!uniform || options.Layout.Width || options.Layout.Height) return ToPhysical(p);
+                inset = p.Top;
+            }
+            return SquareIconPadding(icon.LineBox.Width, icon.LineBox.Height, ToPhysical(inset));
         }
     }
 
@@ -217,42 +235,23 @@ namespace UI::Button
         return End();
     }
 
-    Padding ResolveIconPadding(Icons::Icon icon, const Options& options)
+    Size IconExtent(Icons::Icon icon, const Options& options)
     {
-        u16 inset = 0;
-        if (options.Layout.Padding)
-        {
-            const Padding p = *options.Layout.Padding;
-            const bool uniform = p.Top == p.Bottom && p.Left == p.Right && p.Top == p.Left;
-            if (!uniform || options.Layout.Width || options.Layout.Height) return p;
-            inset = p.Top;
-        }
-        else inset = ComponentPadding(EffectiveComponentSize(options._Size)).Top;
-
-        const auto metrics = Renderer::MeasureIcon(icon, options.Text.FontSize.Or((u16)Theme::FontSize()));
-        return SquareIconPadding(metrics.Natural.Width, metrics.LineBox.Height, inset);
-    }
-
-    u16 IconExtent(Icons::Icon icon, const Options& options)
-    {
-        u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
-        Padding padding = ResolveIconPadding(icon, options);
-        Renderer::InlineMetrics metrics = Renderer::MeasureIcon(icon, fontSize);
-
-        u16 width = (u16)(metrics.Natural.Width + padding.Left + padding.Right + c_controlBorderFrame);
-        u16 height = (u16)(metrics.LineBox.Height + padding.Top + padding.Bottom + c_controlBorderFrame);
-        return max(width, height);
+        const Renderer::InlineMetrics metrics = MeasureIcon(icon, options);
+        const Physical::Edges padding = IconPadding(metrics, options);
+        const u16 border = 2 * ToPhysical(c_controlBorderWidth);
+        return SizePhysical(max(metrics.LineBox.Width + padding.Left + padding.Right, metrics.LineBox.Height + padding.Top + padding.Bottom) + border);
     }
 
     IconResult BuildIcon(const SChar* id, Icons::Icon icon, const Options& options)
     {
         u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
         Options ico = options;
-        ico.Layout.Padding = ResolveIconPadding(icon, options);
         ico.Layout.Height = options.Layout.Height.Or(SizeFit());
 
         Element& button = Begin<IconResult>(id, ico);
         button.DataAs<IconResult>().Icon = icon;
+        button.Layout.Padding = IconPadding(MeasureIcon(icon, options), options);
         {
             Color iconColor = *GetInheritedStyle().Text.FontColor;
             if (options._Loading)

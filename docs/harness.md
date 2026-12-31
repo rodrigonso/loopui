@@ -203,7 +203,8 @@ type "Release candidate" --observe field
 To drag a slider, pass its `thumbOffset` as `--offset`. `travel` is the distance in pixels from `min`
 to `max`.
 
-Images are in physical pixels, and reported positions in logical ones. `--tolerance` is the largest
+Images are in physical pixels, and reported positions in logical ones. At scales such as 1.5 a position can be
+a fraction, such as `10.667`; pass it back as it is, since points and offsets take decimals. `--tolerance` is the largest
 difference per channel (0–255) that counts as equal. A reference is the size of the compared region, or a
 whole frame.
 

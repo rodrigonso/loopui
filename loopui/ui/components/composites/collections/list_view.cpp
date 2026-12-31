@@ -75,10 +75,10 @@ namespace UI::ListView
             UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
-        f32 PointerInContent(State* state, Point32 pointer)
+        f32 PointerInContent(State* state, Physical::Point pointer)
         {
             Element* scroll = GetElement(state->ScrollElementID);
-            const f32 top = scroll ? (f32)scroll->Geometry.ContentRect.Top - (f32)scroll->Geometry.CumulativeScrollTransform.TranslateY : 0.0f;
+            const f32 top = scroll ? (f32)scroll->Geometry.ContentRect.Top - (f32)scroll->Geometry.CumulativeScrollTransform.Y : 0.0f;
             return (f32)pointer.Y - top + ListCore::ScrollPixels(state->Core, FlexDirection::Column);
         }
 
@@ -138,7 +138,7 @@ namespace UI::ListView
             }
             const auto& drag = state->Frame.Drag;
             state->Frame.Move = ReorderCore::Update(&state->Reorder, model, {
-                .Pointer = PointerInContent(state, drag.Position), .Hysteresis = (f32)Sp(Theme::Spacing::XS), .Released = drag.Released });
+                .Pointer = PointerInContent(state, drag.Position), .Hysteresis = ToPhysical((f32)Sp(Theme::Spacing::XS)), .Released = drag.Released });
             if (drag.Released) UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
@@ -283,7 +283,7 @@ namespace UI::ListView
             const f32 newTop = ListCore::RowStart(core, newIdx);
             if (fabsf(newTop - state->AnchorTop) > 0.5f)
             {
-                ListCore::AnchorScrollTo(core, newTop + state->AnchorOffset);
+                ListCore::AnchorScrollTo(core, newTop + ToPhysical(state->AnchorOffset));
             }
         }
 
@@ -293,9 +293,9 @@ namespace UI::ListView
             if (state->Reorder.Active() && !state->Frame.Drag.Released)
             {
                 const Element* scroll = ListCore::ScrollElement(core);
-                const f32 top = (f32)scroll->Geometry.ContentRect.Top - (f32)scroll->Geometry.CumulativeScrollTransform.TranslateY;
+                const f32 top = (f32)scroll->Geometry.ContentRect.Top - (f32)scroll->Geometry.CumulativeScrollTransform.Y;
                 const f32 height = ListCore::ViewportExtent(core, FlexDirection::Column);
-                const f32 edge = min(height * 0.25f, (f32)Sp(Theme::Spacing::L));
+                const f32 edge = min(height * 0.25f, ToPhysical((f32)Sp(Theme::Spacing::L)));
                 const f32 limit = max(1.0f, edge);
                 const f32 y = (f32)state->Frame.Drag.Position.Y - top;
                 f32 depth = 0.0f;
@@ -399,8 +399,7 @@ namespace UI::ListView
     {
         if (IsUniform(rows))
         {
-            const f32 stride = (f32)(u16)min(max(0.0f, rows.UniformRowHeight), (f32)UINT16_MAX);
-            return { (f32)rows.Count * stride, stride };
+            return { (f32)rows.Count * ListCore::PixelExtent(rows.UniformRowHeight), rows.UniformRowHeight };
         }
         RowMeasurement result = {};
         for (i64 index = 0; index < rows.Count; index++)
@@ -418,7 +417,8 @@ namespace UI::ListView
         const auto measured = MeasureRows(rows, body.Style.DividerThickness);
         auto region = body.Region;
         region.FitRows(measured.MinHeight);
-        return measured.Height + region.Insets.Top + region.Insets.Bottom;
+        const Physical::Edges insets = ToPhysical(region.Insets);
+        return measured.Height + insets.Top + insets.Bottom;
     }
 
     i64 FirstVisibleRow(const State* state) { return state ? ListCore::FirstVisibleRow(state->Core) : 0; }
@@ -518,12 +518,8 @@ namespace UI::ListView
         const RowInfo info = RowAt(state->Frame.Rows, rowIndex);
         f32 height = ListCore::RowHeightAt(state->Core, rowIndex);
 
-        ElementOptions merged = state->Frame.Body.RowOptions(height, info.Selectable && rowIndex == state->CursorIndex, options);
-        merged.Layout.Height = SizePixels((u16)height);
-        Margin margin = merged.Layout.Margin.Or(Margin{});
-        margin.Top = (u16)ListCore::RowSpacingBefore(state->Core, rowIndex);
-        margin.Bottom = 0;
-        merged.Layout.Margin = margin;
+        ElementOptions merged = state->Frame.Body.RowOptions(ToLogical(height), info.Selectable && rowIndex == state->CursorIndex, options);
+        merged.Layout.Height = SizePhysical((u32)height);
         merged.Behavior.Hoverable = info.Selectable;
         merged.Behavior.MouseClickable = true;
         if (state->Frame.AllowReorder && info.Reorderable && options.Behavior.Draggable.Or(true)) merged.Draggable(DragMode::Threshold);
@@ -536,6 +532,8 @@ namespace UI::ListView
         }
 
         Element& row = MakeElement<Collections::RowResult>(S("__row"), info.Key, merged);
+        row.Layout.Margin.Top = (u16)ListCore::RowSpacingBefore(state->Core, rowIndex);
+        row.Layout.Margin.Bottom = 0;
         row.DataAs<Collections::RowResult>() = { info.Key, rowIndex, info.Selectable && rowIndex == state->CursorIndex };
         BeginParent(&row);
         if (state->Frame.AllowReorder)
@@ -614,7 +612,7 @@ namespace UI::ListView
             {
                 state->AnchorKey = RowKeyAt(state->Frame.Rows, anchorIdx);
                 state->AnchorTop = ListCore::RowStart(state->Core, anchorIdx);
-                state->AnchorOffset = scrollPx - state->AnchorTop;
+                state->AnchorOffset = ToLogical(scrollPx - state->AnchorTop);
             }
         }
         Element* outer = GetCurrentParent();

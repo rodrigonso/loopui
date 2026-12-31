@@ -23,7 +23,7 @@ namespace UiTests
         {
             Renderer::FillRect({ 0, 0, 640, 480 }, Color(0, 0, 0));
             Renderer::FillEllipse(320.0f, 100.0f, 100.0f, 10.0f, Color(255, 255, 255));
-            Renderer::FillGradient({ 20, 200, 620, 260 }, { Color(0, 0, 0), Color(255, 255, 255), 45.0f }, 0, 0, 0, 0);
+            Renderer::FillGradient({ 20, 200, 620, 260 }, { Color(0, 0, 0), Color(255, 255, 255), 45.0f });
         }
 
         static void Build() { UI::MakeElement(S("canvas"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).RenderForeground(Render)); }
@@ -134,6 +134,11 @@ namespace UiTests
         RendererTargetApp(const RendererTargetApp&) = delete;
         RendererTargetApp& operator=(const RendererTargetApp&) = delete;
 
+        static Physical::Rect Scaled(i32 left, i32 top, i32 right, i32 bottom, f32 scale)
+        {
+            return { ToPhysical(left, scale), ToPhysical(top, scale), ToPhysical(right, scale), ToPhysical(bottom, scale) };
+        }
+
         ~RendererTargetApp()
         {
             SArena_EndScratch(Scratch);
@@ -141,12 +146,12 @@ namespace UiTests
             Close(Host);
         }
 
-        void Begin(Size32 size, f32 scale = 1, Color clear = {}, Renderer::AlphaMode alpha = Renderer::AlphaMode::Opaque) const
+        void Begin(Physical::Size size, f32 scale = 1, Color clear = {}, Renderer::AlphaMode alpha = Renderer::AlphaMode::Opaque) const
         {
             Renderer::BeginFrame(Target, size, scale, { clear, alpha });
         }
 
-        Image::Pixels Read(Rect32 rect) const
+        Image::Pixels Read(Physical::Rect rect) const
         {
             const auto pixels = Renderer::ReadTarget(Target, rect, Scratch.Arena);
             if (!CHECK(pixels.Data && pixels.Width == (u32)(rect.Right - rect.Left)
@@ -239,7 +244,7 @@ namespace UiTests
     {
         RendererTargetApp app;
         const auto text = SString_Literal(app.Scratch.Arena, S("Atlas"));
-        const Rect32 bounds = { 0, 0, 96, 40 };
+        const Physical::Rect bounds = { 0, 0, 96, 40 };
         const auto draw = [&] { Renderer::DrawString(text, bounds, Color(0xffffff), { nullptr, 27 }); };
         app.Begin({ 96, 40 });
         draw();
@@ -376,7 +381,7 @@ namespace UiTests
         RendererTargetApp app;
         app.Begin({ 256, 96 }, 1, Color(0, 0, 0, 0), AlphaMode::Premultiplied);
         DrawListEnableClearType();
-        constexpr Rect32 panel = { 0, 0, 72, 64 };
+        constexpr Physical::Rect panel = { 0, 0, 72, 64 };
         FillRect(panel, Color(0xffffff));
         const auto text = SString_Literal(app.Scratch.Arena, S("MMMMMMMM"));
         const TextSpan firstRun = { .Length = 2, .FontSize = 16 };
@@ -451,8 +456,8 @@ namespace UiTests
     {
         RendererTargetApp app;
         app.Begin({ 480, 240 }, 1.25f);
-        Renderer::PushClipRect({ 24, 24, 360, 168 }, 24);
-        Renderer::DrawShadow({ 32, 32, 352, 160 }, { Color(255, 255, 255), 16, 0, 4, -2 }, 16, 0, 32, 8);
+        Renderer::PushClipRect({ 30, 30, 450, 210 }, 30);
+        Renderer::DrawShadow({ 40, 40, 440, 200 }, { Color(255, 255, 255), 16, 0, 4, -2 }, Physical::Corners(20, 0, 40, 10));
         Renderer::PopClipRect();
 
         const auto& list = Renderer::Internal::CurrentDrawList();
@@ -477,7 +482,7 @@ namespace UiTests
     {
         RendererTargetApp app;
         app.Begin({ 32, 24 }, 1, Color(255, 0, 0));
-        const Rect32 region = { 11, 7, 14, 10 };
+        const Physical::Rect region = { 11, 7, 14, 10 };
         Renderer::FillRect(region, Color(0, 255, 0));
         Renderer::FillRect({ 13, 7, 14, 10 }, Color(0, 0, 255));
         const auto frost = UntintedFrost();
@@ -522,8 +527,8 @@ namespace UiTests
             {
                 const u32 width = (u32)(480 * scale);
                 app.Begin({ width, (u32)(64 * scale) }, scale);
-                Renderer::FillRect({ 236, 0, 244, 64 }, Color(0xffffff));
-                Renderer::DrawBackdropShader(UntintedFrost(sigma), { 0, 0, 480, 64 });
+                Renderer::FillRect(app.Scaled(236, 0, 244, 64, scale), Color(0xffffff));
+                Renderer::DrawBackdropShader(UntintedFrost(sigma), app.Scaled(0, 0, 480, 64, scale));
                 Renderer::EndFrame();
                 const auto row = app.ReadRow(32, width);
                 if (!row.Data) return;
@@ -581,7 +586,7 @@ namespace UiTests
         const auto render = [&](f32 strength)
         {
             app.Begin({ 128, 64 });
-            Renderer::FillGradient({ 0, 0, 128, 64 }, { Color(0x000000), Color(0xffffff), 0.0f }, 0, 0, 0, 0);
+            Renderer::FillGradient({ 0, 0, 128, 64 }, { Color(0x000000), Color(0xffffff), 0.0f });
             Renderer::DrawBackdropShader(GlassLens(strength), { 0, 0, 128, 64 }, { .CornerRadii = { 32, 32, 32, 32 } });
             Renderer::EndFrame();
             return app.ReadRow(32, 128);
@@ -614,7 +619,7 @@ namespace UiTests
     {
         RendererTargetApp app;
         app.Begin({ 192, 96 });
-        Renderer::FillGradient({ 0, 0, 32, 96 }, { Color(0x000000), Color(0xffffff), 0.0f }, 0, 0, 0, 0);
+        Renderer::FillGradient({ 0, 0, 32, 96 }, { Color(0x000000), Color(0xffffff), 0.0f });
         Renderer::DrawBackdropShader(GlassLens(1), { 0, 0, 192, 96 }, { .CornerRadii = { 36, 36, 36, 36 } });
         Renderer::EndFrame();
 
@@ -704,20 +709,21 @@ namespace UiTests
     void Renderer_Glass_UntintedLensScalesBlurButKeepsRimSharp()
     {
         RendererTargetApp app;
-        constexpr Rect32 panels[] = { { 0, 0, 384, 64 }, { 0, 64, 384, 224 }, { 0, 224, 384, 480 }, { 0, 480, 384, 800 } };
+        constexpr Physical::Rect panels[] = { { 0, 0, 384, 64 }, { 0, 64, 384, 224 }, { 0, 224, 384, 480 }, { 0, 480, 384, 800 } };
         for (const f32 scale : { 1.0f, 1.25f, 2.0f })
         {
             app.Begin({ (u32)(384 * scale), (u32)(800 * scale) }, scale);
-            Renderer::FillRect({ 190, 0, 194, 800 }, Color(0xffffff));
+            Renderer::FillRect(app.Scaled(190, 0, 194, 800, scale), Color(0xffffff));
             const auto glass = UI::Materials::Glass({ .TintOpacity = 0, .Highlight = 0 });
-            for (const auto panel : panels) Renderer::DrawBackdropShader(glass, panel);
+            for (const auto panel : panels)
+                Renderer::DrawBackdropShader(glass, app.Scaled(panel.Left, panel.Top, panel.Right, panel.Bottom, scale));
             Renderer::EndFrame();
 
             const i32 x = (i32)(192 * scale);
             const auto frame = app.Read({ x, 0, x + 1, (i32)(800 * scale) });
             if (!frame.Data) return;
             const auto stripe = [&](i32 y) { return frame.Data[(u32)(y * scale) * frame.Stride]; };
-            const auto center = [&](Rect32 panel) { return stripe((panel.Top + panel.Bottom) / 2); };
+            const auto center = [&](Physical::Rect panel) { return stripe((panel.Top + panel.Bottom) / 2); };
             CHECK(center(panels[0]) > center(panels[1]));
             CHECK(center(panels[1]) > center(panels[2]));
             CHECK(abs(center(panels[2]) - center(panels[3])) <= 2);
@@ -784,7 +790,7 @@ namespace UiTests
             app.Begin({ 768, 400 }, 2);
             const auto& commands = Renderer::Internal::CurrentDrawList().Commands;
             const u32 start = commands.Count;
-            Renderer::DrawBackdropShader(UI::Materials::Glass(style), { 0, 0, 384, 200 });
+            Renderer::DrawBackdropShader(UI::Materials::Glass(style), { 0, 0, 768, 400 });
             CHECK(commands.Count == start + (blurred ? 4 : 2));
             if (commands.Count > start)
             {
@@ -808,8 +814,8 @@ namespace UiTests
             style.Refraction = strength;
             style.TintOpacity = style.BlurSigma = style.Highlight = 0;
             app.Begin({ 200, 120 });
-            Renderer::FillGradient({ 0, 0, 200, 120 }, { Color(0), Color(0xffffff), 0.0f }, 0, 0, 0, 0);
-            Renderer::DrawBackdropShader(UI::Materials::Glass(style), { 0, 0, 200, 120 }, { .CornerRadii = Corners(20) });
+            Renderer::FillGradient({ 0, 0, 200, 120 }, { Color(0), Color(0xffffff), 0.0f });
+            Renderer::DrawBackdropShader(UI::Materials::Glass(style), { 0, 0, 200, 120 }, { .CornerRadii = Physical::Corners(20) });
             Renderer::EndFrame();
             return app.Read({ 0, 0, 200, 61 });
         };
@@ -897,8 +903,8 @@ namespace UiTests
         RendererTargetApp app;
         CHECK(UI::Settings::SetTheme(UI::Theme::Dark));
         app.Begin({ 384, 384 }, 2, Color(0x404040));
-        Renderer::FillRect({ 0, 36, 192, 56 }, Color(0x285878));
-        Renderer::DrawBackdropShader(UI::Materials::Glass(UI::GlassStyle::Light()), { 0, 0, 192, 192 });
+        Renderer::FillRect({ 0, 72, 384, 112 }, Color(0x285878));
+        Renderer::DrawBackdropShader(UI::Materials::Glass(UI::GlassStyle::Light()), { 0, 0, 384, 384 });
         Renderer::EndFrame();
         const auto column = app.Read({ 192, 0, 193, 4 });
         if (!column.Data) return;
@@ -915,7 +921,7 @@ namespace UiTests
         for (const auto style : { UI::GlassStyle{}, UI::GlassStyle::Light() })
         {
             app.Begin({ 384, 384 }, 2, Color(0x404040));
-            Renderer::DrawBackdropShader(UI::Materials::Glass(style), { 0, 0, 192, 192 });
+            Renderer::DrawBackdropShader(UI::Materials::Glass(style), { 0, 0, 384, 384 });
             Renderer::EndFrame();
             const auto column = app.Read({ 192, 0, 193, 384 });
             if (!column.Data) return;
@@ -930,7 +936,7 @@ namespace UiTests
     {
         RendererTargetApp app;
         app.Begin({ 256, 576 });
-        Renderer::FillGradient({ 0, 0, 32, 576 }, { Color(0x000000), Color(0xff0000), 0.0f }, 0, 0, 0, 0);
+        Renderer::FillGradient({ 0, 0, 32, 576 }, { Color(0x000000), Color(0xff0000), 0.0f });
         const auto glass = UI::Materials::Glass({ .BlurSigma = 0, .Highlight = 0 });
         Renderer::DrawBackdropShader(glass, { 0, 0, 256, 128 });
         Renderer::DrawBackdropShader(glass, { 0, 128, 256, 320 });
@@ -953,10 +959,10 @@ namespace UiTests
         for (const f32 sigma : { 0.666f, 0.667f, 1.0f, 1.333f, 1.334f })
         {
             app.Begin({ 512, 512 }, 2);
-            Renderer::FillRect({ 127, 0, 129, 256 }, Color(0xffffff));
+            Renderer::FillRect({ 254, 0, 258, 512 }, Color(0xffffff));
             const auto& list = Renderer::Internal::CurrentDrawList();
             const u32 start = list.Commands.Count;
-            Renderer::DrawBackdropShader(GlassLens(0.6f, sigma), { 0, 0, 256, 256 });
+            Renderer::DrawBackdropShader(GlassLens(0.6f, sigma), { 0, 0, 512, 512 });
             const u32 maxPasses = sigma <= 1 ? 3u : 4u;
             const u32 maxSide = sigma < 1 ? 161u : 128u;
             CHECK(list.Commands.Count > start + 2 && list.Commands.Count <= start + 2 + maxPasses);
@@ -985,10 +991,10 @@ namespace UiTests
         for (i32 offset = 0; offset < 8; ++offset)
         {
             app.Begin({ 768, 400 }, 2, Color(0x101010));
-            Renderer::FillRect({ 192 + offset, 0, 193 + offset, 200 }, Color(0xffffff));
+            Renderer::FillRect({ 2 * (192 + offset), 0, 2 * (193 + offset), 400 }, Color(0xffffff));
             const auto& commands = Renderer::Internal::CurrentDrawList().Commands;
             const u32 start = commands.Count;
-            Renderer::DrawBackdropShader(UI::Materials::Glass(), { 0, 0, 384, 200 });
+            Renderer::DrawBackdropShader(UI::Materials::Glass(), { 0, 0, 768, 400 });
             CHECK(commands.Count <= start + 5);
             Renderer::EndFrame();
             const i32 center = 2 * (192 + offset) + 1;
@@ -1004,19 +1010,19 @@ namespace UiTests
     {
         RendererTargetApp app;
         const bool supported = Renderer::g_frameState->SupportsRGB10A2;
-        const auto render = [&](UI::SurfaceMaterial material, bool packed, Size32& blurSize)
+        const auto render = [&](UI::SurfaceMaterial material, bool packed, Physical::Size& blurSize)
         {
             app.Begin({ 576, 320 }, 2);
-            Renderer::FillGradient({ 0, 0, 144, 160 }, { Color(0x010101), Color(0x282832), 0.f }, 0, 0, 0, 0);
-            for (i32 x = 144; x < 288; x += 7)
-                Renderer::FillRect({ x, 0, x + 2, 160 }, Color(0xffac56));
+            Renderer::FillGradient({ 0, 0, 288, 320 }, { Color(0x010101), Color(0x282832), 0.f });
+            for (i32 x = 288; x < 576; x += 14)
+                Renderer::FillRect({ x, 0, x + 4, 320 }, Color(0xffac56));
 
             const bool frost = material == UI::SurfaceMaterial::Frost;
             const auto shader = frost ? UntintedFrost() : UI::Materials::Glass();
             const auto& list = Renderer::Internal::CurrentDrawList();
             const auto start = list.Commands.Count;
             Renderer::g_frameState->SupportsRGB10A2 = packed;
-            Renderer::DrawBackdropShader(shader, { 0, 0, 288, 160 });
+            Renderer::DrawBackdropShader(shader, { 0, 0, 576, 320 });
             Renderer::g_frameState->SupportsRGB10A2 = supported;
             CHECK(list.Commands.Count > start + 2);
             const auto format = packed ? Renderer::ShaderFormat::RGB10A2 : Renderer::ShaderFormat::RGBA16Float;
@@ -1041,7 +1047,7 @@ namespace UiTests
 
         for (auto material : { UI::SurfaceMaterial::Frost, UI::SurfaceMaterial::Glass })
         {
-            Size32 blurSize = {};
+            Physical::Size blurSize = {};
             const auto reference = render(material, false, blurSize);
             if (material == UI::SurfaceMaterial::Frost) CHECK(blurSize.Width == 15 && blurSize.Height == 8);
             if (!supported || !reference.Data) continue;
@@ -1077,7 +1083,7 @@ namespace UiTests
         CHECK(blue(96, 96) > blue(96, 97) && blue(96, 97) < blue(96, 1));
 
         app.Begin({ 576, 288 }, 3, Color(0x333333));
-        Renderer::DrawBackdropShader(UI::Materials::Glass(style), { 0, 0, 192, 96 });
+        Renderer::DrawBackdropShader(UI::Materials::Glass(style), { 0, 0, 576, 288 });
         Renderer::EndFrame();
         const auto scaled = app.Read({ 288, 0, 289, 6 });
         if (!scaled.Data) return;
@@ -1712,8 +1718,8 @@ namespace UiTests
         for (const f32 scale : { 1.0f, 1.25f, 1.5f, 2.0f })
         {
             app.Begin({ 256, 128 }, scale);
-            Renderer::FillRect({ 60, 0, 68, 64 }, Color(255, 255, 255));
-            Renderer::DrawBackdropShader(GlassLens(0, 8.8f), { 0, 0, 128, 64 });
+            Renderer::FillRect(app.Scaled(60, 0, 68, 64, scale), Color(255, 255, 255));
+            Renderer::DrawBackdropShader(GlassLens(0, 8.8f), app.Scaled(0, 0, 128, 64, scale));
             Renderer::EndFrame();
 
             const i32 center = (i32)(64 * scale);
@@ -1747,8 +1753,8 @@ namespace UiTests
         checkFade(162, 96);
 
         app.Begin({ 256, 128 }, 2);
-        Renderer::FillRect({ 64, 0, 66, 64 }, Color(255, 255, 255));
-        Renderer::DrawBackdropShader(GlassLens(0, 11.2f), { 0, 0, 128, 64 });
+        Renderer::FillRect({ 128, 0, 132, 128 }, Color(255, 255, 255));
+        Renderer::DrawBackdropShader(GlassLens(0, 11.2f), { 0, 0, 256, 128 });
         Renderer::EndFrame();
         checkFade(130, 64);
     }
@@ -1812,7 +1818,7 @@ namespace UiTests
             Renderer::PushClipRect({ 6, 0, 12, 12 });
             Renderer::DrawBackdropShader(effect, { 4, 0, 12, 12 });
             Renderer::PopClipRect();
-            Renderer::DrawImage(image, { 12, 0, 20, 12 }, { .Source = Rect32f{ 1, 0, 2, 1 },
+            Renderer::DrawImage(image, { 12, 0, 20, 12 }, { .Source = Physical::RectF{ 1, 0, 2, 1 },
                 .Sampling = Image::Sampling::Nearest, .Shader = effect });
             const auto first = brighten(image);
             const auto& list = Renderer::Internal::CurrentDrawList();
@@ -1852,7 +1858,7 @@ namespace UiTests
         line.MoveTo(4, 0).LineTo(4, 12);
         Renderer::DrawPath(line.View(), Renderer::PathStyle{}.Stroke(Color(255, 255, 255), 2));
 
-        Renderer::PushClipRect({ 12, 0, 24, 12 }, 6, 6, 6, 6);
+        Renderer::PushClipRect({ 12, 0, 24, 12 }, 6);
         Renderer::DrawShader(shader, { 0, 0, 24, 12 }, { .PointerX = 255 });
         Renderer::PopClipRect();
         Renderer::PushOpacity(0.5f);
@@ -1978,7 +1984,7 @@ namespace UiTests
         const auto start = list.Commands.Count;
         const auto source = Renderer::ShaderSource();
         const auto probe = Shaders::ShaderProbe({ .mode = 6, .a = source, .b = source });
-        Renderer::DrawBackdropShader(probe.AtScale(1e38f), { 0, 0, (i32)limit * 2, 8 });
+        Renderer::DrawBackdropShader(probe.AtScale(1e38f), { 0, 0, (i32)limit * 4, 16 });
         CHECK(list.Commands.Count == start + 3);
         const auto& capture = list.Commands.Data[start];
         CHECK(capture.Pass->Output->Size.Width == limit && capture.Pass->Output->Size.Height == 4);
@@ -1998,19 +2004,19 @@ namespace UiTests
         const auto quarter = Renderer::ShaderSource().WithFormat(fp16).AtScale(0.25f);
         const auto& list = Renderer::Internal::CurrentDrawList();
         const auto start = list.Commands.Count;
-        Renderer::DrawBackdropShader(Shaders::ShaderProbe({ .mode = 7, .a = quarter, .b = half }), { 1, 1, 10, 10 });
+        Renderer::DrawBackdropShader(Shaders::ShaderProbe({ .mode = 7, .a = quarter, .b = half }), { 2, 2, 20, 20 });
         CHECK(list.Commands.Count == start + 3);
         Renderer::DrawBackdropShader(Shaders::ShaderProbe({ .mode = 9, .a = half, .b = half }).AtScale(0.5f),
-            { 10, 1, 19, 10 }, { .CornerRadii = { 1, 2, 3, 20 } });
+            { 20, 2, 38, 20 }, { .CornerRadii = { 2, 4, 6, 40 } });
         CHECK(list.Commands.Count == start + 6);
         const auto faint = Shaders::ShaderProbe({ .mode = 10, .a = half, .b = half.WithFormat(fp16) });
         Renderer::DrawBackdropShader(Shaders::ShaderProbe({ .mode = 11, .a = faint.AtScale(0.5f),
-            .b = faint.WithFormat(fp16).AtScale(0.5f) }), { 19, 1, 28, 10 });
+            .b = faint.WithFormat(fp16).AtScale(0.5f) }), { 38, 2, 56, 20 });
         CHECK(list.Commands.Count == start + 11);
-        Renderer::FillRect({ 28, 1, 33, 10 }, Color(32, 64, 0));
-        Renderer::FillRect({ 33, 1, 38, 10 }, Color(0, 32, 64));
+        Renderer::FillRect({ 56, 2, 66, 20 }, Color(32, 64, 0));
+        Renderer::FillRect({ 66, 2, 76, 20 }, Color(0, 32, 64));
         Renderer::DrawBackdropShader(Shaders::Photo({ .exposure = 2, .contrast = 1, .saturation = 1, .source = quarter }),
-            { 28, 1, 38, 10 });
+            { 56, 2, 76, 20 });
         Renderer::EndFrame();
 
         const auto pixel = MatchRow(app.ReadRow(10, 96));
@@ -2042,7 +2048,7 @@ namespace UiTests
     {
         RendererTargetApp app;
         app.Begin({ 1024, 640 });
-        const Rect32 viewport = { 0, 0, 1024, 640 };
+        const Physical::Rect viewport = { 0, 0, 1024, 640 };
         Renderer::FillRect(viewport, Color(255, 0, 0));
         Renderer::PushClipRect({ 0, 0, 320, 256 });
         Renderer::FillRect(viewport, Color(0, 255, 0, 128));
@@ -2054,7 +2060,7 @@ namespace UiTests
         Renderer::FillRect(viewport, white);
         Renderer::PopClipRect();
 
-        const Rect32 lower = { 0, 300, 500, 600 };
+        const Physical::Rect lower = { 0, 300, 500, 600 };
         Renderer::PushOpacity(0.5f);
         Renderer::FillRect(lower, white);
         Renderer::PopOpacity();
@@ -2062,7 +2068,7 @@ namespace UiTests
         Renderer::FillRect(lower, white);
         Renderer::SetPixelSnapping(snapping);
 
-        Renderer::PushClipRect({ 600, 0, 1000, 400 }, 200, 200, 200, 200);
+        Renderer::PushClipRect({ 600, 0, 1000, 400 }, 200);
         Renderer::FillRect({ 600, 0, 1000, 400 }, white);
         Renderer::PopClipRect();
 
@@ -2090,11 +2096,11 @@ namespace UiTests
         app.Begin({ 32, 16 });
         Renderer::PushClipRect({ 2, 0, 8, 8 });
         Renderer::DrawImage(image, { 0, 0, 12, 8 },
-            { .Source = Rect32f{ -1, 0, 1, 1 }, .Sampling = Image::Sampling::Nearest, .Tint = Color(128, 128, 128) });
+            { .Source = Physical::RectF{ -1, 0, 1, 1 }, .Sampling = Image::Sampling::Nearest, .Tint = Color(128, 128, 128) });
         Renderer::PopClipRect();
         Renderer::DrawImage(image, { 8, 0, 24, 8 }, { .Repeat = Renderer::ImageTile{ 10, 0, 8, 8 } });
         Renderer::DrawImage(image, { 0, 8, 16, 16 });
-        Renderer::DrawImage(image, { 0, 0, 8, 8 }, { .Source = Rect32f{ 2, 0, 3, 1 } });
+        Renderer::DrawImage(image, { 0, 0, 8, 8 }, { .Source = Physical::RectF{ 2, 0, 3, 1 } });
         const auto& list = Renderer::Internal::CurrentDrawList();
         CHECK(list.Instances.Count == 3 && list.Commands.Count == 1);
 
@@ -2199,7 +2205,7 @@ namespace UiTests
         Renderer::BeginFrame(target, { 200, 200 }, 1.0f, {});
 
         auto nearF = [](f32 a, f32 b) { return fabsf(a - b) < 0.001f; };
-        const Rect32f fractional = { 10.3f, 20.4f, 30.8f, 40.9f };
+        const Physical::RectF fractional = { 10.3f, 20.4f, 30.8f, 40.9f };
         const auto& instances = Renderer::Internal::CurrentDrawList().Instances;
 
         Renderer::DrawImage(img.Image, fractional);
@@ -2235,12 +2241,12 @@ namespace UiTests
         CHECK((instances.Data[4].Flags & LoopUIDrawFlagExpandAA) != 0);
 
         const u32 beforeLarge = instances.Count;
-        Renderer::FillRect({ 0, 0, 300, 300 }, Color{ 255, 255, 255, 255 }, 8, 8, 8, 8);
+        Renderer::FillRect({ 0, 0, 300, 300 }, Color{ 255, 255, 255, 255 }, 8);
         CHECK(instances.Count == beforeLarge + 1);
         CHECK((instances.Data[beforeLarge].Flags & LoopUIDrawFlagExpandAA) != 0);
 
         const u32 beforeBorder = instances.Count;
-        Renderer::DrawBorder({ 10, 20, 40, 50 }, Color{}, Color{ 255, 255, 255, 255 }, 2, 1, 3, 2);
+        Renderer::DrawBorder({ 10, 20, 40, 50 }, Color{}, Color{ 255, 255, 255, 255 }, Physical::Edges(1, 3, 2, 2));
         CHECK(instances.Count == beforeBorder + 1);
         CHECK((instances.Data[beforeBorder].Flags & LoopUIShadingTypeMask) == LoopUIShadingTypeAsymmetricBorder);
         CHECK((instances.Data[beforeBorder].Flags & LoopUIDrawFlagExpandAA) != 0);

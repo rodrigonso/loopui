@@ -230,6 +230,10 @@ _test_case(debug_print "loopui/ui/bad.cpp"
     "void f() {\n    printf(\"debug\");\n}\n"
     "bad.cpp(2): error LOOPUI021:")
 
+_test_case(manual_scaling "loopui/ui/components/controls/bad.cpp"
+    "i32 f(u16 size) {\n    return (i32)(size * UI::GetScale());\n}\n"
+    "bad.cpp(2): error LOOPUI022:")
+
 _test_case(stub_todo "examples/Gallery/bad.cpp"
     "// TODO: finish this later\n"
     "bad.cpp(1): error LOOPUI030:")

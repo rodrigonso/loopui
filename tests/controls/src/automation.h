@@ -99,16 +99,17 @@ namespace Controls
         const bool pressed = now < feedback.PressedUntil;
         if (pressed) UI::RequestFrameAfter(feedback.PressedUntil - now);
 
-        const Point32 at = driver.PointerPosition;
-        const u16 radius = UI::Sp(pressed ? 10 : 7);
+        const Physical::Point at = driver.PointerPosition;
+        const auto diameter = UI::SizePixels(UI::Sp(pressed ? 20 : 14));
+        const i32 radius = UI::ToPhysical((i32)diameter.Value) / 2;
         const Color accent = UI::Theme::GetColor(UI::Theme::ColorToken::Accent);
         UI::BeginFloatingLayer(UI::Layer::Debug);
-        UI::MakeElement(S("driver_pointer"), UI::ElementOptions{}
+        auto& pointer = UI::MakeElement(S("driver_pointer"), UI::ElementOptions{}
             .Position(UI::Position::Absolute)
-            .Inset(UI::Inset(at.Y - radius, UI::InsetAuto, UI::InsetAuto, at.X - radius))
-            .Width(UI::SizePixels(2 * radius)).Height(UI::SizePixels(2 * radius))
-            .BorderRadius(UI::BorderRadius(radius)).Border(UI::Border(2)).BorderColor(accent)
+            .Width(diameter).Height(diameter)
+            .BorderRadius(UI::BorderRadius((u16)(diameter.Value / 2))).Border(UI::Border(2)).BorderColor(accent)
             .BackgroundColor(accent.ScaleAlpha(pressed ? 0.65f : 0.15f)));
+        pointer.Layout.Inset = Physical::Inset(at.Y - radius, UI::InsetAuto, UI::InsetAuto, at.X - radius);
         UI::EndFloatingLayer();
     }
 }

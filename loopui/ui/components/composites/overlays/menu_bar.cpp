@@ -159,7 +159,7 @@ namespace UI::MenuBar
                 for (Entry* entry = state->First; entry; entry = entry->Next)
                 {
                     if (entry == open || !Overlay::Internal::PointerOver(GetElement(entry->TriggerID))) continue;
-                    const Rect32 panel = Overlay::ScreenRect(GetElement(open->PanelID));
+                    const Physical::Rect panel = Overlay::ScreenRect(GetElement(open->PanelID));
                     if (HoverIntent::ShouldDefer(&state->Hover, panel, HoverIntent::Axis::Vertical)) return;
                     SwitchTo(state, entry);
                     return;

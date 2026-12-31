@@ -24,7 +24,7 @@ namespace UiTests
     const Json::Value& Fails(Automation::Engine* engine, const SChar* line, const SChar* code, int sourceLine);
     const Json::Value* SingleResult(const Json::Value& reply);
     u32 QueryCount(Automation::Engine* engine, const SChar* line);
-    Session* OpenApp(const Host::Config& app, Size32 size = { 640, 480 }, bool reducedMotion = true,
+    Session* OpenApp(const Host::Config& app, Logical::Size size = { 640, 480 }, bool reducedMotion = true,
         const SChar* dataDirectory = nullptr, const SChar* imageDirectory = nullptr);
     Session* OpenAttachedApp(const Host::Config& app, const SChar* dataDirectory, const SChar* imageDirectory,
         void (*onFrame)(void*) = nullptr, void* user = nullptr);
@@ -38,9 +38,9 @@ namespace UiTests
     u64 QueryBorderDim(Automation::Engine* engine, const SChar* selector, const SChar* dim);
     struct BoxGeometry { i32 X, Y, Width, Height, Radius; };
     BoxGeometry QueryBox(Automation::Engine* engine, const SChar* selector);
-    void Pointer(Automation::Engine* engine, const SChar* action, Point32 at, const SChar* button = S("left"));
-    Rect32 QueryBorderBox(Automation::Engine* engine, const SChar* selector);
-    Rect32 ShownRect(UI::ElementID id);
+    void Pointer(Automation::Engine* engine, const SChar* action, Physical::Point at, const SChar* button = S("left"));
+    Physical::Rect QueryBorderBox(Automation::Engine* engine, const SChar* selector);
+    Physical::Rect ShownRect(UI::ElementID id);
     Color JsonColor(const Json::Value* value);
     Color InkAt(Automation::Engine* engine, i32 x, i32 y);
     bool FrameBoxesEqual(Automation::Engine* engine, const Image::Pixels& frame, const SChar* aId, const SChar* bId);
@@ -77,7 +77,7 @@ namespace UiTests
     }
 
     template <typename App>
-    Session* OpenFor(Size32 size = { 640, 480 }, bool reducedMotion = true)
+    Session* OpenFor(Logical::Size size = { 640, 480 }, bool reducedMotion = true)
     {
         return OpenApp(ConfigFor<App>(), size, reducedMotion);
     }

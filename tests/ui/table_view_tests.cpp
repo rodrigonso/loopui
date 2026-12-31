@@ -12,13 +12,13 @@ namespace UiTests
         static inline UI::TableView::State* Table = nullptr;
         static inline const u64 RowID = 7;
         static inline u32 Submits = 0, Copies = 0, Typed = 0;
-        static inline bool Padded = false;
+        static inline bool Padded = false, Fixed = false;
 
         static void Initialize(SArena*, SArena*, const SChar*)
         {
             Table = UI::TableView::MakeState();
             Submits = Copies = Typed = 0;
-            Padded = false;
+            Padded = Fixed = false;
         }
         static void Shutdown() { UI::TableView::ReleaseState(Table); }
 
@@ -35,6 +35,7 @@ namespace UiTests
             params.RowHeight = 24;
             params.Columns = columns;
             params.ColumnCount = 2;
+            if (Fixed) params.ColumnLayout = UI::TableView::ColumnLayoutMode::Fixed;
             auto options = UI::TableView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(120)).AcceptsText();
             if (Padded)
                 options.Row({ .Padding = UI::Padding(0, 0, 0, 12) }).Header(UI::ElementOptions{}.Padding(UI::Padding(0, 8, 0, 0)));
@@ -84,6 +85,33 @@ namespace UiTests
         DO(engine, "key enter --wait");
         DO(engine, "key a --wait");
         CHECK(TableCellDefaultsApp::Copies == 1 && TableCellDefaultsApp::Submits == 1 && TableCellDefaultsApp::Typed == 1);
+        Close(app);
+    }
+
+    void TableView_FixedColumnsScaleChange_KeepWidthAndScroll()
+    {
+        Session* app = OpenFor<TableCellDefaultsApp>();
+        Automation::Engine* engine = app->Engine;
+        TableCellDefaultsApp::Fixed = true;
+        DO(engine, "prefer scale 1.25 --wait");
+        const i32 initial = QueryBox(engine, S("__col_hdr:0")).Width;
+        for (i32 i = 1; i <= 5; ++i)
+        {
+            const auto handle = QueryBox(engine, S("__col_resize:0"));
+            const Physical::Point from = { handle.X + handle.Width / 2, handle.Y + handle.Height / 2 };
+            Pointer(engine, S("down"), from);
+            Pointer(engine, S("move"), { from.X + 41, from.Y });
+            Pointer(engine, S("up"), { from.X + 41, from.Y });
+            DO(engine, "wait");
+            CHECK(QueryBox(engine, S("__col_hdr:0")).Width == initial + 41 * i);
+        }
+
+        DO(engine, "prefer scale 1 --wait");
+        DO(engine, "scroll table --by 60,0 --wait");
+        const i32 left = QueryBox(engine, S("table")).X - QueryBox(engine, S("__col_hdr:0")).X;
+        CHECK(left > 50);
+        DO(engine, "prefer scale 2 --wait");
+        CHECK(abs(QueryBox(engine, S("table")).X - QueryBox(engine, S("__col_hdr:0")).X - left * 2) <= 1);
         Close(app);
     }
 

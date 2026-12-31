@@ -485,7 +485,7 @@ namespace Renderer
         g_rendererState->FrameSemaphoreAcquired = true;
     }
 
-    bool Backend::Prepare(Target* target, Size32 size, FrameBackground background)
+    bool Backend::Prepare(Target* target, Physical::Size size, FrameBackground background)
     {
         @autoreleasepool
         {
@@ -554,7 +554,7 @@ namespace Renderer
         }
     }
 
-    static void SubmitFramePasses(LoopUIMetalOwner* owner, Size32 size);
+    static void SubmitFramePasses(LoopUIMetalOwner* owner, Physical::Size size);
 
     bool Backend::Submit(Windowing::FrameToken token)
     {
@@ -567,7 +567,7 @@ namespace Renderer
             }
             LoopUIMetalOwner* owner = MetalOwner();
 
-            const Size32 size = g_frameState->CurrentFrameSize;
+            const Physical::Size size = g_frameState->CurrentFrameSize;
             id<MTLCommandBuffer> commandBuffer = owner.CommandBuffer;
             Target* target = g_rendererState->CurrentTarget;
             dispatch_semaphore_t semaphore = owner.FrameSemaphore;
@@ -669,7 +669,7 @@ namespace Renderer
 
     void SetGpuTimingEnabled(bool) {}
 
-    Image::Pixels ReadTarget(Target* target, Rect32 region, SArena* arena)
+    Image::Pixels ReadTarget(Target* target, Physical::Rect region, SArena* arena)
     {
         @autoreleasepool
         {
@@ -719,7 +719,7 @@ namespace Renderer
         if (g_rendererState) GlyphAtlas::OnRasterizationParamsChanged();
     }
 
-    static void SubmitFramePasses(LoopUIMetalOwner* owner, Size32 size)
+    static void SubmitFramePasses(LoopUIMetalOwner* owner, Physical::Size size)
     {
         const DrawList& drawList = g_frameState->DrawList;
         auto& buffers = owner->FrameBuffers[g_rendererState->FrameResourceIndex];
@@ -856,7 +856,7 @@ namespace Renderer
         surface = {};
     }
 
-    Size32 Backend::BackdropSize()
+    Physical::Size Backend::BackdropSize()
     {
         id<MTLTexture> texture = MetalOwner().Target;
         return { (u32)texture.width, (u32)texture.height };

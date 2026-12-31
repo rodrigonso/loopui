@@ -89,7 +89,7 @@ namespace UI::Markdown
         FormKind Kind = FormKind::Link;
         bool HasLink = false;
         u32 ImageBlock = UINT32_MAX;
-        Opt<Rect32> Anchor = {};
+        Opt<Logical::Rect> Anchor = {};
     };
 
     struct WysiwygOffsets
@@ -104,6 +104,7 @@ namespace UI::Markdown
         W::Doc Doc = {};
         ElementID Canvas = {};
         ScrollCore::LinearState ScrollY = {};
+        f32 Scale = 0.0f;
         f32 ViewportWidth = 0.0f;
         f32 ViewportHeight = 0.0f;
         bool ViewportMeasured = false;
@@ -185,7 +186,7 @@ namespace UI::Markdown
         TextResult::Data Text = {};
         State* View = nullptr;
         u32 LineCount = 0;
-        Rect32 ButtonArea = {};
+        Physical::Rect ButtonArea = {};
     };
 
     struct WysiwygCanvasResult : ElementResult
@@ -209,7 +210,7 @@ namespace UI::Markdown
 
         Button::Options CopyButton() { return Button::Options{}.Ghost().Small(); }
 
-        u16 CodeHeaderHeight() { return Button::IconExtent(Icons::Id::Copy, CopyButton()) + Sp(c_codeHeaderPadding) * 2; }
+        u16 CodeHeaderHeight() { return (u16)(Button::IconExtent(Icons::Id::Copy, CopyButton()).Value + ToPhysical(Sp(c_codeHeaderPadding)) * 2); }
 
         namespace Look
         {
@@ -388,7 +389,7 @@ namespace UI::Markdown
                     }
                     if (line.Kind == CoreKind::Heading)
                     {
-                        fontSize = state.Type.Em(Style::HeadingSize(line.Level));
+                        fontSize = state.Type.FontSize(Style::HeadingSize(line.Level));
                         span.FontSize = fontSize;
                         span.FontWeight = Renderer::FontWeight::SemiBold;
                     }
@@ -562,18 +563,18 @@ namespace UI::Markdown
                 TextCore::Block Block = {};
             };
 
-            PlacedCell PlaceCell(State& state, const TextCore::Block& block, const Embed& table, u32 line, TextRange cell, u32 column, const Rect32& row, i32 left)
+            PlacedCell PlaceCell(State& state, const TextCore::Block& block, const Embed& table, u32 line, TextRange cell, u32 column, const Physical::Rect& row, i32 left)
             {
-                const Rect32 rect = { left, row.Top + RowPadding(state), left + table.Widths[column], row.Bottom - RowPadding(state) };
+                const Physical::Rect rect = { left, row.Top + RowPadding(state), left + table.Widths[column], row.Bottom - RowPadding(state) };
                 const TextCore::Layout* layout = cell.Start < cell.End ? LayoutCell(state, block.Layout->Text, line, cell, table.Widths[column]) : nullptr;
                 return { cell, TextCore::PlaceBlock(layout, rect, block.LineHeight, table.Aligns[column]) };
             }
 
-            Opt<PlacedCell> CellAt(State& state, const TextCore::Block& block, const Embed& table, u32 line, u32 row, Point32 point)
+            Opt<PlacedCell> CellAt(State& state, const TextCore::Block& block, const Embed& table, u32 line, u32 row, Physical::Point point)
             {
                 TextRange cells[MaxColumns];
                 const u32 columns = CellsOf(state, block.Layout->Text, table, line, cells);
-                const Rect32 rect = TextCore::LineRect(block, row);
+                const Physical::Rect rect = TextCore::LineRect(block, row);
                 i32 left = rect.Left;
                 for (u32 i = 0; i < columns; ++i)
                 {
@@ -659,7 +660,7 @@ namespace UI::Markdown
                 const SChar* text = block.Layout->Text;
                 TextRange cells[MaxColumns];
                 const u32 columns = CellsOf(state, text, table, line, cells);
-                const Rect32 rect = TextCore::LineRect(block, row);
+                const Physical::Rect rect = TextCore::LineRect(block, row);
                 const i32 width = (i32)WidthOf(state, table, table.Widths);
                 SArenaTemp scratch = {};
                 const TextSpan* rowHighlights = nullptr;
@@ -688,7 +689,7 @@ namespace UI::Markdown
                 if (scratch.Arena) SArena_EndScratch(scratch);
                 const bool header = docLine.Kind == CoreKind::TableHeader;
                 if (!header && line + 1 == table.Lines.End) return;
-                Renderer::FillRect({ rect.Left, rect.Bottom - 1, rect.Left + width, rect.Bottom },
+                Renderer::FillRect({ rect.Left, rect.Bottom - ToPhysical(1), rect.Left + width, rect.Bottom },
                     Theme::GetColor(header ? Theme::ColorToken::BorderStrong : Theme::ColorToken::Border));
             }
 
@@ -696,15 +697,14 @@ namespace UI::Markdown
             {
                 const Picture picture = PictureOn(state, text, embed.Lines.First);
                 if (!picture.Image) return;
-                const Rect32 rect = { left, top, left + embed.Widths[0], top + ImageHeight(embed) };
+                const Physical::Rect rect = { left, top, left + embed.Widths[0], top + ImageHeight(embed) };
                 const TextCore::Selection selection = ShownSelection(state);
                 const bool selected = selection.Low() < picture.Image->End && selection.High() > picture.Image->Start;
                 Style::DrawPicture(embed.Image.Handle, rect, state.Type, text + picture.Image->TextStart, picture.Image->TextEnd - picture.Image->TextStart, selected);
-                const u16 radius = ControlCornerRadius();
-                if (picture.Link && state.FocusedLink && state.FocusedLink.Value == picture.Link->Start) DrawFocusRing(rect, { radius, radius, radius, radius }, 1.0f);
+                if (picture.Link && state.FocusedLink && state.FocusedLink.Value == picture.Link->Start) DrawFocusRing(rect, ToPhysical(ControlCornerRadius()), 1.0f);
             }
 
-            u32 OffsetInRow(void* context, const TextCore::Block& block, u32 row, Point32 point)
+            u32 OffsetInRow(void* context, const TextCore::Block& block, u32 row, Physical::Point point)
             {
                 State& state = *(State*)context;
                 const TextCore::Line source = block.Layout->LineAt(row);
@@ -931,7 +931,6 @@ namespace UI::Markdown
                     const bool resized = source.Width != embed.Image.Width || source.Height != embed.Image.Height;
                     embed.Image = source;
                     if (!resized) continue;
-                    embed.Natural[0] = Embeds::Clamp((f32)source.Width);
                     state->EmbedsChanged = true;
                     ++state->ContentVersion;
                     Restyle(state, embed.Lines);
@@ -957,7 +956,8 @@ namespace UI::Markdown
                 {
                     Embed& embed = state->Embeds.Data[i];
                     if (embed.IsTable ? !Look::DrawnAt(*state, embed.Lines.First) : !embed.Image.Width) continue;
-                    if (embed.IsTable && !embed.Measured) Embeds::MeasureColumns(*state, &embed);
+                    if (!embed.IsTable) embed.Natural[0] = Embeds::Clamp(roundf(ToPhysical((f32)embed.Image.Width)));
+                    else if (!embed.Measured) Embeds::MeasureColumns(*state, &embed);
                     const Line& line = state->Doc.Lines.Data[embed.Lines.First];
                     const f32 available = wrapWidth > 0.0f ? max(wrapWidth - (f32)Look::Inset(*state, line, line.Depth), 1.0f) : 0.0f;
                     if (Embeds::Fit(*state, &embed, available)) Restyle(state, embed.Lines);
@@ -1086,7 +1086,7 @@ namespace UI::Markdown
 
         namespace Paint
         {
-            Rect32 MarkerRect(const State& state, const TextCore::Block& block, const Line& line, u32 depth, Rect32 row)
+            Physical::Rect MarkerRect(const State& state, const TextCore::Block& block, const Line& line, u32 depth, Physical::Rect row)
             {
                 row.Left = block.Content.Left + Look::Inset(state, line, depth);
                 row.Right = block.Content.Left + Look::Inset(state, line, depth + 1);
@@ -1096,13 +1096,13 @@ namespace UI::Markdown
             struct CodePanel
             {
                 const Typography& Type;
-                Rect32 Rect = {};
+                Physical::Rect Rect = {};
                 bool Open = false;
                 TextEditor::TextView Language = {};
 
-                void Add(const Rect32& row, bool starts, bool ends)
+                void Add(const Physical::Rect& row, bool starts, bool ends)
                 {
-                    const i32 radius = ControlCornerRadius();
+                    const i32 radius = ToPhysical(ControlCornerRadius());
                     if (!Open) Rect = { row.Left, starts ? row.Top : row.Top - radius, row.Right, row.Bottom };
                     Open = !ends;
                     Rect.Bottom = ends ? row.Bottom : row.Bottom + radius;
@@ -1136,7 +1136,7 @@ namespace UI::Markdown
                     const i32 top = rowTop + (firstOfLine ? state.Type.Em(Look::SpaceBefore(state, index)) : 0);
                     const i32 bottom = TextCore::RowTop(block, (i64)i + 1);
                     const i32 inset = left + Look::Inset(state, line, line.Depth);
-                    const Rect32 text = TextCore::LineRect(block, i);
+                    const Physical::Rect text = TextCore::LineRect(block, i);
 
                     if (line.Kind == CoreKind::FenceOpen) panel.Language = Look::LanguageOf(layout.Text, line);
                     if (IsCode(line))
@@ -1214,8 +1214,9 @@ namespace UI::Markdown
                     const u32 index = LineAt(state.Doc, block.Layout->LineAt(i).Start);
                     if (Look::DrawnAt(state, index)) continue;
                     const Line& line = state.Doc.Lines.Data[index];
-                    const Rect32 row = TextCore::LineRect(block, i);
-                    const Rect32 rect = { block.Content.Left + Look::Inset(state, line, line.Depth) + 1, row.Top, block.Content.Right - 1, row.Bottom };
+                    const Physical::Rect row = TextCore::LineRect(block, i);
+                    const i32 border = ToPhysical(1);
+                    const Physical::Rect rect = { block.Content.Left + Look::Inset(state, line, line.Depth) + border, row.Top, block.Content.Right - border, row.Bottom };
                     for (u32 band = 0; band < bands.Count; ++band)
                         if (bands.Data[band].LineIndex == index) Renderer::FillRect(rect, bands.Data[band].Fill);
                 }
@@ -1281,7 +1282,7 @@ namespace UI::Markdown
                 return (bool)first;
             }
 
-            Opt<u32> At(State* state, const TextCore::Block& block, Point32 point)
+            Opt<u32> At(State* state, const TextCore::Block& block, Physical::Point point)
             {
                 const Opt<u32> offset = TextCore::OffsetAtPoint(block, point, true);
                 if (!offset) return {};
@@ -1294,7 +1295,7 @@ namespace UI::Markdown
                     point = { point.X + (i32)roundf(block.ScrollX), point.Y + (i32)roundf(block.ScrollY) };
                     if (!embed->IsTable)
                     {
-                        Rect32 rect = TextCore::LineRect(block, row);
+                        Physical::Rect rect = TextCore::LineRect(block, row);
                         rect.Right = rect.Left + embed->Widths[0];
                         if (!PointInRect(point, rect)) return {};
                         const Embeds::Picture picture = Embeds::PictureOn(*state, state->Text(), line);
@@ -1409,8 +1410,8 @@ namespace UI::Markdown
         void BuildCopyButtons(const Element& element, Result::Data* data, bool disabled)
         {
             State* state = data->View;
-            const Rect32 content = element.Geometry.ContentRect;
-            Rect32 view = Internal::VisibleClipRect(&element);
+            const Physical::Rect content = element.Geometry.ContentRect;
+            Physical::Rect view = Internal::VisibleClipRect(&element);
             const i32 reach = view.Bottom - view.Top;
             view.Top -= reach;
             view.Bottom += reach;
@@ -1421,12 +1422,12 @@ namespace UI::Markdown
             u32 first = 0;
             u32 end = 0;
             if (block.Layout) TextCore::VisibleLines(block, &first, &end);
-            const Rect32 padding = element.Geometry.PaddingRect;
-            const u16 inset = Sp(c_codeHeaderPadding);
+            const Physical::Rect padding = element.Geometry.PaddingRect;
+            const u16 inset = ToPhysical(Sp(c_codeHeaderPadding));
             i32 bottom = 0;
             u32 gaps = 0;
-            BeginContainer(S("__copy_buttons"), ElementOptions{}.Column().Position(Position::Absolute)
-                .Inset(Inset(0, padding.Right - content.Right + inset, InsetAuto, InsetAuto)));
+            Element& buttons = BeginContainer(S("__copy_buttons"), ElementOptions{}.Column().Position(Position::Absolute));
+            buttons.Layout.Inset = Physical::Inset(0, padding.Right - content.Right + inset, InsetAuto, InsetAuto);
             for (u32 row = first; row < end; ++row)
             {
                 const u32 index = LineAt(state->Doc, block.Layout->LineAt(row).Start);
@@ -1440,7 +1441,7 @@ namespace UI::Markdown
                 while (bottom < top)
                 {
                     const u16 gap = (u16)min(top - bottom, INT16_MAX);
-                    MakeElement(KeyedID(S("__gap"), gaps++), ElementOptions{}.Height(SizePixels(gap)).FlexShrink(0));
+                    MakeElement(KeyedID(S("__gap"), gaps++), ElementOptions{}.Height(SizePhysical(gap)).FlexShrink(0));
                     bottom += gap;
                 }
                 bottom += state->Type.CodeHeader - inset * 2;
@@ -1459,10 +1460,10 @@ namespace UI::Markdown
             EndContainer();
         }
 
-        Size32 MeasureMarkdown(LayoutNode* node, Constraints constraints)
+        Physical::Size MeasureMarkdown(LayoutNode* node, Constraints constraints)
         {
             Result::Data& data = AsElement(node)->DataAs<Result>();
-            const Size32 size = Internal::MeasureTextBlock(node, &data.Text, {}, constraints);
+            const Physical::Size size = Internal::MeasureTextBlock(node, &data.Text, {}, constraints);
             data.View->ReaderLineHeight = (f32)data.Text.Metrics.LineBox.Height;
             data.View->ReaderAlign = data.Text.Align;
             data.View->LayoutVersion = data.View->ContentVersion;
@@ -1473,8 +1474,8 @@ namespace UI::Markdown
         {
             DefaultRenderBackground(element);
             Result::Data& data = element->DataAs<Result>();
-            const Rect32 content = element->Geometry.ContentRect;
-            const Rect32 clip = Internal::VisibleClipRect(element);
+            const Physical::Rect content = element->Geometry.ContentRect;
+            const Physical::Rect clip = Internal::VisibleClipRect(element);
             const TextCore::Block block = Internal::PlaceTextBlock(&data.Text, {}, content, &clip);
             if (!block.Layout) return;
             data.LineCount = block.LineCount;
@@ -1499,12 +1500,12 @@ namespace UI::Markdown
         {
             State* state = data->View;
             state->Hovered = {};
-            const Rect32 content = element.Geometry.ContentRect;
+            const Physical::Rect content = element.Geometry.ContentRect;
             const bool pointer = (result.Flags & (LeftPressed | LeftDragging | LeftClicked | LeftDoubleClicked | LeftTripleClicked)) != 0;
             if (content.Right <= content.Left || content.Bottom <= content.Top || (!element.State.IsHot && !pointer)) return {};
             const TextCore::Block block = Internal::PlaceTextBlock(&data->Text, {}, content);
             if (!block.Layout) return {};
-            const Point32 mouse = GetMousePositionInScrollSpace(&element);
+            const Physical::Point mouse = GetMousePositionInScrollSpace(&element);
             state->Hovered = Links::At(state, block, mouse);
             return Internal::ApplyLinkedTextPointer(element, &state->Press, &state->Selection, result, &data->Text, block, mouse, state->Hovered);
         }
@@ -1745,8 +1746,8 @@ namespace UI::Markdown
             void RevealPos(State* state, W::Pos pos, ScrollAlignment alignment = ScrollAlignment::Nearest)
             {
                 if (state->W.ViewportHeight <= 0.0f || !state->W.Doc.Layouts.Count) return;
-                const Rect32 origin = { 0, 0, (i32)max(1.0f, state->W.ViewportWidth), (i32)max(1.0f, state->W.ViewportHeight) };
-                const Rect32 rect = W::CaretRect(&state->W.Doc, pos, state->Type, origin, 0.0f);
+                const Physical::Rect origin = { 0, 0, (i32)max(1.0f, state->W.ViewportWidth), (i32)max(1.0f, state->W.ViewportHeight) };
+                const Physical::Rect rect = W::CaretRect(&state->W.Doc, pos, state->Type, origin, 0.0f);
                 const f32 next = Internal::RevealScrollOffset(ScrollPixels(*state), (f32)rect.Top, (f32)rect.Bottom,
                     max(state->W.ViewportHeight, state->Type.LineHeight()), alignment);
                 SnapScroll(state, next);
@@ -1757,12 +1758,12 @@ namespace UI::Markdown
                 RevealPos(state, state->W.Doc.Sel.Focus, alignment);
             }
 
-            Rect32 WindowCaretRect(State* state)
+            Physical::Rect WindowCaretRect(State* state)
             {
                 const Element* canvas = GetElement(state->W.Canvas);
                 if (!canvas) return {};
-                const Rect32 content = canvas->Geometry.ContentRect;
-                const Rect32 local = W::CaretRect(&state->W.Doc, state->W.Doc.Sel.Focus, state->Type, content, ScrollPixels(*state));
+                const Physical::Rect content = canvas->Geometry.ContentRect;
+                const Physical::Rect local = W::CaretRect(&state->W.Doc, state->W.Doc.Sel.Focus, state->Type, content, ScrollPixels(*state));
                 return Internal::WindowRect(canvas, local);
             }
 
@@ -1811,14 +1812,14 @@ namespace UI::Markdown
                 RequestNextFrame(FrameReason::Input);
             }
 
-            Size32 MeasureCanvas(LayoutNode* node, Constraints constraints)
+            Physical::Size MeasureCanvas(LayoutNode* node, Constraints constraints)
             {
                 WysiwygCanvasResult::Data& data = AsElement(node)->DataAs<WysiwygCanvasResult>();
                 State* state = data.View;
                 const f32 width = constraints.MaxWidth < SizeUnbounded
                     ? (f32)max(1u, constraints.MaxWidth)
-                    : (state->W.ViewportWidth > 0.0f ? state->W.ViewportWidth : 400.0f);
-                const f32 vpH = state->W.ViewportHeight > 0.0f ? state->W.ViewportHeight : 400.0f;
+                    : (state->W.ViewportWidth > 0.0f ? state->W.ViewportWidth : ToPhysical(400.0f));
+                const f32 vpH = state->W.ViewportHeight > 0.0f ? state->W.ViewportHeight : ToPhysical(400.0f);
                 LayoutCanvas(state, width, vpH);
                 const u32 minH = (u32)max(1, (i32)ceilf(max(state->W.Doc.TotalHeight, state->Type.LineHeight())));
                 const u32 h = constraints.MinHeight > 0 ? max(minH, constraints.MinHeight) : minH;
@@ -1831,9 +1832,9 @@ namespace UI::Markdown
                 DefaultRenderBackground(element);
                 WysiwygCanvasResult::Data& data = element->DataAs<WysiwygCanvasResult>();
                 State* state = data.View;
-                const Rect32 content = element->Geometry.ContentRect;
+                const Physical::Rect content = element->Geometry.ContentRect;
                 if (content.Right <= content.Left || content.Bottom <= content.Top) return;
-                const Rect32 clip = Internal::VisibleClipRect(element);
+                const Physical::Rect clip = Internal::VisibleClipRect(element);
                 const f32 w = (f32)(content.Right - content.Left);
                 const f32 h = (f32)(content.Bottom - content.Top);
                 LayoutCanvas(state, w, h);
@@ -1875,14 +1876,14 @@ namespace UI::Markdown
             void BuildCodeOverlays(State* state, const Element& canvas, bool disabled)
             {
                 if (!state->Type.CodeHeader) return;
-                const Rect32 content = canvas.Geometry.ContentRect;
-                const Rect32 padding = canvas.Geometry.PaddingRect;
+                const Physical::Rect content = canvas.Geometry.ContentRect;
+                const Physical::Rect padding = canvas.Geometry.PaddingRect;
                 if (content.Right <= content.Left || content.Bottom <= content.Top) return;
 
                 const W::Doc& doc = state->W.Doc;
                 const u32 count = min(doc.Blocks.Count, doc.Layouts.Count);
                 if (!count) return;
-                const u16 pad = Sp(c_codeHeaderPadding);
+                const u16 pad = ToPhysical(Sp(c_codeHeaderPadding));
                 const i32 headerH = (i32)state->Type.CodeHeader;
                 const f32 scrollY = ScrollPixels(*state);
                 const f32 viewH = (f32)(padding.Bottom - padding.Top);
@@ -1905,10 +1906,9 @@ namespace UI::Markdown
                     const i32 right = content.Right - padding.Left;
                     if (right <= left + headerH) continue;
 
-                    BeginContainer(KeyedID(S("__w_code_hdr"), b.Id), ElementOptions{}.Row().AlignItems(AlignItems::Center).JustifyContent(JustifyContent::SpaceBetween)
-                        .Position(Position::Absolute)
-                        .Inset(Inset(top, (padding.Right - padding.Left) - right + pad, InsetAuto, left + state->Type.Em(Style::CodePadding)))
-                        .Height(SizePixels((u16)max(1, headerH))));
+                    Element& header = BeginContainer(KeyedID(S("__w_code_hdr"), b.Id), ElementOptions{}.Row().AlignItems(AlignItems::Center)
+                        .JustifyContent(JustifyContent::SpaceBetween).Position(Position::Absolute).Height(SizePhysical((u32)max(1, headerH))));
+                    header.Layout.Inset = Physical::Inset(top, (padding.Right - padding.Left) - right + pad, InsetAuto, left + state->Type.Em(Style::CodePadding));
 
                     const bool editable = !disabled && doc.Sel.Focus.Block == i;
                     const bool renamed = editable && BuildLanguageField(state, b);
@@ -1955,10 +1955,10 @@ namespace UI::Markdown
             {
                 WysiwygForm& form = state->W.Form;
                 if (!form.Popup) return;
-                if (!form.Anchor) form.Anchor = WindowCaretRect(state);
+                if (!form.Anchor) form.Anchor = ToLogical(WindowCaretRect(state));
 
                 const bool link = form.Kind == FormKind::Link;
-                const ElementID panel = Popover::Begin(link ? S("__w_link_popover") : S("__w_image_popover"), form.Popup, *form.Anchor,
+                const ElementID panel = Popover::Begin(link ? S("__w_link_popover") : S("__w_image_popover"), form.Popup, ToPhysical(*form.Anchor),
                     Popover::Options{}.Width(SizePixels(Sp(280)))).ID;
                 if (Popover::AcceptsContent(form.Popup))
                 {
@@ -1993,13 +1993,13 @@ namespace UI::Markdown
                 state->W.ClickedLink = nullptr;
                 state->W.ClickedImage = nullptr;
 
-                const Rect32 content = canvas.Geometry.ContentRect;
+                const Physical::Rect content = canvas.Geometry.ContentRect;
                 if (content.Right <= content.Left || content.Bottom <= content.Top) return;
 
                 const bool pointer = (res.Flags & (LeftPressed | LeftDragging | LeftClicked | LeftDoubleClicked | LeftTripleClicked)) != 0;
                 if (!canvas.State.IsHot && !pointer) return;
 
-                const Point32 mouse = GetMousePositionInScrollSpace(&canvas);
+                const Physical::Point mouse = GetMousePositionInScrollSpace(&canvas);
                 const W::HitResult hit = W::HitTest(&state->W.Doc, mouse, state->Type, content, ScrollPixels(*state));
 
                 state->W.HoveredLink = hit.LinkUrl;
@@ -2160,6 +2160,12 @@ namespace UI::Markdown
                 const bool disabled = options.Behavior.Disabled.Or(false);
                 state->CopyMarkdown = options._CopyMarkdown;
 
+                const f32 scaleChange = Internal::TakeScaleChange(&state->W.Scale);
+                ScrollCore::Rescale(&state->W.ScrollY, scaleChange);
+                if (scaleChange != 1.0f) W::RescaleLayout(&state->W.Doc, scaleChange);
+                state->W.ViewportWidth *= scaleChange;
+                state->W.ViewportHeight *= scaleChange;
+
                 const ElementOptions defaults = (options._Bare ? ElementOptions{} : Chrome::FieldFrame())
                     .Row().Width(SizeFill()).Height(SizeFill()).LineHeight(1.5f)
                     .Overflow(Overflow::Hidden)
@@ -2196,7 +2202,7 @@ namespace UI::Markdown
                 canvas.Measure = MeasureCanvas;
                 state->W.Canvas = canvas.ID;
 
-                const Rect32 content = canvas.Geometry.ContentRect;
+                const Physical::Rect content = canvas.Geometry.ContentRect;
                 const f32 vpW = (f32)max(0, content.Right - content.Left);
                 const f32 vpH = (f32)max(0, content.Bottom - content.Top);
                 if (vpW > 0.0f) state->W.ViewportWidth = vpW;
@@ -2368,7 +2374,7 @@ namespace UI::Markdown
             }
             else if (!state->ReaderLaidOut) return {};
             const TextCore::Layout* layout = TextCore::GetLayout(state->Display);
-            const Rect32 content = element->Geometry.ContentRect;
+            const Physical::Rect content = element->Geometry.ContentRect;
             if (!layout || !layout->LineCount || content.Right <= content.Left || content.Bottom <= content.Top) return {};
             return TextCore::PlaceBlock(layout, content, state->ReaderLineHeight, state->ReaderAlign);
         }
@@ -2379,7 +2385,7 @@ namespace UI::Markdown
             const Element* element = GetElement(state->Reader);
             const TextCore::Block block = ReaderBlock(state, element);
             if (!block.Layout) return false;
-            const Rect32 rect = TextCore::CaretRect(block, min(offset, block.Layout->TextLength));
+            const Physical::Rect rect = TextCore::CaretRect(block, min(offset, block.Layout->TextLength));
             if (!Internal::ScrollRectIntoView(element->ID, rect, alignment)) return false;
             RequestNextFrame(FrameReason::Input);
             return true;
@@ -2390,18 +2396,18 @@ namespace UI::Markdown
             if (!state->Editor || !state->EditorContent || state->LayoutVersion != state->ContentVersion) return false;
             const TextEditor::ViewportInfo vp = TextEditor::Viewport(state->Editor);
             if (vp.ViewportHeight <= 0.0f) return false;
-            const Opt<Rect32> caret = TextEditor::CaretRect(state->Editor, min(offset, state->Length()));
+            const Opt<Physical::Rect> caret = TextEditor::CaretRect(state->Editor, min(offset, state->Length()));
             if (!caret) return false;
             if (vp.ContentHeight > vp.ViewportHeight)
             {
-                const Rect32 view = Internal::WindowRect(state->EditorContent, state->EditorContent->Geometry.ContentRect);
+                const Physical::Rect view = Internal::WindowRect(state->EditorContent, state->EditorContent->Geometry.ContentRect);
                 const f32 top = vp.ScrollY + (f32)(caret->Top - view.Top);
                 const f32 bottom = vp.ScrollY + (f32)(caret->Bottom - view.Top);
                 TextEditor::SetScrollY(state->Editor,
                     Internal::RevealScrollOffset(vp.ScrollY, top, bottom, vp.ViewportHeight, alignment));
                 return true;
             }
-            const Rect32 rect = TransformRect(*caret, state->EditorContent->Geometry.CumulativeScrollTransform);
+            const Physical::Rect rect = TransformRect(*caret, state->EditorContent->Geometry.CumulativeScrollTransform);
             if (!Internal::ScrollRectIntoView(state->EditorContent->ID, rect, alignment)) return false;
             RequestNextFrame(FrameReason::Input);
             return true;
@@ -2576,7 +2582,7 @@ namespace UI::Markdown
         RequestNextFrame(FrameReason::Layout);
     }
 
-    Opt<Rect32> OffsetRect(const State* state, u32 offset)
+    Opt<Physical::Rect> OffsetRect(const State* state, u32 offset)
     {
         S_FAIL_IF(!state);
         if (state->IsWysiwyg())
@@ -2584,7 +2590,7 @@ namespace UI::Markdown
             const Element* canvas = GetElement(state->W.Canvas);
             if (!canvas) return {};
             const W::Pos pos = W::OffsetToPos(state->W.Doc, offset);
-            const Rect32 local = W::CaretRect(const_cast<W::Doc*>(&state->W.Doc), pos, state->Type, canvas->Geometry.ContentRect, WysiwygView::ScrollPixels(*state));
+            const Physical::Rect local = W::CaretRect(const_cast<W::Doc*>(&state->W.Doc), pos, state->Type, canvas->Geometry.ContentRect, WysiwygView::ScrollPixels(*state));
             return Internal::WindowRect(canvas, local);
         }
         if (offset > state->Length() || state->LayoutVersion != state->ContentVersion) return {};
@@ -2649,10 +2655,10 @@ namespace UI::Markdown
 
     u32 ReaderLength(const State* state) { return state->Length(); }
 
-    u32 ReaderOffsetAt(State* state, Point32 point)
+    u32 ReaderOffsetAt(State* state, Physical::Point point)
     {
         Element* element = ReaderElement(state);
-        const Rect32 content = element->Geometry.ContentRect;
+        const Physical::Rect content = element->Geometry.ContentRect;
         point = TransformPoint(point, element->Geometry.CumulativeScrollTransform);
         if (point.Y < content.Top) return 0;
         if (point.Y >= content.Bottom) return state->Length();

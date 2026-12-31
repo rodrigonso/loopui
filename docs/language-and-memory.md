@@ -63,11 +63,27 @@ Keep app state in the app, keyed by your model's ids, not on UI elements.
 
 `loopui/loopui.h` includes no OS headers. Include them yourself where you need them.
 
+## Geometry
+
+`loopui/core/types/basictypes.h` has every point, size and rectangle type. The namespace says which pixels it counts:
+
+| Namespace | Counts | Types |
+|---|---|---|
+| `Logical` | Design pixels, the same at every display scale | `Point`, `Size`, `Rect`, `Edges`, `Corners`, `Inset` |
+| `Physical` | Device pixels | The same, plus `RectF`, `Offset` and `Transform` |
+
+- **Convert only with `ToPhysical` and `ToLogical`.** They are the one place a design value is rounded. Mixing
+  the two kinds of edges, corners, insets or rectangles doesn't compile.
+- Name a plain number after its unit if the type can't say it and the context doesn't.
+- `RoundToPixel` is for positions computed in physical pixels, such as a slider's thumb.
+
+See [Logical and physical pixels](ui.md#logical-and-physical-pixels) for where each is used.
+
 ## Naming
 
 | Kind | Convention | Examples |
 |---|---|---|
-| Types | `S` prefix | `SString`, `SArray<T>`, `SLock` |
+| Types | `S` prefix, except [geometry](#geometry) | `SString`, `SArray<T>`, `SLock` |
 | Operations on a type | `SType_Verb` | `SStr_Length`, `SArray_Push` |
 | Standalone operations | `SVerb` | `SLockAcquire`, `SAtomicLoad` |
 | Macros | `S_` prefix | `S_FAIL_IF`, `S_FORCEINLINE` |

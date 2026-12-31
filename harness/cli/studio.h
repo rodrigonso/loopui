@@ -91,11 +91,12 @@ namespace Harness::Cli::Studio
                 if (UI::Popover::IsOpen(Flyout)) UI::Popover::Reset(Flyout);
                 return;
             }
-            const Size32 window = UI::GetWindowSize();
-            const i32 x = side == UI::Sheet::Side::Left ? Rim() : (i32)window.Width - Rim() - width;
-            const u16 height = (u16)max(1, (i32)window.Height - top - bottom);
-            UI::Popover::Begin(S("panel_flyout"), Flyout, Rect32{ x, top, x + width, top },
-                UI::Popover::Options{}.Width(UI::SizePixels(width)).Height(UI::SizePixels(height))
+            const Physical::Size window = UI::GetWindowPixels();
+            const i32 rim = UI::ToPhysical(Rim()), extent = UI::ToPhysical(width), y = UI::ToPhysical(top);
+            const i32 x = side == UI::Sheet::Side::Left ? rim : (i32)window.Width - rim - extent;
+            const u32 height = (u32)max(1, (i32)window.Height - y - UI::ToPhysical(bottom));
+            UI::Popover::Begin(S("panel_flyout"), Flyout, Physical::Rect{ x, y, x + extent, y },
+                UI::Popover::Options{}.Width(UI::SizePixels(width)).Height(UI::SizePhysical(height))
                     .AnchorGap(0).Padding(UI::Padding(UI::Sp(8), 0)));
             if (UI::Popover::AcceptsContent(Flyout)) build();
             UI::Popover::End(Flyout);

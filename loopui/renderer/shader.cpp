@@ -96,7 +96,7 @@ namespace Renderer
         return { node, g_frameState->FrameCounter, animated };
     }
 
-    Size32 ShaderSurface::FitSize(f32 width, f32 height, u32 limit, ShaderOutput& output)
+    Physical::Size ShaderSurface::FitSize(f32 width, f32 height, u32 limit, ShaderOutput& output)
     {
         constexpr u64 maxBytes = 128 * 1024 * 1024;
         const auto surfaceAt = [&](f32 scale)
@@ -210,7 +210,7 @@ namespace Renderer
             return nullptr;
         }
 
-        ShaderSurface* AcquireSurface(Size32 size, ShaderFormat format)
+        ShaderSurface* AcquireSurface(Physical::Size size, ShaderFormat format)
         {
             if (!g_surfaces.Arena) g_surfaces = SArray_Make<ShaderSurface*>(g_frameState->PermanentArena, 4);
             ShaderSurface* available = nullptr;
@@ -289,8 +289,8 @@ namespace Renderer
                 const f32 dpi = g_frameState->DpiScale;
                 const LoopUIShaderUniforms uniforms = {
                     width, height,
-                    (context.PointerX * dpi - quad.PosX) * (width / quad.SizeW),
-                    (context.PointerY * dpi - quad.PosY) * (height / quad.SizeH),
+                    (context.PointerX - quad.PosX) * (width / quad.SizeW),
+                    (context.PointerY - quad.PosY) * (height / quad.SizeH),
                     context.Time, context.Delta, dpi * Output.Scale, context.Hover
                 };
                 auto& slots = g_frameState->DrawList.ShaderSlots;
@@ -418,7 +418,7 @@ namespace Renderer
             SArray_Push(&dl.Instances, quad);
         }
 
-        void PrepareBackdropQuad(DrawInstance& quad, Size32 extent, const Step& step)
+        void PrepareBackdropQuad(DrawInstance& quad, Physical::Size extent, const Step& step)
         {
             const auto frame = g_frameState->CurrentFrameSize;
             const auto capture = step.Pass.Output->Size;
@@ -436,19 +436,19 @@ namespace Renderer
             bounds[3] = (fminf(ceilf(quad.PosY + quad.SizeH), (f32)frame.Height) - 0.5f) / extent.Height;
         }
 
-        void DrawSurface(Shader shader, Rect32 rect, const ShaderContext& context, bool backdrop, Internal::BackdropScope* scope = nullptr)
+        void DrawSurface(Shader shader, Physical::Rect rect, const ShaderContext& context, bool backdrop, Internal::BackdropScope* scope = nullptr)
         {
-            const Rect32f destination = { (f32)rect.Left, (f32)rect.Top, (f32)rect.Right, (f32)rect.Bottom };
+            const Physical::RectF destination = { (f32)rect.Left, (f32)rect.Top, (f32)rect.Right, (f32)rect.Bottom };
             DrawInstance quad = {};
             if (!PrepareSurfaceQuad(quad, destination, Color(255, 255, 255), backdrop && ShouldSnapToPixelGrid())) return;
             RecordShader(shader, quad, context, nullptr, backdrop, scope);
         }
     }
 
-    void DrawShader(Shader shader, Rect32 rect, const ShaderContext& context) { DrawSurface(shader, rect, context, false); }
-    void DrawBackdropShader(Shader shader, Rect32 rect, const ShaderContext& context) { DrawSurface(shader, rect, context, true); }
+    void DrawShader(Shader shader, Physical::Rect rect, const ShaderContext& context) { DrawSurface(shader, rect, context, false); }
+    void DrawBackdropShader(Shader shader, Physical::Rect rect, const ShaderContext& context) { DrawSurface(shader, rect, context, true); }
 
-    void Internal::DrawScopedBackdrop(Shader shader, Rect32 rect, const ShaderContext& context, BackdropScope* scope)
+    void Internal::DrawScopedBackdrop(Shader shader, Physical::Rect rect, const ShaderContext& context, BackdropScope* scope)
     {
         DrawSurface(shader, rect, context, true, scope);
     }
@@ -457,7 +457,7 @@ namespace Renderer
         Internal::BackdropScope* scope)
     {
         S_FAIL_IF(!shader || !g_frameState->Recording || shader.Frame != g_frameState->FrameCounter, S("Shader must be built in the current frame"));
-        const Size32 extent = backdrop ? Backend::BackdropSize() : Size32{};
+        const Physical::Size extent = backdrop ? Backend::BackdropSize() : Physical::Size{};
         if (backdrop && !extent.Width) return;
         Plan plan(quad, image, backdrop);
         Internal::GlyphContrast contrast = {};
@@ -480,7 +480,7 @@ namespace Renderer
         output.TexY = quad.PosY;
         output.TexW = quad.SizeW;
         output.TexH = quad.SizeH;
-        PhysicalCornerRadii(output.CornerRadii, context.CornerRadii, quad.SizeW, quad.SizeH);
+        ClampCornerRadii(output.CornerRadii, context.CornerRadii, quad.SizeW, quad.SizeH);
         u32 textureLimit = 0;
         for (u32 i = 0; i < plan.Steps.Count; ++i)
         {
@@ -490,7 +490,7 @@ namespace Renderer
                 if (!textureLimit) textureLimit = Backend::MaxImageTextureDimension();
                 if (step->Output.Format == ShaderFormat::RGB10A2 && !g_frameState->SupportsRGB10A2)
                     step->Output.Format = ShaderFormat::RGBA16Float;
-                const auto size = step->Pass.Feedback ? Size32{ 1, 1 } : ShaderSurface::FitSize(quad.SizeW, quad.SizeH, textureLimit, step->Output);
+                const auto size = step->Pass.Feedback ? Physical::Size{ 1, 1 } : ShaderSurface::FitSize(quad.SizeW, quad.SizeH, textureLimit, step->Output);
                 step->Pass.Output = AcquireSurface(size, step->Output.Format);
             }
             auto instance = step->Node ? output : quad;

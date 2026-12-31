@@ -64,6 +64,7 @@ namespace UI::ListCore
 
     using RowMetricsResolver = RowMetrics (*)(i64 rowIndex, void* context);
     using RowKeyResolver = u64 (*)(i64 rowIndex, void* context);
+    f32 PixelExtent(f32 logical);
     f32 MeasureRow(const RowMetrics& metrics, f32 dividerThickness);
 
     struct Params
@@ -170,7 +171,7 @@ namespace UI::ListCore
     constexpr u16 StickyShadowWidthDesign = 6;
 
     f32 StickyShadowFade(f32 scrollPx);
-    void DrawStickyShadow(Rect32 rect, f32 fade, f32 angleDegrees);
+    void DrawStickyShadow(Physical::Rect rect, f32 fade, f32 angleDegrees);
     void ApplyHorizontalScroll(Element* element, f32 scrollX);
     Color CompositeOver(Color base, Color overlay);
     Color OpaqueRowColor(Color outerBackground, bool alternatingRows, i64 rowIndex);

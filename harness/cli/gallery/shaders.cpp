@@ -49,8 +49,8 @@ namespace Harness::Cli::GalleryApp
 
         struct Playground
         {
-            Point32 Offset = {};
-            Point32 DragStart = {};
+            Physical::Point Offset = {};
+            Physical::Point DragStart = {};
             i32 Background = 0;
             i32 Shape = 0;
             UI::MaterialVariant Variant = UI::MaterialVariant::Default;
@@ -120,9 +120,9 @@ namespace Harness::Cli::GalleryApp
                 .SetCursor(cursor);
         }
 
-        UI::ElementOptions Cover(Point32 offset = {})
+        UI::ElementOptions Cover()
         {
-            return UI::ElementOptions{}.Position(UI::Position::Absolute).Inset(UI::Inset(offset.Y, -offset.X, -offset.Y, offset.X));
+            return UI::ElementOptions{}.Position(UI::Position::Absolute).Inset(UI::Inset(0));
         }
 
         void BeginSliders(const SChar* id = S("adjustments"))
@@ -279,12 +279,14 @@ namespace Harness::Cli::GalleryApp
                 preview.Offset.X = preview.DragStart.X + drag.Position.X - drag.PressPosition.X;
                 preview.Offset.Y = preview.DragStart.Y + drag.Position.Y - drag.PressPosition.Y;
             }
-            const i32 maxX = max(0, (rect.Right - rect.Left - width) / 2);
-            const i32 maxY = max(0, (rect.Bottom - rect.Top - height) / 2);
+            const i32 maxX = max(0, (rect.Right - rect.Left - UI::ToPhysical(width)) / 2);
+            const i32 maxY = max(0, (rect.Bottom - rect.Top - UI::ToPhysical(height)) / 2);
             preview.Offset.X = clamp(preview.Offset.X, -maxX, maxX);
             preview.Offset.Y = clamp(preview.Offset.Y, -maxY, maxY);
-            UI::BeginContainer(S("scene_position"), Cover(preview.Offset)
+            auto& position = UI::BeginContainer(S("scene_position"), Cover()
                 .AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center));
+            const Physical::Point offset = preview.Offset;
+            position.Layout.Inset = Physical::Inset(offset.Y, -offset.X, -offset.Y, offset.X);
             UI::BeginContainer(S("studio_card"), UI::ElementOptions{}.Width(UI::SizePixels(width))
                 .MaxWidth(UI::SizePercent(96)).Height(UI::SizePixels(height))
                 .FlexDirection(pill ? UI::FlexDirection::Row : UI::FlexDirection::Column).Gap(UI::Sp(8))

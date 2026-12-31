@@ -33,27 +33,32 @@ namespace UI::SplitView
     {
         UI::Internal::StatePool<State> g_statePool("UI::SplitView::State");
 
-        f32 MainExtent(Rect32 rect, bool vertical) { return (f32)(vertical ? rect.Bottom - rect.Top : rect.Right - rect.Left); }
+        f32 MainExtent(Physical::Rect rect, bool vertical) { return (f32)(vertical ? rect.Bottom - rect.Top : rect.Right - rect.Left); }
+
+        f32 AvailableIn(const Element& root, bool vertical)
+        {
+            return ToLogical(max(0.0f, MainExtent(root.Geometry.ContentRect, vertical) - (f32)ToPhysical(DividerThickness())));
+        }
+
+        i32 PixelPosition(f32 position) { return (i32)RoundToPixel(ToPhysical(position)); }
 
         f32 ClampPosition(const State* state, f32 position)
         {
             const f32 upper = max(state->MinFirst, state->Available - state->MinSecond);
             position = max(state->MinFirst, min(position, upper));
             position = max(0.0f, min(position, state->Available));
-            return floorf(position + 0.5f);
+            return ToLogical(PixelPosition(position));
         }
 
         u16 HitThickness() { return max(Sp(Theme::Spacing::M), DividerThickness()); }
 
-        Inset HandleOffset(const State* state, f32 position)
+        Physical::Inset HandleOffset(const State* state, f32 position)
         {
-            const f32 gap = (f32)DividerThickness();
-            const f32 hit = (f32)HitThickness();
-            const f32 extent = state->Available + gap;
-            f32 offset = position + (gap - hit) * 0.5f;
-            offset = max(0.0f, min(offset, extent - hit));
-            const u16 value = (u16)(offset + 0.5f);
-            return state->Vertical ? Inset(value, InsetAuto, InsetAuto, 0) : Inset(0, InsetAuto, InsetAuto, value);
+            const i32 gap = ToPhysical(DividerThickness());
+            const i32 hit = ToPhysical(HitThickness());
+            const i32 extent = PixelPosition(state->Available) + gap;
+            const i32 offset = max(0, min(PixelPosition(position) - (hit - gap) / 2, extent - hit));
+            return state->Vertical ? Physical::Inset{ offset, InsetAuto, InsetAuto, 0 } : Physical::Inset{ 0, InsetAuto, InsetAuto, offset };
         }
 
         void RenderHandle(Element* handle)
@@ -63,21 +68,21 @@ namespace UI::SplitView
             const Element* first = FirstChildOf(root);
             if (!first || first == handle) return;
 
-            const f32 thin = (f32)DividerThickness();
-            const f32 available = max(0.0f, MainExtent(root->Geometry.ContentRect, data.Vertical) - thin);
+            const f32 thin = (f32)ToPhysical(DividerThickness());
+            const f32 available = AvailableIn(*root, data.Vertical);
             if (available > 0.0f && available != root->DataAs<Result>().Available) UI::RequestNextFrame(UI::FrameReason::Layout);
 
             f32 t = max(handle->State.EngagedT(), handle->State.SampleFocusT());
             if (data.Dragging) t = 1.0f;
 
-            const f32 thickness = thin + (f32)Sp(Theme::Spacing::XXS) * t;
-            const Rect32 pane = first->Geometry.BorderRect;
-            const Rect32 strip = handle->Geometry.BorderRect;
+            const f32 thickness = thin + (f32)ToPhysical(Sp(Theme::Spacing::XXS)) * t;
+            const Physical::Rect pane = first->Geometry.BorderRect;
+            const Physical::Rect strip = handle->Geometry.BorderRect;
             const f32 seam = (data.Vertical ? (f32)pane.Bottom : (f32)pane.Right) + thin * 0.5f;
-            const i32 lead = (i32)floorf(seam - thickness * 0.5f + 0.5f);
-            const i32 trail = lead + (i32)(thickness + 0.5f);
+            const i32 lead = (i32)RoundToPixel(seam - thickness * 0.5f);
+            const i32 trail = lead + (i32)RoundToPixel(thickness);
 
-            Rect32 line = strip;
+            Physical::Rect line = strip;
             if (data.Vertical)
             {
                 line.Top = lead;
@@ -95,7 +100,6 @@ namespace UI::SplitView
         {
             ElementOptions options = ElementOptions{}
                                          .Position(Position::Absolute)
-                                         .Inset(HandleOffset(state, max(0.0f, state->Position)))
                                          .Clickable()
                                          .Draggable()
                                          .Hoverable()
@@ -120,12 +124,12 @@ namespace UI::SplitView
             const bool collapsed = state->CollapsedPane == (i8)pane;
             if (collapsed)
             {
-                *main = SizePixels(0);
-                *minimum = SizePixels(0);
+                *main = SizePhysical(0);
+                *minimum = SizePhysical(0);
                 return;
             }
-            *main = pane == 0 ? (state->Available > 0.0f ? SizePixels((u16)state->Position) : SizePercent((u16)(state->Fraction * 100.0f + 0.5f))) : SizeFill();
-            *minimum = SizePixels((u16)(pane == 0 ? state->MinFirst : state->MinSecond));
+            *main = pane == 0 ? (state->Available > 0.0f ? SizePhysical((u32)PixelPosition(state->Position)) : SizePercent((u16)(state->Fraction * 100.0f + 0.5f))) : SizeFill();
+            *minimum = SizePhysical((u32)PixelPosition(pane == 0 ? state->MinFirst : state->MinSecond));
         }
 
         void ApplyPaneLayout(LayoutSpec* layout, const State* state, u32 pane)
@@ -212,8 +216,8 @@ namespace UI::SplitView
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 5);
-        Json::ObjectSet(arena, &value, S("position"), Json::MakeNumber(data.Position));
-        Json::ObjectSet(arena, &value, S("available"), Json::MakeNumber(data.Available));
+        Json::ObjectSet(arena, &value, S("position"), CaptureLength(ToPhysical(data.Position)));
+        Json::ObjectSet(arena, &value, S("available"), CaptureLength(ToPhysical(data.Available)));
         Json::ObjectSet(arena, &value, S("collapsedPane"), data.CollapsedPane >= 0 ? Json::MakeNumber(data.CollapsedPane) : Json::MakeNull());
         Json::ObjectSet(arena, &value, S("vertical"), Json::MakeBool(data.Vertical));
         Json::ObjectSet(arena, &value, S("dragging"), Json::MakeBool(data.Dragging));
@@ -252,7 +256,7 @@ namespace UI::SplitView
         state->MinSecond = (f32)options._MinSecond;
         state->Step = (f32)(options._Step ? options._Step : Sp(Theme::Spacing::M));
 
-        const f32 available = max(0.0f, MainExtent(element.Geometry.ContentRect, vertical) - (f32)gap);
+        const f32 available = AvailableIn(element, vertical);
         if (available > 0.0f)
         {
             const bool resized = available != state->Available;
@@ -316,6 +320,7 @@ namespace UI::SplitView
         const bool resolved = state->Available > 0.0f && state->Position >= 0.0f;
 
         Element& handle = MakeElement<HandleResult>(S("__handle"), HandleOptions(state));
+        handle.Layout.Inset = HandleOffset(state, max(0.0f, state->Position));
         const ElementResult handleResult = ResultFromElement(&handle);
 
         f32 position = state->Position;
@@ -330,7 +335,7 @@ namespace UI::SplitView
         if (dragging)
         {
             const i32 delta = vertical ? drag.Position.Y - drag.PressPosition.Y : drag.Position.X - drag.PressPosition.X;
-            position = drag.DragStartValue + (f32)delta;
+            position = drag.DragStartValue + ToLogical(delta);
         }
         else if (ours && drag.Cancelled)
         {

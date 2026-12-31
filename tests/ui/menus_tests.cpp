@@ -161,7 +161,7 @@ namespace UiTests
         }
     };
 
-    static Point32 CenterOf(Automation::Engine* engine, const SChar* id)
+    static Physical::Point CenterOf(Automation::Engine* engine, const SChar* id)
     {
         const auto box = QueryBox(engine, id);
         return { box.X + box.Width / 2, box.Y + box.Height / 2 };
@@ -190,7 +190,7 @@ namespace UiTests
     struct TextEditorContextMenuApp
     {
         static inline UI::TextEditor::State* Editors[2] = {};
-        static inline Point32 Probe[2] = {};
+        static inline Physical::Point Probe[2] = {};
         static inline UI::DropdownMenu::State* Menu = nullptr;
 
         static void Initialize(SArena*, SArena*, const SChar*)
@@ -238,21 +238,13 @@ namespace UiTests
         Session* app = OpenFor<App>({ 800, 420 });
         auto* engine = app->Engine;
         DO(engine, "step 3");
-        auto color = [engine](u32 pane)
-        {
-            const auto point = App::Probe[pane];
-            SChar cmd[64];
-            SStr_Format(cmd, S("ink --at %d,%d"), point.X, point.Y);
-            return Json::AsString(Json::Get(Automation::Result(Do(engine, cmd, __LINE__)), S("color")));
-        };
-        SChar selected[16], background[16];
-        SStr_Copy(selected, color(0));
-        SStr_Copy(background, color(1));
-        CHECK(SStr_Compare(selected, background) != 0);
+        const auto color = [engine](u32 pane) { return InkAt(engine, App::Probe[pane].X, App::Probe[pane].Y); };
+        const Color selected = color(0), background = color(1);
+        CHECK(selected != background);
         DO(engine, "key --action nav.contextMenu --wait");
         DO(engine, "assert context cursorIndex == 0");
-        CHECK(!SStr_Compare(selected, color(0)));
-        CHECK(!SStr_Compare(background, color(1)));
+        CHECK(selected == color(0));
+        CHECK(background == color(1));
         DO(engine, "key escape --wait");
         DO(engine, "click left --button right --wait");
         DO(engine, "key arrow-down --wait");
@@ -260,22 +252,22 @@ namespace UiTests
         DO(engine, "assert __dm_content state.keyboardFocus == active");
         DO(engine, "assert left selectionStart == 0");
         DO(engine, "assert left selectionEnd == 13");
-        CHECK(!SStr_Compare(selected, color(0)));
+        CHECK(selected == color(0));
         DO(engine, "key arrow-right --wait");
         DO(engine, "assert copy");
-        CHECK(!SStr_Compare(selected, color(0)));
+        CHECK(selected == color(0));
         DO(engine, "key arrow-left --wait");
         DO(engine, "key escape --wait");
         DO(engine, "assert --in left --id __te_content state.keyboardFocus == active");
-        CHECK(!SStr_Compare(selected, color(0)));
+        CHECK(selected == color(0));
         DO(engine, "click right --button right --wait");
         DO(engine, "key arrow-down --wait");
         DO(engine, "assert context cursorIndex == 0");
-        CHECK(!SStr_Compare(background, color(0)));
-        CHECK(!SStr_Compare(selected, color(1)));
+        CHECK(background == color(0));
+        CHECK(selected == color(1));
         DO(engine, "key escape --wait");
-        CHECK(!SStr_Compare(selected, color(0)));
-        CHECK(!SStr_Compare(background, color(1)));
+        CHECK(selected == color(0));
+        CHECK(background == color(1));
         Close(app);
     }
 
@@ -299,7 +291,7 @@ namespace UiTests
             const auto edit = QueryBox(engine, S("edit"));
             const auto panel = QueryBox(engine, S("file_menu"));
             CHECK(bottom ? panel.Y + panel.Height <= file.Y : panel.Y >= file.Y + file.Height);
-            const Point32 crossing = { edit.X + 5, bottom ? edit.Y + 3 : edit.Y + edit.Height - 3 };
+            const Physical::Point crossing = { edit.X + 5, bottom ? edit.Y + 3 : edit.Y + edit.Height - 3 };
             Pointer(engine, S("move"), crossing);
             DO(engine, "assert bar openIndex == 0");
             Pointer(engine, S("move"), CenterOf(engine, bottom ? S("f_recent") : S("f_new")));
@@ -326,22 +318,22 @@ namespace UiTests
             auto* engine = app->Engine;
             DO(engine, "step 2");
             const auto area = QueryBox(engine, S("area"));
-            const Point32 anchor = { area.X + (left ? area.Width - 20 : 20), area.Y + 10 };
+            const Physical::Point anchor = { area.X + (left ? area.Width - 20 : 20), area.Y + 10 };
             Pointer(engine, S("move"), anchor);
             Pointer(engine, S("down"), anchor, S("right"));
             Pointer(engine, S("up"), anchor, S("right"));
             DO(engine, "step 2");
-            const Point32 first = CenterOf(engine, S("first"));
-            const Point32 second = CenterOf(engine, S("second"));
+            const Physical::Point first = CenterOf(engine, S("first"));
+            const Physical::Point second = CenterOf(engine, S("second"));
             Pointer(engine, S("move"), first);
             DO(engine, "step 1 --delta-us 74999");
             DO(engine, "assert one missing");
             DO(engine, "step 1 --delta-us 1");
             DO(engine, "assert one");
-            const Point32 child = CenterOf(engine, S("three"));
+            const Physical::Point child = CenterOf(engine, S("three"));
             CHECK(left ? child.X < first.X : child.X > first.X);
             const i32 direction = left ? -1 : 1;
-            const Point32 crossing = { first.X + direction * QueryBox(engine, S("first")).Width / 3, second.Y };
+            const Physical::Point crossing = { first.X + direction * QueryBox(engine, S("first")).Width / 3, second.Y };
             Pointer(engine, S("move"), crossing);
             DO(engine, "assert second state.hot == true");
             DO(engine, "assert context cursorIndex == 0");
@@ -423,12 +415,12 @@ namespace UiTests
     {
         Session* app = OpenMenuBarApp();
         Automation::Engine* engine = app->Engine;
-        const Point32 file = CenterOf(engine, S("file"));
+        const Physical::Point file = CenterOf(engine, S("file"));
         Pointer(engine, S("move"), file);
         Pointer(engine, S("down"), file);
         DO(engine, "step 2");
         DO(engine, "assert file_menu open == true");
-        const Point32 open = CenterOf(engine, S("f_open"));
+        const Physical::Point open = CenterOf(engine, S("f_open"));
         Pointer(engine, S("move"), open);
         Pointer(engine, S("up"), open);
         DO(engine, "step 2");
@@ -464,7 +456,7 @@ namespace UiTests
         Pointer(engine, S("down"), file);
         Pointer(engine, S("move"), CenterOf(engine, S("f_recent")));
         DO(engine, "step 20");
-        const Point32 two = CenterOf(engine, S("f_r2"));
+        const Physical::Point two = CenterOf(engine, S("f_r2"));
         Pointer(engine, S("move"), two);
         Pointer(engine, S("up"), two);
         DO(engine, "step 2");
@@ -478,7 +470,7 @@ namespace UiTests
         DO(engine, "assert file_menu open == false");
 
         CHECK(UI::Settings::SetRoundnessPercent(320));
-        const Point32 area = CenterOf(engine, S("area"));
+        const Physical::Point area = CenterOf(engine, S("area"));
         Pointer(engine, S("move"), area);
         Pointer(engine, S("down"), area, S("right"));
         Pointer(engine, S("up"), area, S("right"));
@@ -492,7 +484,7 @@ namespace UiTests
         DO(engine, "key escape --wait");
         Pointer(engine, S("down"), area, S("right"));
         DO(engine, "step 2");
-        const Point32 second = CenterOf(engine, S("c_two"));
+        const Physical::Point second = CenterOf(engine, S("c_two"));
         Pointer(engine, S("move"), second);
         Pointer(engine, S("up"), second, S("right"));
         DO(engine, "step 2");

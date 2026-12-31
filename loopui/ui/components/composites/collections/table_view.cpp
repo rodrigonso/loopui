@@ -308,7 +308,7 @@ namespace UI::TableView
         GridCore::BeginFrame(state->GridState, state->Core, GridCore::ParamsOf(params, options, opaqueBase), outer);
 
         state->_FrameParams = params;
-        if (state->_FrameParams.RowHeight <= 0.0f) state->_FrameParams.RowHeight = ControlMinHeight(options._Size).Value;
+        if (state->_FrameParams.RowHeight <= 0.0f) state->_FrameParams.RowHeight = ToLogical(ControlMinHeight(options._Size).Value);
         state->_FrameOuter = &outer;
         state->_FrameBodyStarted = false;
 

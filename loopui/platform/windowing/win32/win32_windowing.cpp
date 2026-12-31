@@ -319,15 +319,9 @@ namespace
         g_state->Metrics.Scale = Windowing::Internal::GetScaleFactor();
         SLockRelease(&g_state->MetricsLock);
     }
-
-    Point32 PhysicalToLogical(Point32 physical, f32 scale)
-    {
-        f32 inverse = 1.0f / scale;
-        return { (i32)((f32)physical.X * inverse), (i32)((f32)physical.Y * inverse) };
-    }
 }
 
-void Windowing::Internal::PostPointerMove(Point32 point) { g_state->Pointer.PostMove(Events(), point); }
+void Windowing::Internal::PostPointerMove(Physical::Point point) { g_state->Pointer.PostMove(Events(), point); }
 
 void Windowing::Initialize(SArena* permanentArena)
 {
@@ -671,8 +665,7 @@ namespace
                 if (pt.x >= clientRect.right - borderSize) return HTRIGHT;
             }
 
-            Point32 logicalPoint = PhysicalToLogical({ pt.x, pt.y }, Windowing::Internal::GetScaleFactor());
-            return g_state->IsDragPoint(logicalPoint) ? HTCAPTION : HTCLIENT;
+            return g_state->IsDragPoint({ pt.x, pt.y }) ? HTCAPTION : HTCLIENT;
         }
         case c_msgUpdateCursor:
         {
@@ -823,7 +816,7 @@ namespace
 
             RECT clientRect = {};
             ::GetClientRect(hwnd, &clientRect);
-            const Size32 size = { (u32)(clientRect.right - clientRect.left), (u32)(clientRect.bottom - clientRect.top) };
+            const Physical::Size size = { (u32)(clientRect.right - clientRect.left), (u32)(clientRect.bottom - clientRect.top) };
             Windowing::Internal::ResizeDirectManipulation(size.Width, size.Height);
 
             auto& metrics = g_state->Metrics;

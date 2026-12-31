@@ -95,7 +95,7 @@ namespace Harness::Cli::GalleryApp
                 {
                     const auto& padding = label.Layout.Padding;
                     const u32 target = min((u32)maxWidth, contentWidth + padding.Left + padding.Right);
-                    label.Layout.Width = UI::SizePixels((u16)roundf(Animation::To(&LabelWidth, (f32)target, c_labelMs)));
+                    label.Layout.Width = UI::SizePhysical((u32)roundf(Animation::To(&LabelWidth, (f32)target, c_labelMs)));
                 }
                 else LabelWidth = { .Kind = Decorative };
 
@@ -267,7 +267,7 @@ namespace Harness::Cli::GalleryApp
             path.MoveTo(x, y).LineTo(x + size, y + size * 0.42f).LineTo(x + size * 0.49f, y + size * 0.53f)
                 .LineTo(x + size * 0.34f, y + size).Close();
             Renderer::DrawPath(path.View(), Renderer::PathStyle{}.Fill(UI::Theme::GetColor(UI::Theme::ColorToken::Accent))
-                .Stroke(UI::Theme::GetColor(UI::Theme::ColorToken::AccentForeground), 1.5f)
+                .Stroke(UI::Theme::GetColor(UI::Theme::ColorToken::AccentForeground), UI::ToPhysical(1.5f))
                 .Join(Renderer::PathStrokeJoin::Round));
         }
 
@@ -291,7 +291,7 @@ namespace Harness::Cli::GalleryApp
                 const f32 pop = Animation::Progress(startUs, c_keyPopUs / 1000.0f, Decorative);
                 const f32 scale = (0.78f + 0.22f * pop) * PressScale(startUs + c_keyPopUs, 125.0f);
                 box->Style.Opacity = pop;
-                box->VisualTransform = { .TranslateY = (1.0f - scale) * UI::Sp(8), .ScaleX = scale, .ScaleY = scale };
+                box->VisualTransform = { .TranslateY = (1.0f - scale) * UI::ToPhysical(UI::Sp(8)), .ScaleX = scale, .ScaleY = scale };
                 startUs += 18000;
             };
             const auto* separator = Input::GetKeyChordSeparator();
@@ -312,29 +312,29 @@ namespace Harness::Cli::GalleryApp
         {
             auto& live = g->Live;
             const auto& action = live.Action;
-            const auto window = UI::GetWindowSize();
+            const auto window = UI::GetWindowPixels();
             const i32 w = (i32)window.Width, h = (i32)window.Height;
             const i32 gap = size * 7 / 10;
             const u16 pad = UI::Sp(8);
-            const i32 limit = UI::Sp(340);
+            const i32 limit = UI::ToPhysical(UI::Sp(340));
             const bool left = w - x < limit + gap && x > w / 2;
-            const bool above = y + gap + UI::Sp(48) > h;
-            const u16 maxWidth = (u16)clamp((left ? x : w - x) - gap - UI::Sp(4), 1, limit);
+            const bool above = y + gap + UI::ToPhysical(UI::Sp(48)) > h;
+            const u16 maxWidth = (u16)clamp((left ? x : w - x) - gap - UI::ToPhysical(UI::Sp(4)), 1, limit);
             UI::BeginFloatingLayer(UI::Layer::Debug);
             auto& label = UI::BeginContainer(S("agent_label"), UI::ElementOptions{}.Position(UI::Position::Absolute)
-                .Inset(UI::Inset(above ? UI::InsetAuto : y + gap, left ? w - x + gap : UI::InsetAuto,
-                    above ? h - y + gap : UI::InsetAuto, left ? UI::InsetAuto : x + gap))
                 .Row().AlignItems(UI::AlignItems::Center).Gap(UI::Sp(4)).Opacity(live.Presence.Value)
-                .Width(UI::SizeFit()).MaxWidth(UI::SizePixels(maxWidth)).Overflow(UI::Overflow::Hidden)
+                .Width(UI::SizeFit()).MaxWidth(UI::SizePhysical(maxWidth)).Overflow(UI::Overflow::Hidden)
                 .MinHeight(UI::SizePixels(UI::Sp(28))).TextWrap(UI::TextWrap::NoWrap)
                 .Padding(UI::Padding(UI::Sp(2), pad)).BorderRadius(UI::BorderRadius(UI::Theme::CornerRadius(8)))
                 .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Accent))
                 .FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::AccentForeground))
                 .FontSize(UI::Em(UI::Theme::Type::Caption)).FontWeight(Renderer::FontWeight::SemiBold));
+            label.Layout.Inset = Physical::Inset(above ? UI::InsetAuto : y + gap, left ? w - x + gap : UI::InsetAuto,
+                above ? h - y + gap : UI::InsetAuto, left ? UI::InsetAuto : x + gap);
             const f32 textOpacity = live.UpdateLabel(label, animate, maxWidth);
             label.VisualTransform.ScaleX = label.VisualTransform.ScaleY = 0.9f + 0.1f * live.Presence.Value;
             UI::Text(S("agent_status"), Label(live.Status), UI::TextOptions{}
-                .FlexShrink(0).MaxWidth(UI::SizePixels(max(1, (i32)maxWidth - 2 * pad)))
+                .FlexShrink(0).MaxWidth(UI::SizePhysical((u32)max(1, (i32)maxWidth - 2 * UI::ToPhysical(pad))))
                 .Opacity(textOpacity).TextOverflow(Renderer::TextOverflow::Ellipsis));
             if (Input::IsValidKey(action.Chord.Key)) BuildKeyPress(action.Chord, animate ? action.StartedUs : 0);
             UI::EndContainer();
@@ -346,8 +346,8 @@ namespace Harness::Cli::GalleryApp
             auto& live = g->Live;
             const bool frozen = !driver.Authorized || live.Style.Frozen;
             const bool showPress = !frozen && (animate || g->Settings.Ripple);
-            const Point32 target = driver.HasPointer ? driver.PointerPosition
-                : Point32{ (i32)UI::GetWindowSize().Width - UI::Sp(40), UI::AppBar::Height() + UI::Sp(16) };
+            const Physical::Point target = driver.HasPointer ? driver.PointerPosition
+                : Physical::Point{ (i32)UI::GetWindowPixels().Width - UI::ToPhysical(UI::Sp(40)), UI::ToPhysical((u16)(UI::AppBar::Height() + UI::Sp(16))) };
             const f32 toX = (f32)target.X, toY = (f32)target.Y;
             const bool moved = live.X.Target != toX || live.Y.Target != toY;
             if (!showPress || moved)
@@ -384,22 +384,25 @@ namespace Harness::Cli::GalleryApp
             const f32 scale = (0.75f + 0.25f * live.Presence.Value) * press;
             const i32 x = (i32)live.X.Value, y = (i32)live.Y.Value;
             constexpr u16 sizes[] = { 16, 20, 28 };
-            const u16 size = UI::Sp(sizes[settings.Size]);
+            const auto side = UI::SizePixels(UI::Sp(sizes[settings.Size]));
+            const u16 size = (u16)UI::ToPhysical((u32)side.Value);
             UI::BeginFloatingLayer(UI::Layer::Debug);
             auto& pointer = UI::BeginContainer(S("agent_pointer"), UI::ElementOptions{}.Position(UI::Position::Absolute)
-                .Inset(UI::Inset(y, UI::InsetAuto, UI::InsetAuto, x))
-                .Width(UI::SizePixels(size)).Height(UI::SizePixels(size))
+                .Width(side).Height(side)
                 .Opacity(live.Presence.Value * live.Opacity.Value).RenderForeground(DrawPointer));
+            pointer.Layout.Inset = Physical::Inset(y, UI::InsetAuto, UI::InsetAuto, x);
             const f32 tipOffset = (scale - 1.0f) * size * 0.5f;
             pointer.VisualTransform = { tipOffset, tipOffset, scale, scale };
             const f32 ripple = settings.Ripple && live.PressUs ? 1.0f - Animation::Progress(live.PressUs, 240.0f, Decorative) : 0.0f;
             if (ripple > 0.0f)
             {
                 const auto accent = UI::Theme::GetColor(UI::Theme::ColorToken::Accent);
-                const i32 r = (i32)(UI::Sp(22) - ripple * UI::Sp(16));
-                UI::MakeElement(S("agent_press"), UI::ElementOptions{}.Position(UI::Position::Absolute)
-                    .Inset(UI::Inset(-r, UI::InsetAuto, UI::InsetAuto, -r)).Width(UI::SizePixels(2 * r)).Height(UI::SizePixels(2 * r))
-                    .BorderRadius(UI::BorderRadius(r)).Border(UI::Border(2)).BorderColor(accent.ScaleAlpha(ripple)));
+                const i32 r = (i32)UI::ToPhysical(UI::Sp(22) - ripple * UI::Sp(16));
+                const auto diameter = UI::SizePhysical((u32)(2 * r));
+                auto& ring = UI::MakeElement(S("agent_press"), UI::ElementOptions{}.Position(UI::Position::Absolute)
+                    .Width(diameter).Height(diameter).Border(UI::Border(2)).BorderColor(accent.ScaleAlpha(ripple)));
+                ring.Layout.Inset = Physical::Inset(-r, UI::InsetAuto, UI::InsetAuto, -r);
+                ring.Style.BorderRadius = Physical::Corners((u16)r);
             }
             UI::EndContainer();
             UI::EndFloatingLayer();

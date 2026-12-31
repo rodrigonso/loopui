@@ -375,6 +375,16 @@ namespace UiTests
             DO(engine, "scroll scroller up 1000 --wait");
             DO(engine, "assert scroller scroll.y == 0");
 
+            DO(engine, "prefer scale 1.9 --wait");
+            const i32 clipBottom = QueryBorderBox(engine, S("scroller")).Bottom - UI::ToPhysical(12);
+            SStr_Format(scrollCmd, S("scroll scroller --by 0,%g --wait"),
+                UI::ToLogical((f32)(QueryBorderBox(engine, S("inner_scroller")).Bottom - clipBottom)));
+            Do(engine, scrollCmd, __LINE__);
+            CHECK(QueryBorderBox(engine, S("inner_scroller")).Bottom == clipBottom);
+            const Json::Value* flush = Automation::Result(DO(engine, "scroll --into-view inner_scroller"));
+            CHECK(flush && !Json::AsBool(Json::Get(flush, S("scrolled"))));
+            DO(engine, "prefer scale 1 --wait");
+
             FAILS(engine, "scroll --into-view bottom_btn --by 0,10", "invalid_arguments");
             FAILS(engine, "scroll scroller down --by 0,10", "invalid_arguments");
             FAILS(engine, "scroll scroller sideways", "invalid_arguments");
@@ -391,6 +401,12 @@ namespace UiTests
             DO(engine, "touch up 1 25,35");
             FAILS(engine, "resize 480", "invalid_arguments");
             FAILS(engine, "resize 480 360", "invalid_arguments");
+            FAILS(engine, "resize 480.5x360", "invalid_arguments");
+            FAILS(engine, "screenshot --reference missing.png --origin 1.5,2", "invalid_arguments");
+            DO(engine, "pointer move 10.25,0.5");
+            for (const SChar* line : { S("pointer move 1.,2"), S("pointer move .5,2"), S("pointer move 1e3,2"),
+                     S("pointer move nan,2"), S("pointer move +1,2"), S("pointer move 1.5x,2") })
+                Fails(engine, line, S("invalid_arguments"), __LINE__);
             FAILS(engine, "pointer move 10", "invalid_arguments");
             FAILS(engine, "pointer move 10 20", "invalid_arguments");
             FAILS(engine, "touch down 1 20", "invalid_arguments");

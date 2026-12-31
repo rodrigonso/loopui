@@ -24,9 +24,9 @@ namespace Host
         u16 Modifiers = 0;
         union
         {
-            struct { Point32 Position; Input::PointerButton Button; u32 Count; } Click;
-            struct { Point32 Position; } Hover;
-            struct { Point32 From; Point32 To; } Drag;
+            struct { Physical::Point Position; Input::PointerButton Button; u32 Count; } Click;
+            struct { Physical::Point Position; } Hover;
+            struct { Physical::Point From; Physical::Point To; } Drag;
             struct { u32 CharacterCount; } Type;
             Input::Key Key = {};
             Input::ScrollDelta Scroll;

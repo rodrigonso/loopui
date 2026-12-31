@@ -36,6 +36,6 @@ namespace Renderer::PathInternal
         u32 WrittenIndexCount() const;
     };
 
-    bool Tessellate(SArena* arena, PathView path, const PathStyle& style, const Matrix3x2& transform, f32 dpiScale, f32 opacity,
-        Rect32 physicalClip, MeshWriter* writer, bool allowPixelSnapping = true);
+    bool Tessellate(SArena* arena, PathView path, const PathStyle& style, const Matrix3x2& transform, f32 opacity,
+        Physical::Rect physicalClip, MeshWriter* writer, bool allowPixelSnapping = true);
 }

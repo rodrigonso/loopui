@@ -26,22 +26,20 @@ namespace UI::Sheet
         constexpr u16 c_defaultWidthDesign = 400;
         constexpr u16 c_defaultHeightDesign = 320;
 
-        u16 AppBarBottom()
+        i32 AppBarBottom()
         {
             const auto bar = Internal::GetAppBarLayout();
             i32 bottom = 0;
             for (u32 i = 0; i < bar.DragAreaCount; i++)
             {
-                const Rect32 area = bar.DragAreas[i];
+                const Physical::Rect area = bar.DragAreas[i];
                 if (area.Top <= 0) bottom = max(bottom, area.Bottom);
             }
-            return (u16)clamp(bottom, 0, (i32)UINT16_MAX);
+            return bottom;
         }
 
-        ElementOptions ResolvePanelOptions(const Options& options, ComponentSize size, Size32 window)
+        ElementOptions ResolvePanelOptions(const Options& options, ComponentSize size, Size sideHeight)
         {
-            const u16 top = options._Side == Sheet::Side::Bottom ? 0 : AppBarBottom();
-            const u16 sideHeight = (u16)((i32)window.Height > top ? (i32)window.Height - top : 0);
             ElementOptions defaults = Overlay::SurfaceDefaults(size).Column().Padding(Padding(0)).Gap(0);
             const u16 w = defaults.Layout.Border->Left;
             const u16 r = defaults.Style.BorderRadius->TopLeft;
@@ -49,41 +47,47 @@ namespace UI::Sheet
             {
             case Sheet::Side::Left:
                 defaults.Border(Border(0, w, 0, 0)).BorderRadius(BorderRadius(0, r, r, 0));
-                defaults.Width(SizePixels(Sp(c_defaultWidthDesign))).MaxWidth(SizePercent(90)).Height(SizePixels(sideHeight));
-                defaults.Inset(Inset(top, InsetAuto, InsetAuto, 0));
+                defaults.Width(SizePixels(Sp(c_defaultWidthDesign))).MaxWidth(SizePercent(90)).Height(sideHeight);
                 break;
             case Sheet::Side::Bottom:
                 defaults.Border(Border(w, 0, 0, 0)).BorderRadius(BorderRadius(r, r, 0, 0));
                 defaults.Height(SizePixels(Sp(c_defaultHeightDesign))).MaxHeight(SizePercent(90)).Width(SizeFill());
-                defaults.Inset(Inset(InsetAuto, InsetAuto, 0, 0));
                 break;
             case Sheet::Side::Top:
                 defaults.Border(Border(0, 0, w, 0)).BorderRadius(BorderRadius(0, 0, r, r));
                 defaults.Height(SizePixels(Sp(c_defaultHeightDesign))).MaxHeight(SizePercent(90)).Width(SizeFill());
-                defaults.Inset(Inset(top, InsetAuto, InsetAuto, 0));
                 break;
             default:
                 defaults.Border(Border(0, 0, 0, w)).BorderRadius(BorderRadius(r, 0, 0, r));
-                defaults.Width(SizePixels(Sp(c_defaultWidthDesign))).MaxWidth(SizePercent(90)).Height(SizePixels(sideHeight));
-                defaults.Inset(Inset(top, 0, InsetAuto, InsetAuto));
+                defaults.Width(SizePixels(Sp(c_defaultWidthDesign))).MaxWidth(SizePercent(90)).Height(sideHeight);
                 break;
             }
 
             ElementOptions resolved = options.WithDefaults(defaults);
-            resolved.Layout.Inset = defaults.Layout.Inset;
             Overlay::Internal::ApplyPanelShell(&resolved);
             resolved.Behavior.SuppressHoverOverlay = true;
             resolved.Behavior.SuppressPressedOverlay = true;
             return resolved;
         }
 
-        i32 SlideExtent(const State* state, Sheet::Side side, Size32 window)
+        Physical::Inset PanelInset(Sheet::Side side, i32 top)
+        {
+            switch (side)
+            {
+            case Sheet::Side::Left:
+            case Sheet::Side::Top: return Physical::Inset(top, InsetAuto, InsetAuto, 0);
+            case Sheet::Side::Bottom: return Physical::Inset(InsetAuto, InsetAuto, 0, 0);
+            default: return Physical::Inset(top, 0, InsetAuto, InsetAuto);
+            }
+        }
+
+        i32 SlideExtent(const State* state, Sheet::Side side, Physical::Size window)
         {
             const bool vertical = side == Sheet::Side::Bottom || side == Sheet::Side::Top;
             i32 extent = vertical ? (i32)window.Height : (i32)window.Width;
             if (const Element* last = GetElement(state->PanelID))
             {
-                const Rect32 rect = last->Geometry.BorderRect;
+                const Physical::Rect rect = last->Geometry.BorderRect;
                 const i32 measured = vertical ? rect.Bottom - rect.Top : rect.Right - rect.Left;
                 if (measured > 0) extent = measured;
             }
@@ -138,11 +142,13 @@ namespace UI::Sheet
         if (!frame) return;
         frame->Side = (u8)options._Side;
 
-        const Size32 window = GetWindowSize();
+        const Physical::Size window = GetWindowPixels();
         const i32 extent = SlideExtent(state, options._Side, window);
 
         const ComponentSize size = frame->Size;
-        Element& panel = BeginContainer<Result>(id, ResolvePanelOptions(options, size, window));
+        const i32 top = AppBarBottom();
+        Element& panel = BeginContainer<Result>(id, ResolvePanelOptions(options, size, SizePhysical((u32)max(0, (i32)window.Height - top))));
+        panel.Layout.Inset = PanelInset(options._Side, top);
         const f32 slide = (1.0f - presence) * (f32)extent;
         switch (options._Side)
         {

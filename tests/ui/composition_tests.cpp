@@ -441,7 +441,7 @@ namespace UiTests
                 DO(app->Engine, "step 2");
                 const auto custom = QueryBox(app->Engine, S("custom"));
                 const auto metrics = GetControlMetrics(size);
-                CHECK(custom.Height == metrics.Height);
+                CHECK(custom.Height == (i32)metrics.Height.Value);
                 CHECK(custom.Radius == metrics.CornerRadius);
                 if (percent == 0) CHECK(custom.Radius == 0);
                 if (percent == 320) CHECK(custom.Radius == custom.Height / 2);
@@ -458,7 +458,7 @@ namespace UiTests
             CHECK(QueryBox(app->Engine, S("plain")).Width == QueryBox(app->Engine, S("sized_check")).Width);
             CHECK(QueryBox(app->Engine, S("toggle")).Width == QueryBox(app->Engine, S("sized_toggle")).Width);
             const auto chip = QueryBox(app->Engine, S("chip"));
-            CHECK(chip.Height == Chip::Height(size) && chip.Height < ControlMinHeight(size).Value);
+            CHECK(chip.Height == (i32)Chip::Height(size).Value && chip.Height < (i32)ControlMinHeight(size).Value);
             CHECK(QueryBox(app->Engine, S("badge")).Height == chip.Height);
             const auto fixed = QueryBox(app->Engine, S("short_button"));
             CHECK(fixed.Height == 20 && fixed.Radius == 1);
@@ -478,8 +478,8 @@ namespace UiTests
         static void DefaultBg(UI::Element*) {}
         static void DefaultFg(UI::Element*) {}
         static void CallerFg(UI::Element*) {}
-        static Size32 DefaultMeasure(UI::LayoutNode*, UI::Constraints) { return {}; }
-        static Size32 CallerMeasure(UI::LayoutNode*, UI::Constraints) { return {}; }
+        static Physical::Size DefaultMeasure(UI::LayoutNode*, UI::Constraints) { return {}; }
+        static Physical::Size CallerMeasure(UI::LayoutNode*, UI::Constraints) { return {}; }
 
         static void Build()
         {
@@ -514,10 +514,10 @@ namespace UiTests
 
             const UI::ComponentSize baseSize = UI::EffectiveComponentSize();
             const UI::ControlMetrics baseMetrics = UI::GetControlMetrics();
-            const bool defaultsOk = UI::Chip::Height() == UI::Chip::Height(baseSize)
+            const bool defaultsOk = UI::Chip::Height().Value == UI::Chip::Height(baseSize).Value
                 && UI::Overlay::SurfaceDefaults()._Size.Or(UI::ComponentSize::Medium) == baseSize
                 && baseMetrics.CornerRadius == UI::ControlCornerRadius(baseSize)
-                && UI::ControlMinHeight().Value == baseMetrics.Height;
+                && UI::ControlMinHeight().Value == baseMetrics.Height.Value;
 
             UI::InheritedStyle inherited = {};
             inherited.Size = UI::ComponentSize::Large;
@@ -530,7 +530,7 @@ namespace UiTests
             const auto panel = UI::Chrome::Panel();
             const bool inheritedOk = inheritedSize == UI::ComponentSize::Large
                 && explicitSize == UI::ComponentSize::Small
-                && largeMetrics.Height > smallMetrics.Height
+                && largeMetrics.Height.Value > smallMetrics.Height.Value
                 && largeMetrics.Gap > smallMetrics.Gap
                 && largeMetrics.CornerRadius == UI::ControlCornerRadius(UI::ComponentSize::Large)
                 && smallMetrics.CornerRadius == UI::ControlCornerRadius(UI::ComponentSize::Small)
@@ -540,8 +540,8 @@ namespace UiTests
                 && field.Layout.Border->Top == smallMetrics.BorderWidth
                 && field.Style.BorderRadius->TopLeft == smallMetrics.CornerRadius
                 && field.Style.BorderColor == UI::Theme::GetColor(UI::Theme::ColorToken::Danger)
-                && UI::ControlMinHeight(field._Size, UI::Border(0)).Value == smallMetrics.Height - 2 * smallMetrics.BorderWidth
-                && UI::ControlMinHeight().Value == largeMetrics.Height;
+                && UI::ControlMinHeight(field._Size, UI::Border(0)).Value == smallMetrics.Height.Value - 2u * smallMetrics.BorderWidth
+                && UI::ControlMinHeight().Value == largeMetrics.Height.Value;
             UI::PopInheritedStyle();
 
             Passed = mergeOk && overrideOk && defaultsOk && inheritedOk;
@@ -564,7 +564,7 @@ namespace UiTests
         CHECK(region.RowRadius(32) == 10);
         CHECK(UI::Chrome::InsetRegion(panel, 16).RowRadius(32) == 6);
 
-        const auto safe = UI::Chrome::SafePadding(Corners(16, 0, 0, 0), UI::Padding(1));
+        const auto safe = UI::Chrome::SafePadding(Logical::Corners(16, 0, 0, 0), UI::Padding(1));
         const i32 dx = 16 - safe.Left, dy = 16 - safe.Top;
         CHECK(dx * dx + dy * dy <= 16 * 16);
         CHECK(safe.Right == 1 && safe.Bottom == 1);

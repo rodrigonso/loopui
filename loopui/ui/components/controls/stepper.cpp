@@ -84,7 +84,7 @@ namespace UI::Stepper
                                            .BackgroundColor(fill)
                                            .Border(ControlBorder())
                                            .BorderColor(border)
-                                           .BorderRadius(step.Style.BorderRadius);
+                                           .BorderRadius(ControlCornerRadius(size));
             if (state == StepState::Active && fill.A == 255)
             {
                 indicator.BoxShadow(Theme::Shadow(Theme::Elevation::Control));

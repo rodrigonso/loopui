@@ -14,19 +14,19 @@ namespace Controls
             UI::TextInput::State* DlgName = nullptr;
             UI::ComboBox::State* DlgCombo = nullptr;
             UI::DropdownMenu::State* DlgMenu = nullptr;
-            Rect32 DlgMenuAnchor = {};
+            Physical::Rect DlgMenuAnchor = {};
             i64 DlgFruit = 0;
 
             UI::MenuBar::State* MenuBar = nullptr;
             UI::DropdownMenu::State* LongMenu = nullptr;
-            Rect32 LongMenuAnchor = {};
+            Physical::Rect LongMenuAnchor = {};
             UI::DropdownMenu::State* ContextMenu = nullptr;
             bool WordWrap = true;
             bool StatusBar = true;
             SChar MenuEvent[64] = {};
 
             UI::Popover::State* Popover = nullptr;
-            Rect32 PopoverAnchor = {};
+            Physical::Rect PopoverAnchor = {};
             bool PopArchived = false;
             bool PopCompact = false;
 

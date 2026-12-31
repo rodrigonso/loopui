@@ -1747,9 +1747,9 @@ namespace UI::MarkdownCore
             span->DecorationColor = active ? accent : Theme::GetColor(Theme::ColorToken::TextMuted);
         }
 
-        static i32 MarkerRight(const Rect32& indent, const Typography& type) { return indent.Right - type.Em(0.45f); }
+        static i32 MarkerRight(const Physical::Rect& indent, const Typography& type) { return indent.Right - type.Em(0.45f); }
 
-        Rect32 TaskBox(const Rect32& indent, const Typography& type)
+        Physical::Rect TaskBox(const Physical::Rect& indent, const Typography& type)
         {
             const i32 size = type.Em(1.0f);
             const i32 right = MarkerRight(indent, type);
@@ -1757,25 +1757,25 @@ namespace UI::MarkdownCore
             return { right - size, top, right, top + size };
         }
 
-        void DrawMarker(const Container& item, Opt<bool> checked, Rect32 indent, const Typography& type)
+        void DrawMarker(const Container& item, Opt<bool> checked, Physical::Rect indent, const Typography& type)
         {
             if (checked)
             {
-                const Rect32 box = TaskBox(indent, type);
-                const u16 radius = Sp(3);
+                const Physical::Rect box = TaskBox(indent, type);
+                const u16 radius = ToPhysical(Sp(3));
                 if (*checked)
                 {
-                    Renderer::FillRect(box, Theme::GetColor(Theme::ColorToken::Accent), radius, radius, radius, radius);
-                    Renderer::DrawIcon(Icons::Id::Checkmark, box, Theme::GetColor(Theme::ColorToken::AccentForeground), type.Em(0.8f));
+                    Renderer::FillRect(box, Theme::GetColor(Theme::ColorToken::Accent), radius);
+                    Renderer::DrawIcon(Icons::Id::Checkmark, box, Theme::GetColor(Theme::ColorToken::AccentForeground), type.FontSize(0.8f));
                 }
-                else Renderer::DrawRect(box, Theme::GetColor(Theme::ColorToken::BorderStrong), 1, radius, radius, radius, radius);
+                else Renderer::DrawRect(box, Theme::GetColor(Theme::ColorToken::BorderStrong), ToPhysical((u16)1), radius);
                 return;
             }
             const Color color = Theme::GetColor(Theme::ColorToken::TextSecondary);
             indent.Right = MarkerRight(indent, type);
             if (item.Kind == ContainerKind::Bullet)
             {
-                const f32 radius = (f32)type.Font.Size * 0.17f;
+                const f32 radius = ToPhysical((f32)type.Font.Size * 0.17f);
                 Renderer::FillEllipse((f32)indent.Right - radius * 2.0f, (f32)(indent.Top + indent.Bottom) * 0.5f, radius, radius, color);
                 return;
             }
@@ -1786,20 +1786,20 @@ namespace UI::MarkdownCore
 
         void DrawQuoteBar(i32 left, i32 top, i32 bottom)
         {
-            Renderer::FillRect({ left, top, left + Sp(3), bottom }, Theme::GetColor(Theme::ColorToken::BorderStrong));
+            Renderer::FillRect({ left, top, left + ToPhysical(Sp(3)), bottom }, Theme::GetColor(Theme::ColorToken::BorderStrong));
         }
 
-        void DrawRule(const Rect32& row)
+        void DrawRule(const Physical::Rect& row)
         {
             const i32 middle = (row.Top + row.Bottom) / 2;
-            Renderer::FillRect({ row.Left, middle, row.Right, middle + 1 }, Theme::GetColor(Theme::ColorToken::BorderStrong));
+            Renderer::FillRect({ row.Left, middle, row.Right, middle + ToPhysical(1) }, Theme::GetColor(Theme::ColorToken::BorderStrong));
         }
 
-        void DrawCodePanel(const Rect32& rect, const Typography& type, const SChar* language, u32 length)
+        void DrawCodePanel(const Physical::Rect& rect, const Typography& type, const SChar* language, u32 length)
         {
-            const u16 radius = ControlCornerRadius();
-            Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::SurfaceSunken), radius, radius, radius, radius);
-            Renderer::DrawRect(rect, Theme::GetColor(Theme::ColorToken::Border), 1, radius, radius, radius, radius);
+            const u16 radius = ToPhysical(ControlCornerRadius());
+            Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::SurfaceSunken), radius);
+            Renderer::DrawRect(rect, Theme::GetColor(Theme::ColorToken::Border), ToPhysical((u16)1), radius);
             if (!type.CodeHeader || !length) return;
             const i32 padding = type.Em(CodePadding);
             Renderer::FontSpec font = type.Font;
@@ -1809,22 +1809,22 @@ namespace UI::MarkdownCore
                 Theme::GetColor(Theme::ColorToken::TextSecondary), font, Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
         }
 
-        void DrawPicture(::Image::Handle image, const Rect32& rect, const Typography& type, const SChar* label, u32 length, bool selected)
+        void DrawPicture(::Image::Handle image, const Physical::Rect& rect, const Typography& type, const SChar* label, u32 length, bool selected)
         {
-            const u16 radius = ControlCornerRadius();
+            const u16 radius = ToPhysical(ControlCornerRadius());
             if (::Image::GetInfo(image).Status == ::Image::Status::Ready)
             {
-                Renderer::PushClipRect(rect, radius, radius, radius, radius);
+                Renderer::PushClipRect(rect, radius);
                 Renderer::DrawImage(image, { (f32)rect.Left, (f32)rect.Top, (f32)rect.Right, (f32)rect.Bottom });
                 Renderer::PopClipRect();
             }
             else
             {
-                Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::SurfaceSunken), radius, radius, radius, radius);
+                Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::SurfaceSunken), radius);
                 Renderer::DrawString(SString_Make(GetArena(), length + 1, label, length), rect, Theme::GetColor(Theme::ColorToken::TextSecondary),
                     type.Font, Renderer::TextAlign::Center, Renderer::TextOverflow::Ellipsis);
             }
-            if (selected) Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::Selection), radius, radius, radius, radius);
+            if (selected) Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::Selection), radius);
         }
     }
 
@@ -5077,6 +5077,7 @@ namespace UI::MarkdownCore
                 constexpr f32 c_defaultImageHeight = 160.0f;
                 constexpr f32 c_minColWidth = 56.0f;
                 constexpr f32 c_minTextWidth = 16.0f;
+                constexpr f32 c_minBlockWidth = 32.0f;
                 constexpr u32 c_maxLayoutPasses = 4;
                 constexpr f32 c_heightTolerance = 0.001f;
 
@@ -5085,7 +5086,7 @@ namespace UI::MarkdownCore
                     Renderer::FontSpec font = type.Font;
                     if (b.Kind == NodeKind::Heading)
                     {
-                        font.Size = type.Em(Style::HeadingSize(b.Level));
+                        font.Size = type.FontSize(Style::HeadingSize(b.Level));
                         font.Weight = Renderer::FontWeight::SemiBold;
                     }
                     else if (b.Kind == NodeKind::CodeBlock)
@@ -5125,13 +5126,13 @@ namespace UI::MarkdownCore
 
                 f32 TextWidthOf(const Block& b, const BlockLayout& bl, const Typography& type)
                 {
-                    if (b.Kind == NodeKind::CodeBlock) return max(32.0f, bl.ContentWidth - (f32)type.Em(Style::CodePadding) * 2.0f);
-                    return max(c_minTextWidth, bl.ContentWidth);
+                    if (b.Kind == NodeKind::CodeBlock) return max(ToPhysical(c_minBlockWidth), bl.ContentWidth - (f32)type.Em(Style::CodePadding) * 2.0f);
+                    return max(ToPhysical(c_minTextWidth), bl.ContentWidth);
                 }
 
                 f32 CellWidthOf(const BlockLayout& bl, u32 col, const Typography& type)
                 {
-                    return max(c_minTextWidth, bl.ColLefts[col + 1] - bl.ColLefts[col] - (f32)type.Em(c_cellPadX) * 2.0f);
+                    return max(ToPhysical(c_minTextWidth), bl.ColLefts[col + 1] - bl.ColLefts[col] - (f32)type.Em(c_cellPadX) * 2.0f);
                 }
 
                 f32 RowHeightOf(f32 lines, const Typography& type) { return lines * type.LineHeight() + (f32)type.Em(c_cellPadY) * 2.0f; }
@@ -5216,8 +5217,8 @@ namespace UI::MarkdownCore
                 f32 MeasureImage(const Block& b, f32 width, const RenderCallbacks& callbacks)
                 {
                     const ImageInfo image = ImageOf(b, callbacks);
-                    if (!image.Width || !image.Height) return c_defaultImageHeight;
-                    return max(1.0f, roundf((f32)image.Height * min(1.0f, width / (f32)image.Width)));
+                    if (!image.Width || !image.Height) return ToPhysical(c_defaultImageHeight);
+                    return max(1.0f, roundf((f32)image.Height * min(ToPhysical(1.0f), width / (f32)image.Width)));
                 }
 
                 void MeasureTable(SArena* arena, const Block& b, const Typography& type, BlockLayout* bl)
@@ -5233,7 +5234,7 @@ namespace UI::MarkdownCore
                     TextLayout* cells = SArena_PushArray<TextLayout>(arena, (size_t)rows * cols);
                     bl->Cells = cells;
 
-                    const f32 colWidth = max(c_minColWidth, bl->ContentWidth / (f32)cols);
+                    const f32 colWidth = max(ToPhysical(c_minColWidth), bl->ContentWidth / (f32)cols);
                     for (u32 c = 1; c < cols; ++c) colLefts[c] = min(bl->ContentWidth, (f32)c * colWidth);
                     colLefts[cols] = bl->ContentWidth;
 
@@ -5261,7 +5262,7 @@ namespace UI::MarkdownCore
                         .ContentRevision = b.ContentRevision,
                         .Top = bl.Top,
                         .ContentLeft = left,
-                        .ContentWidth = max(32.0f, doc->LayoutWidth - left),
+                        .ContentWidth = max(ToPhysical(c_minBlockWidth), doc->LayoutWidth - left),
                         .Measured = true,
                     };
                     switch (b.Kind)
@@ -5285,9 +5286,9 @@ namespace UI::MarkdownCore
                 f32 EstimateHeight(const Block& b, f32 width, const Typography& type)
                 {
                     if (b.Kind == NodeKind::Rule) return type.Em(1.0f);
-                    if (b.Kind == NodeKind::Image) return c_defaultImageHeight;
+                    if (b.Kind == NodeKind::Image) return ToPhysical(c_defaultImageHeight);
                     if (b.Kind == NodeKind::Table) return (f32)b.Table.RowCount * RowHeightOf(1.0f, type);
-                    const u32 charsPerLine = max(1u, (u32)(width / max(6.0f, (f32)type.Font.Size * 0.55f)));
+                    const u32 charsPerLine = max(1u, (u32)(width / ToPhysical(max(6.0f, (f32)type.Font.Size * 0.55f))));
                     return (f32)(b.Content.Length / charsPerLine + 1) * type.LineHeight();
                 }
 
@@ -5299,7 +5300,7 @@ namespace UI::MarkdownCore
                         .BlockId = b.Id,
                         .Height = EstimateHeight(b, doc->LayoutWidth, type),
                         .ContentLeft = left,
-                        .ContentWidth = max(32.0f, doc->LayoutWidth - left),
+                        .ContentWidth = max(ToPhysical(c_minBlockWidth), doc->LayoutWidth - left),
                     };
                 }
 
@@ -5342,18 +5343,18 @@ namespace UI::MarkdownCore
 
                 struct Viewpoint
                 {
-                    Rect32 Origin = {};
+                    Physical::Rect Origin = {};
                     f32 ScrollY = 0.0f;
 
                     i32 X(f32 x) const { return Origin.Left + (i32)roundf(x); }
                     i32 Y(f32 y) const { return Origin.Top + (i32)roundf(y - ScrollY); }
                 };
 
-                Rect32 TextRectOf(const Block& b, const BlockLayout& bl, Pos pos, const Typography& type, const Viewpoint& view)
+                Physical::Rect TextRectOf(const Block& b, const BlockLayout& bl, Pos pos, const Typography& type, const Viewpoint& view)
                 {
                     const i32 x = view.X(bl.ContentLeft);
                     const i32 y = view.Y(bl.Top);
-                    Rect32 rect = { x, y, x + (i32)roundf(bl.ContentWidth), y + (i32)roundf(bl.Height) };
+                    Physical::Rect rect = { x, y, x + (i32)roundf(bl.ContentWidth), y + (i32)roundf(bl.Height) };
                     if (b.Kind == NodeKind::Table)
                     {
                         const i32 padX = type.Em(c_cellPadX);
@@ -5378,13 +5379,13 @@ namespace UI::MarkdownCore
                 struct PlacedText
                 {
                     TextCore::Block Text = {};
-                    Rect32 Rect = {};
+                    Physical::Rect Rect = {};
                     f32 LineHeight = 0.0f;
 
                     explicit operator bool() const { return Text.Layout != nullptr; }
                 };
 
-                PlacedText PlaceText(Doc* doc, Pos pos, const Typography& type, const Viewpoint& view, const Rect32* clip = nullptr)
+                PlacedText PlaceText(Doc* doc, Pos pos, const Typography& type, const Viewpoint& view, const Physical::Rect* clip = nullptr)
                 {
                     const TextCore::Layout* layout = EnsureLayout(doc, pos, type);
                     const Block& b = doc->Blocks.Data[pos.Block];
@@ -5396,18 +5397,18 @@ namespace UI::MarkdownCore
 
                 u32 IndexOnLine(const PlacedText& placed, u32 line, f32 x)
                 {
-                    const Rect32 rect = TextCore::LineRect(placed.Text, line);
+                    const Physical::Rect rect = TextCore::LineRect(placed.Text, line);
                     return TextCore::IndexAt(placed.Text, { (i32)roundf(x), (rect.Top + rect.Bottom) / 2 });
                 }
 
-                Rect32 MarkerRect(const BlockLayout& bl, const Typography& type, const Viewpoint& view)
+                Physical::Rect MarkerRect(const BlockLayout& bl, const Typography& type, const Viewpoint& view)
                 {
                     const i32 right = view.X(bl.ContentLeft);
                     const i32 top = view.Y(bl.Top);
                     return { right - type.Em(Style::ListIndent), top, right, top + (i32)type.LineHeight() };
                 }
 
-                const SChar* LinkUrlAtPoint(const Doc& doc, const RichText& rich, const TextCore::Block& block, Point32 point)
+                const SChar* LinkUrlAtPoint(const Doc& doc, const RichText& rich, const TextCore::Block& block, Physical::Point point)
                 {
                     const SArenaTemp scratch = SArena_BeginScratch();
                     SArray<TextCore::LinkMark> links = SArray_Make<TextCore::LinkMark>(scratch.Arena, rich.SpanCount + 1);
@@ -5470,6 +5471,17 @@ namespace UI::MarkdownCore
             }
         }
 
+        void RescaleLayout(Doc* doc, f32 ratio)
+        {
+            for (u32 i = 0; i < doc->Layouts.Count; ++i)
+            {
+                doc->Layouts.Data[i].Top *= ratio;
+                doc->Layouts.Data[i].Height *= ratio;
+            }
+            doc->TotalHeight *= ratio;
+            doc->Sel.DesiredX *= ratio;
+        }
+
         f32 LayoutDocument(Doc* doc, f32 width, const Typography& type, const RenderCallbacks& callbacks, f32 scrollY, f32 viewportHeight)
         {
             if (!doc) return 0.0f;
@@ -5477,7 +5489,7 @@ namespace UI::MarkdownCore
 
             const u32 count = doc->Blocks.Count;
             const f32 startY = scrollY;
-            width = max(64.0f, width);
+            width = max(ToPhysical(64.0f), width);
             const u32 fontGen = Renderer::GetDefaultFontGeneration();
             const u32 metricsGen = Renderer::GetFontMetricsGeneration();
             const f32 overscan = type.LineHeight() * 6.0f;
@@ -5576,7 +5588,7 @@ namespace UI::MarkdownCore
             return scrollY - startY;
         }
 
-        Rect32 BlockRect(const Doc& doc, u32 blockIndex, Rect32 contentOrigin, f32 scrollY)
+        Physical::Rect BlockRect(const Doc& doc, u32 blockIndex, Physical::Rect contentOrigin, f32 scrollY)
         {
             if (blockIndex >= doc.Layouts.Count) return contentOrigin;
             const LayoutImpl::Viewpoint view = { contentOrigin, scrollY };
@@ -5586,22 +5598,22 @@ namespace UI::MarkdownCore
             return { left, top, left + (i32)roundf(bl.ContentWidth), top + (i32)roundf(bl.Height) };
         }
 
-        Rect32 CaretRect(Doc* doc, Pos pos, const Typography& type, Rect32 contentOrigin, f32 scrollY)
+        Physical::Rect CaretRect(Doc* doc, Pos pos, const Typography& type, Physical::Rect contentOrigin, f32 scrollY)
         {
-            const auto caretAt = [](Rect32 rect, f32 height) { return Rect32{ rect.Left, rect.Top, rect.Left + 2, rect.Top + (i32)ceilf(height) }; };
+            const auto caretAt = [](Physical::Rect rect, f32 height) { return Physical::Rect{ rect.Left, rect.Top, rect.Left + ToPhysical(2), rect.Top + (i32)ceilf(height) }; };
             if (!doc || !doc->Blocks.Count || doc->Layouts.Count != doc->Blocks.Count) return caretAt(contentOrigin, type.LineHeight());
             pos = ClampPos(*doc, pos);
             if (DocOps::IsAtomicKind(doc->Blocks.Data[pos.Block].Kind))
             {
-                const Rect32 rect = BlockRect(*doc, pos.Block, contentOrigin, scrollY);
-                const i32 x = pos.Offset ? rect.Right - 2 : rect.Left;
-                return { x, rect.Top, x + 2, rect.Bottom };
+                const Physical::Rect rect = BlockRect(*doc, pos.Block, contentOrigin, scrollY);
+                const i32 x = pos.Offset ? rect.Right - ToPhysical(2) : rect.Left;
+                return { x, rect.Top, x + ToPhysical(2), rect.Bottom };
             }
             const LayoutImpl::PlacedText placed = LayoutImpl::PlaceText(doc, pos, type, { contentOrigin, scrollY });
             return placed ? TextCore::CaretRect(placed.Text, pos.Offset) : caretAt(placed.Rect, placed.LineHeight);
         }
 
-        HitResult HitTest(Doc* doc, Point32 point, const Typography& type, Rect32 contentOrigin, f32 scrollY)
+        HitResult HitTest(Doc* doc, Physical::Point point, const Typography& type, Physical::Rect contentOrigin, f32 scrollY)
         {
             HitResult hit = {};
             if (!doc || !doc->Blocks.Count || doc->Layouts.Count != doc->Blocks.Count) return hit;
@@ -5615,9 +5627,9 @@ namespace UI::MarkdownCore
 
             if (b.Kind == NodeKind::TaskItem)
             {
-                constexpr i32 c_slop = 3;
-                const Rect32 box = Style::TaskBox(LayoutImpl::MarkerRect(bl, type, view), type);
-                if (PointInRect(point, { box.Left - c_slop, box.Top - c_slop, box.Right + c_slop + 1, box.Bottom + c_slop + 1 }))
+                const i32 slop = ToPhysical(3);
+                const Physical::Rect box = Style::TaskBox(LayoutImpl::MarkerRect(bl, type, view), type);
+                if (PointInRect(point, { box.Left - slop, box.Top - slop, box.Right + slop + 1, box.Bottom + slop + 1 }))
                 {
                     hit.HitTaskCheckbox = true;
                     hit.TaskBlock = index;
@@ -5627,7 +5639,7 @@ namespace UI::MarkdownCore
 
             if (DocOps::IsAtomicKind(b.Kind))
             {
-                const Rect32 rect = BlockRect(*doc, index, contentOrigin, scrollY);
+                const Physical::Rect rect = BlockRect(*doc, index, contentOrigin, scrollY);
                 hit.Position.Offset = point.X >= (rect.Left + rect.Right) / 2;
                 if (b.Image.Url.Length)
                 {
@@ -5697,7 +5709,7 @@ namespace UI::MarkdownCore
                     if (unit == Input::Unit::Document || doc->Layouts.Count != doc->Blocks.Count) return DocOps::DocumentEdge(*doc, down);
 
                     const LayoutImpl::Viewpoint view = { { 0, 0, (i32)roundf(doc->LayoutWidth), 0 }, 0.0f };
-                    const Rect32 caret = CaretRect(doc, pos, type, view.Origin, view.ScrollY);
+                    const Physical::Rect caret = CaretRect(doc, pos, type, view.Origin, view.ScrollY);
                     if (!doc->Sel.DesiredXValid)
                     {
                         doc->Sel.DesiredX = (f32)caret.Left;
@@ -5794,7 +5806,7 @@ namespace UI::MarkdownCore
                 const PaintOptions& Options;
                 const RenderCallbacks& Callbacks;
                 LayoutImpl::Viewpoint View = {};
-                Rect32 Clip = {};
+                Physical::Rect Clip = {};
                 PosRange Selected = {};
                 SArray<TextCore::SpanInput> Highlights = {};
 
@@ -5900,7 +5912,7 @@ namespace UI::MarkdownCore
                     Style::DrawMarker(item, checked, LayoutImpl::MarkerRect(bl, Type, View), Type);
                 }
 
-                void PaintQuoteBars(u32 index, const Rect32& rect) const
+                void PaintQuoteBars(u32 index, const Physical::Rect& rect) const
                 {
                     const Nesting& path = Target->Blocks.Data[index].Path;
                     const u32 continued = index ? path.SharedDepth(Target->Blocks.Data[index - 1].Path) : 0;
@@ -5912,27 +5924,28 @@ namespace UI::MarkdownCore
                     }
                 }
 
-                void PaintImage(const Block& b, Rect32 rect, bool selected) const
+                void PaintImage(const Block& b, Physical::Rect rect, bool selected) const
                 {
                     const ImageInfo image = LayoutImpl::ImageOf(b, Callbacks);
-                    if (image.Width && image.Height) rect.Right = min(rect.Right, rect.Left + (i32)image.Width);
+                    if (image.Width && image.Height) rect.Right = min(rect.Right, rect.Left + ToPhysical((i32)image.Width));
                     const TextView label = b.ImageAlt.Length ? b.ImageAlt : b.Image.Url.Length ? b.Image.Url : TextView{ S("Image"), 5 };
                     Style::DrawPicture(image.Handle, rect, Type, label.Data, label.Length, selected);
                 }
 
-                void PaintCodePanel(u32 index, const Rect32& rect) const
+                void PaintCodePanel(u32 index, const Physical::Rect& rect) const
                 {
                     const bool renaming = Options.Editable && Target->Sel.Focus.Block == index;
                     const TextView language = renaming ? TextView{} : Target->Blocks.Data[index].Language();
                     Style::DrawCodePanel(rect, Type, language.Data, language.Length);
                 }
 
-                void PaintTable(u32 index, Rect32 rect)
+                void PaintTable(u32 index, Physical::Rect rect)
                 {
                     const Block& b = Target->Blocks.Data[index];
                     const BlockLayout& bl = Target->Layouts.Data[index];
                     using Token = Theme::ColorToken;
-                    const f32 radius = max(2.0f, (f32)ControlCornerRadius() * 0.75f);
+                    const u16 radius = (u16)RoundToPixel(ToPhysical(max(2.0f, (f32)ControlCornerRadius() * 0.75f)));
+                    const i32 line = ToPhysical(1);
                     const Color border = Theme::GetColor(Token::Border);
                     const auto rowTop = [&](u32 row) { return rect.Top + (i32)roundf(bl.RowTops[row]); };
                     const auto colLeft = [&](u32 col) { return rect.Left + (i32)roundf(bl.ColLefts[col]); };
@@ -5942,15 +5955,15 @@ namespace UI::MarkdownCore
                     u32 end = first;
                     while (end < bl.RowCount && rowTop(end) <= Clip.Bottom) ++end;
 
-                    Renderer::FillRect({ rect.Left, rect.Top, rect.Right, rowTop(1) }, Theme::GetColor(Token::SurfaceSubtle), radius, radius, 0.0f, 0.0f);
+                    Renderer::FillRect({ rect.Left, rect.Top, rect.Right, rowTop(1) }, Theme::GetColor(Token::SurfaceSubtle), Physical::Corners(radius, radius, 0, 0));
                     const Pos focus = Target->Sel.Focus;
                     if (Options.Focused && focus.Block == index && focus.Row < bl.RowCount && focus.Col < bl.ColCount)
                         Renderer::FillRect({ colLeft(focus.Col), rowTop(focus.Row), colLeft(focus.Col + 1), rowTop(focus.Row + 1) }, Theme::GetColor(Token::AccentSubtle));
                     for (u32 r = max(1u, first); r < end; ++r)
-                        Renderer::FillRect({ rect.Left, rowTop(r), rect.Right, rowTop(r) + 1 }, r == 1 ? Theme::GetColor(Token::BorderStrong) : border);
+                        Renderer::FillRect({ rect.Left, rowTop(r), rect.Right, rowTop(r) + line }, r == 1 ? Theme::GetColor(Token::BorderStrong) : border);
                     for (u32 c = 1; c < bl.ColCount; ++c)
-                        Renderer::FillRect({ colLeft(c), rect.Top, colLeft(c) + 1, rect.Bottom }, border);
-                    Renderer::DrawRect(rect, border, 1, radius, radius, radius, radius);
+                        Renderer::FillRect({ colLeft(c), rect.Top, colLeft(c) + line, rect.Bottom }, border);
+                    Renderer::DrawRect(rect, border, ToPhysical((u16)1), radius);
 
                     u32 textStart = Highlights.Count ? PosToOffset(*Target, { .Block = index, .Row = first }) : 0;
                     for (u32 r = first; r < end; ++r)
@@ -5968,7 +5981,7 @@ namespace UI::MarkdownCore
                     const Pos start = { .Block = index };
                     const Block& b = Target->Blocks.Data[index];
                     LayoutImpl::EnsureLayout(Target, start, Type);
-                    const Rect32 rect = BlockRect(*Target, index, View.Origin, View.ScrollY);
+                    const Physical::Rect rect = BlockRect(*Target, index, View.Origin, View.ScrollY);
                     if (rect.Bottom < Clip.Top || rect.Top > Clip.Bottom) return;
 
                     PaintQuoteBars(index, rect);
@@ -5992,7 +6005,7 @@ namespace UI::MarkdownCore
         }
 
         void Paint(Doc* doc, const Typography& type, const PaintOptions& options, const RenderCallbacks& callbacks,
-            Rect32 contentOrigin, Rect32 clipRect, f32 scrollY)
+            Physical::Rect contentOrigin, Physical::Rect clipRect, f32 scrollY)
         {
             if (!doc || !doc->Blocks.Count || doc->Layouts.Count != doc->Blocks.Count) return;
 
@@ -6025,9 +6038,9 @@ namespace UI::MarkdownCore
             SArena_EndScratch(scratch);
 
             if (!options.Focused || !options.ShowCaret) return;
-            const Rect32 caret = CaretRect(doc, doc->Sel.Focus, type, contentOrigin, scrollY);
+            const Physical::Rect caret = CaretRect(doc, doc->Sel.Focus, type, contentOrigin, scrollY);
             if (caret.Bottom >= clipRect.Top && caret.Top <= clipRect.Bottom)
-                Renderer::FillRect({ caret.Left, caret.Top, max(caret.Left + 2, caret.Right), caret.Bottom }, Theme::GetColor(Theme::ColorToken::Text));
+                Renderer::FillRect({ caret.Left, caret.Top, max(caret.Left + ToPhysical(2), caret.Right), caret.Bottom }, Theme::GetColor(Theme::ColorToken::Text));
         }
     }
 }

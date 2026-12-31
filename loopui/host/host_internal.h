@@ -120,7 +120,7 @@ namespace Host
     {
         const Config* App = nullptr;
         const SChar* AppDataDirectory = nullptr;
-        Size32 Size = { 1280, 800 };
+        Logical::Size Size = { 1280, 800 };
         f32 Scale = 1.0f;
         bool SystemDark = true;
         bool ReducedMotion = false;
@@ -164,10 +164,10 @@ namespace Host
     const FrameOutput& GetLastOutput(Instance* instance);
     const UI::Environment& GetEnvironment(Instance* instance);
     Windowing::BackdropState GetFrameBackdrop(Instance* instance);
-    Image::Pixels ReadFrame(Instance* instance, Rect32 region, SArena* arena);
+    Image::Pixels ReadFrame(Instance* instance, Physical::Rect region, SArena* arena);
 
-    void Resize(Instance* instance, Size32 size, f32 scale);
-    Size32 GetSize(Instance* instance);
+    void Resize(Instance* instance, Logical::Size size, f32 scale);
+    Logical::Size GetSize(Instance* instance);
     f32 GetScale(Instance* instance);
 
     void SetSystemDark(Instance* instance, bool dark);

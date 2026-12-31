@@ -279,7 +279,7 @@ namespace UiTests
         Host::Step(app->Host, 16667);
         const auto idle = Host::GetAutomationState();
         CHECK(idle.Activity == Host::AutomationActivity::Idle && idle.HasPointer && !idle.PointerButtons);
-        CHECK(UI::GetMousePosition().X == 1 && idle.PointerPosition.X == press.PointerPosition.X && idle.PointerPosition.Y == press.PointerPosition.Y);
+        CHECK(UI::GetMousePosition().X == 2 && idle.PointerPosition.X == press.PointerPosition.X && idle.PointerPosition.Y == press.PointerPosition.Y);
 
         app->Driver.ExpiresUs = UI::GetFrameTimeUs() + 100000;
         CHECK(Host::Step(app->Host, 99999).WakeAtUs == app->Driver.ExpiresUs);
@@ -902,7 +902,7 @@ namespace UiTests
 
     void LiveFrame_PreviewZoom_PreservesPixelsAndFitsAcrossScales()
     {
-        static constexpr Size32 size = { 101, 67 };
+        static constexpr Physical::Size size = { 101, 67 };
         static constexpr f32 centerX = 120.25f, centerY = 89.5f;
         static u32 pixels[size.Height][size.Width];
         static Image::Handle bitmap;
@@ -922,9 +922,9 @@ namespace UiTests
         config.Build = []
         {
             using Harness::Cli::ViewApp::Preview;
-            const Preview preview(size, zoom ? zoom : Preview::FitZoom(size, { 160, 120 }));
+            const Preview preview(size, zoom ? zoom : Preview::FitZoom(size, UI::ToPhysical(Logical::Size{ 160, 120 })));
             UI::BeginContainer(S("canvas"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
-            preview.Build(bitmap, Color(0x808080), { 0, 0 }, centerX, centerY);
+            preview.Build(bitmap, Color(0x808080), { 0, 0 }, UI::ToPhysical(centerX), UI::ToPhysical(centerY));
             UI::EndContainer();
         };
         config.Shutdown = [] { Image::Release(&bitmap); };

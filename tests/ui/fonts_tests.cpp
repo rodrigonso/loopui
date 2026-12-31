@@ -496,13 +496,13 @@ namespace UiTests
             const SChar* serifName = Typography::FamilyName(Typography::FontRole::Serif);
             SChar monoChain[128] = {};
             SStr_Format(monoChain, S("NonExistentFontXYZ, %s, monospace"), monoName);
-            const Size16 directMono = Renderer::MeasureString(S("Hello 0123"), 10, { Font::FamilyOf(monoName), 16 });
-            const Size16 chainMono = Renderer::MeasureString(S("Hello 0123"), 10, { Font::FamilyOf(monoChain), 16 });
+            const Physical::Size directMono = Renderer::MeasureString(S("Hello 0123"), 10, { Font::FamilyOf(monoName), 16 });
+            const Physical::Size chainMono = Renderer::MeasureString(S("Hello 0123"), 10, { Font::FamilyOf(monoChain), 16 });
             CHECK(chainMono.Width == directMono.Width && chainMono.Height == directMono.Height);
 
-            const Size16 directSerif = Renderer::MeasureString(S("Hello 0123"), 10, { Font::FamilyOf(serifName), 16 });
-            const Size16 genericSerif = Renderer::MeasureString(S("Hello 0123"), 10, { Font::Serif, 16 });
-            const Size16 quotedSerif = Renderer::MeasureString(S("Hello 0123"), 10, { Font::FamilyOf(S(" 'MissingOne' , \"serif\" ")), 16 });
+            const Physical::Size directSerif = Renderer::MeasureString(S("Hello 0123"), 10, { Font::FamilyOf(serifName), 16 });
+            const Physical::Size genericSerif = Renderer::MeasureString(S("Hello 0123"), 10, { Font::Serif, 16 });
+            const Physical::Size quotedSerif = Renderer::MeasureString(S("Hello 0123"), 10, { Font::FamilyOf(S(" 'MissingOne' , \"serif\" ")), 16 });
             CHECK(genericSerif.Width == directSerif.Width && genericSerif.Height == directSerif.Height);
             CHECK(quotedSerif.Width == directSerif.Width && quotedSerif.Height == directSerif.Height);
 
@@ -519,14 +519,14 @@ namespace UiTests
 
             const Font::Family chainAB = Font::FamilyOf(S("LoopUIFallbackA, LoopUIFallbackB"));
             const Font::Family singleC = Font::FamilyOf(S("LoopUIFallbackC"));
-            const Size16 wChain = Renderer::MeasureString(S("AB"), 2, { chainAB, 20 });
-            const Size16 wSingle = Renderer::MeasureString(S("AB"), 2, { Font::FamilyOf(S("LoopUIFallbackA")), 20 });
-            const Size16 wSkipped = Renderer::MeasureString(S("AB"), 2, { Font::FamilyOf(S("MissingXYZ, LoopUIFallbackA, LoopUIFallbackB")), 20 });
-            const Size16 wQuoted = Renderer::MeasureString(S("AB"), 2, { Font::FamilyOf(S(" 'LoopUIFallbackA' , \"LoopUIFallbackB\" ")), 20 });
+            const Physical::Size wChain = Renderer::MeasureString(S("AB"), 2, { chainAB, 20 });
+            const Physical::Size wSingle = Renderer::MeasureString(S("AB"), 2, { Font::FamilyOf(S("LoopUIFallbackA")), 20 });
+            const Physical::Size wSkipped = Renderer::MeasureString(S("AB"), 2, { Font::FamilyOf(S("MissingXYZ, LoopUIFallbackA, LoopUIFallbackB")), 20 });
+            const Physical::Size wQuoted = Renderer::MeasureString(S("AB"), 2, { Font::FamilyOf(S(" 'LoopUIFallbackA' , \"LoopUIFallbackB\" ")), 20 });
             const SChar* longChain = S(
                 "MissingFamilyNameOne, MissingFamilyNameTwo, MissingFamilyNameThree, MissingFamilyNameFour, "
                 "MissingFamilyNameFive, LoopUIFallbackA, LoopUIFallbackB");
-            const Size16 wLong = Renderer::MeasureString(S("AB"), 2, { Font::FamilyOf(longChain), 20 });
+            const Physical::Size wLong = Renderer::MeasureString(S("AB"), 2, { Font::FamilyOf(longChain), 20 });
             CHECK(wChain.Width == 32);
             CHECK(wSingle.Width < wChain.Width);
             CHECK(wSkipped.Width == wChain.Width);

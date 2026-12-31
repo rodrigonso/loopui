@@ -78,7 +78,7 @@ namespace Windowing
 
     struct FrameMetrics
     {
-        Size32 ClientSize = {};
+        Physical::Size ClientSize = {};
         FrameToken Token = {};
         f32 Scale = 1;
         AppBarMetrics AppBar = {};
@@ -106,7 +106,7 @@ namespace Windowing
     {
         static constexpr u32 MaxAreas = 16;
 
-        const Rect32* DragAreas = nullptr;
+        const Physical::Rect* DragAreas = nullptr;
         u32 DragAreaCount = 0;
         u32 PlatformControlsHeight = 0;
         Opt<u16> PlatformControlsInset = {};
@@ -126,12 +126,12 @@ namespace Windowing::Internal
 
     struct PointerTracker
     {
-        Point32 Last = {};
+        Physical::Point Last = {};
         bool Valid = false;
 
         void Invalidate() { Valid = false; }
 
-        bool PostMove(Input::Sink events, Point32 point, bool wake = true)
+        bool PostMove(Input::Sink events, Physical::Point point, bool wake = true)
         {
             if (Valid && Last.X == point.X && Last.Y == point.Y) return false;
             Last = point;
@@ -144,7 +144,7 @@ namespace Windowing::Internal
             return !captured && PostMove(events, { c_pointerOutside, c_pointerOutside });
         }
 
-        void PostButton(Input::Sink events, Point32 point, Input::PointerButton button, bool down, u16 modifiers)
+        void PostButton(Input::Sink events, Physical::Point point, Input::PointerButton button, bool down, u16 modifiers)
         {
             PostMove(events, point, false);
             events.PointerButton(button, down, modifiers);
@@ -181,7 +181,7 @@ namespace Windowing::Internal
             SLockRelease(&DragLock);
         }
 
-        bool IsDragPoint(Point32 point)
+        bool IsDragPoint(Physical::Point point)
         {
             SLockAcquire(&DragLock);
             bool found = false;
@@ -206,7 +206,7 @@ namespace Windowing::Internal
             return true;
         }
 
-        ResizeSync CheckResizeLocked(FrameToken token, Size32 size) const
+        ResizeSync CheckResizeLocked(FrameToken token, Physical::Size size) const
         {
             if (!WaitingForResize) return ResizeSync::None;
             return token.Resize == Metrics.Token.Resize && size.Width == Metrics.ClientSize.Width && size.Height == Metrics.ClientSize.Height
@@ -293,7 +293,7 @@ namespace Windowing::Internal
 
     private:
         SLock DragLock = {};
-        Rect32 DragAreas[AppBarLayout::MaxAreas] = {};
+        Physical::Rect DragAreas[AppBarLayout::MaxAreas] = {};
         u32 DragCount = 0;
         u32 NextBackdropToken = 1;
         bool RetriedBackdrop = false;

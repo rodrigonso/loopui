@@ -6,12 +6,12 @@ namespace UI::FilterCore
 {
     struct Metrics
     {
-        Corners PanelCorners = {};
+        Logical::Corners PanelCorners = {};
         u16 ExtraTop = 0;
-        u16 Height = 0;
+        Size Height = {};
     };
 
-    Metrics Measure(ComponentSize size, Corners corners);
+    Metrics Measure(ComponentSize size, Logical::Corners corners);
 
     struct Session
     {

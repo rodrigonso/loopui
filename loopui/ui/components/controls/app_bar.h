@@ -61,7 +61,7 @@ namespace UI::AppBar
 
     void DragArea(ElementID id, bool replaceDefault = false);
 
-    void AddControlArea(Rect32 area);
+    void AddControlArea(Physical::Rect area);
 
-    void AddDragArea(Rect32 area);
+    void AddDragArea(Physical::Rect area);
 }

@@ -408,7 +408,7 @@ namespace
             {
                 auto* state = State<UI::Popover::State, UI::Popover::ReleaseState>([] { return UI::Popover::MakeState(); });
                 if (g_created) UI::Popover::Open(state);
-                UI::Popover::Begin(S("c"), state, Rect32{ 200, 100, 300, 130 }, Options<UI::Popover::Options>());
+                UI::Popover::Begin(S("c"), state, Physical::Rect{ 200, 100, 300, 130 }, Options<UI::Popover::Options>());
                 if (UI::Popover::AcceptsContent(state))
                 {
                     UI::Text(S("a"), Label(S("One")));
@@ -636,7 +636,7 @@ namespace
             }
             frame.Elements = Json::Serialize(arena, shown, false);
         }
-        const Size32 size = Host::GetSize(host);
+        const Physical::Size size = ToPhysical(Host::GetSize(host), Host::GetScale(host));
         frame.Pixels = Host::ReadFrame(host, { 0, 0, (i32)size.Width, (i32)size.Height }, arena);
         return frame;
     }

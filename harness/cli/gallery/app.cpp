@@ -196,7 +196,7 @@ namespace Harness::Cli::GalleryApp
                 {
                     const bool open = g->Sidebar.IsOpen();
                     const SString label = Label(open ? S("Collapse sidebar") : S("Expand sidebar"));
-                    const auto extent = UI::SizePixels(UI::Button::IconExtent(IconId::DockBottom));
+                    const auto extent = UI::Button::IconExtent(IconId::DockBottom);
                     auto& dock = UI::Button::Begin<UI::Button::IconResult>(S("toggle_sidebar"), UI::Button::Options{}.Ghost()
                         .Width(extent).Height(extent).FlexShrink(0).Padding(UI::Padding(0)));
                     dock.DataAs<UI::Button::IconResult>().Label = label;
@@ -258,9 +258,11 @@ namespace Harness::Cli::GalleryApp
             return item;
         }
 
-        void NavLink(PageId id, const SChar* title, const UI::Button::Options& options)
+        UI::Element* NavLink(PageId id, const SChar* title, const UI::Button::Options& options)
         {
-            if (UI::Button::Build(UI::KeyedID(S("nav_item"), (u32)id), Label(title), options).Activated()) NavigateTo(id);
+            const auto link = UI::Button::Build(UI::KeyedID(S("nav_item"), (u32)id), Label(title), options);
+            if (link.Activated()) NavigateTo(id);
+            return link.Box;
         }
 
         void DrawSectionGuide(UI::Element* content)
@@ -269,30 +271,32 @@ namespace Harness::Cli::GalleryApp
             if (!last) return;
             const Color color = UI::Theme::GetColor(UI::Theme::ColorToken::ControlTrack).ScaleAlpha(0.7f);
             const auto bounds = content->Geometry.ContentRect;
-            const i32 x = bounds.Left + UI::Sp(c_sectionInset) + UI::Sp(c_sectionIconSize) / 2;
+            const i32 x = bounds.Left + UI::ToPhysical(UI::Sp(c_sectionInset)) + UI::ToPhysical(UI::Sp(c_sectionIconSize)) / 2;
             const auto rect = last->Geometry.BorderRect;
-            const i32 bottom = (rect.Top + rect.Bottom) / 2 + 1;
-            Renderer::FillRect({ x, bounds.Top, x + 1, bottom }, color);
+            const i32 line = UI::ToPhysical(1);
+            Renderer::FillRect({ x, bounds.Top, x + line, (rect.Top + rect.Bottom) / 2 + line }, color);
         }
 
         void BuildNavigation()
         {
             const auto metrics = UI::GetControlMetrics();
-            const auto rowHeight = UI::SizePixels(metrics.Height);
+            const auto rowHeight = metrics.Height;
             const u16 inset = UI::Sp(c_sectionInset);
-            const u16 left = inset - metrics.BorderWidth;
+            const auto indentPadding = [](UI::Element& item, i32 indent) {
+                item.Layout.Padding.Left = (u16)(indent - item.Layout.Border.Left);
+            };
             for (const Page& page : c_pages)
             {
                 if (page.Section != Group::Start) continue;
                 const auto id = page.Items[0].Id;
-                UI::Button::Begin(UI::KeyedID(S("nav_item"), (u32)id),
-                    NavButton(g->ActivePage == &page).Height(rowHeight).Padding(UI::Padding(0, inset, 0, left)));
+                indentPadding(UI::Button::Begin(UI::KeyedID(S("nav_item"), (u32)id),
+                    NavButton(g->ActivePage == &page).Height(rowHeight).Padding(UI::Padding(0, inset))), UI::ToPhysical(inset));
                 NavHeading(page.StartIcon, page.Title);
                 if (UI::Button::End().Activated()) NavigateTo(id);
             }
 
-            const u16 indent = (u16)(left + UI::Sp(c_sectionIconSize) + metrics.Gap + UI::Sp(c_extraIconGap));
-            const auto childPadding = UI::Padding(0, inset, 0, indent);
+            const i32 childIndent = UI::ToPhysical(inset) + UI::ToPhysical(UI::Sp(c_sectionIconSize))
+                + UI::ToPhysical(metrics.Gap) + UI::ToPhysical(UI::Sp(c_extraIconGap));
             UI::Accordion::Begin(S("nav_groups"), g->Groups, UI::Accordion::Options{}.Bare().Dividers(false)
                 .AllowMultiple().Padding(UI::Padding(0)).Content(UI::ElementOptions{}.Padding(UI::Padding(0))
                     .Gap(UI::Sp(2)).RenderForeground(DrawSectionGuide)));
@@ -307,7 +311,8 @@ namespace Harness::Cli::GalleryApp
                 {
                     for (const Page& page : c_pages)
                         if ((u32)page.Section == group)
-                            NavLink(page.Items[0].Id, page.Title, NavButton(g->ActivePage == &page).Padding(childPadding));
+                            indentPadding(*NavLink(page.Items[0].Id, page.Title,
+                                NavButton(g->ActivePage == &page).Padding(UI::Padding(0, inset))), childIndent);
                 }
                 UI::Accordion::EndItem(g->Groups);
             }

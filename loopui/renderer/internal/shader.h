@@ -16,6 +16,6 @@ namespace Renderer
         void ReleaseShaderPipeline(void* pipeline);
         void CreateShaderSurface(ShaderSurface& surface);
         void ReleaseShaderSurface(ShaderSurface& surface);
-        Size32 BackdropSize();
+        Physical::Size BackdropSize();
     }
 }

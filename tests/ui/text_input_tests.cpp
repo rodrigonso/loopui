@@ -257,4 +257,19 @@ namespace UiTests
         CHECK(QueryNumber(engine, scroll, { S("data"), S("scrollPixels") }) == 0);
         Close(app);
     }
+
+    void TextInput_ScaleChange_KeepsCaretColumn()
+    {
+        Session* app = OpenFor<TextInputMultilineApp>();
+        UI::TextInput::SetText(TextInputMultilineApp::Notes, S("aaaaaaaa\na\naaaaaaaa"), 19);
+        DO(app->Engine, "click notes");
+        DO(app->Engine, "key --action edit.moveDocumentStart --wait");
+        for (u32 i = 0; i < 4; ++i) DO(app->Engine, "key arrow-right");
+        DO(app->Engine, "key arrow-down --wait");
+        DO(app->Engine, "prefer scale 2 --wait");
+        DO(app->Engine, "key arrow-down --wait");
+        DO(app->Engine, "type X --wait");
+        DO(app->Engine, "assert notes value == \"aaaaaaaa\\na\\naaaaXaaaa\"");
+        Close(app);
+    }
 }

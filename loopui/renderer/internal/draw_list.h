@@ -41,7 +41,7 @@ namespace Renderer
 
     struct ClipEntry
     {
-        Rect32 ScissorRect;
+        Physical::Rect ScissorRect;
         u32 ClipIndex = 0;
         u32 UnmaskedClipIndex = 0;
     };
@@ -65,14 +65,14 @@ namespace Renderer
     {
         TextureHandle Texture = nullptr;
         void* Attachment = nullptr;
-        Size32 Size = {};
+        Physical::Size Size = {};
         u32 Frame = 0;
         ShaderFormat Format = ShaderFormat::BGRA8;
         bool Busy = false;
 
-        static Size32 FitSize(f32 width, f32 height, u32 limit, ShaderOutput& output);
+        static Physical::Size FitSize(f32 width, f32 height, u32 limit, ShaderOutput& output);
 
-        bool Matches(Size32 size, ShaderFormat format) const
+        bool Matches(Physical::Size size, ShaderFormat format) const
         {
             return Format == format && Size.Width == size.Width && Size.Height == size.Height;
         }
@@ -177,7 +177,7 @@ namespace Renderer
         bool Recording = false;
         bool TargetReady = false;
         bool SupportsRGB10A2 = false;
-        Size32 CurrentFrameSize = {};
+        Physical::Size CurrentFrameSize = {};
         f32 ClearColor[4] = {};
 
         Font::Family DefaultFontFamily = Font::SystemUI;
@@ -207,11 +207,11 @@ namespace Renderer
 
     inline FrameState* g_frameState = nullptr;
 
-    inline f32 PhysicalLengthScale() { return g_frameState->DpiScale * fabsf(g_frameState->CurrentTransform.M11); }
+    inline f32 TransformLengthScale() { return fabsf(g_frameState->CurrentTransform.M11); }
 
-    inline bool PhysicalCornerRadii(f32 (&out)[4], Corners radii, f32 width, f32 height)
+    inline bool ClampCornerRadii(f32 (&out)[4], Physical::Corners radii, f32 width, f32 height)
     {
-        const f32 scale = PhysicalLengthScale();
+        const f32 scale = TransformLengthScale();
         const f32 limit = fmaxf(0.0f, 0.5f * fminf(width, height));
         out[0] = fminf(radii.TopLeft * scale, limit);
         out[1] = fminf(radii.TopRight * scale, limit);
@@ -311,43 +311,35 @@ namespace Renderer
         return PhysicalRectIntersectsClip(clip, x, y, w, h);
     }
 
-    inline bool LogicalHorizontalRangeInsideClip(const ClipEntry& clip, f32 logicalA, f32 logicalB)
+    inline bool HorizontalRangeInsideClip(const ClipEntry& clip, f32 left, f32 right)
     {
         if (!IsTranslationOnly(g_frameState->CurrentTransform)) return false;
-        f32 physicalA = (logicalA + g_frameState->CurrentTransform.M31) * g_frameState->DpiScale;
-        f32 physicalB = (logicalB + g_frameState->CurrentTransform.M31) * g_frameState->DpiScale;
-        const f32 left = LoopUI::Min(physicalA, physicalB);
-        const f32 right = LoopUI::Max(physicalA, physicalB);
+        left += g_frameState->CurrentTransform.M31;
+        right += g_frameState->CurrentTransform.M31;
         return left >= (f32)clip.ScissorRect.Left && right <= (f32)clip.ScissorRect.Right;
     }
 
-    inline bool LogicalHorizontalRangeIntersectsClip(const ClipEntry& clip, f32 logicalA, f32 logicalB)
+    inline bool HorizontalRangeIntersectsClip(const ClipEntry& clip, f32 left, f32 right)
     {
         if (!IsTranslationOnly(g_frameState->CurrentTransform)) return true;
-        f32 physicalA = (logicalA + g_frameState->CurrentTransform.M31) * g_frameState->DpiScale;
-        f32 physicalB = (logicalB + g_frameState->CurrentTransform.M31) * g_frameState->DpiScale;
-        const f32 left = LoopUI::Min(physicalA, physicalB);
-        const f32 right = LoopUI::Max(physicalA, physicalB);
+        left += g_frameState->CurrentTransform.M31;
+        right += g_frameState->CurrentTransform.M31;
         return right > (f32)clip.ScissorRect.Left && left < (f32)clip.ScissorRect.Right;
     }
 
-    inline bool LogicalVerticalRangeInsideClip(const ClipEntry& clip, f32 logicalTop, f32 logicalBottom)
+    inline bool VerticalRangeInsideClip(const ClipEntry& clip, f32 top, f32 bottom)
     {
         if (!IsTranslationOnly(g_frameState->CurrentTransform)) return false;
-        f32 physicalA = (logicalTop + g_frameState->CurrentTransform.M32) * g_frameState->DpiScale;
-        f32 physicalB = (logicalBottom + g_frameState->CurrentTransform.M32) * g_frameState->DpiScale;
-        const f32 top = LoopUI::Min(physicalA, physicalB);
-        const f32 bottom = LoopUI::Max(physicalA, physicalB);
+        top += g_frameState->CurrentTransform.M32;
+        bottom += g_frameState->CurrentTransform.M32;
         return top >= (f32)clip.ScissorRect.Top && bottom <= (f32)clip.ScissorRect.Bottom;
     }
 
-    inline bool LogicalVerticalRangeIntersectsClip(const ClipEntry& clip, f32 logicalTop, f32 logicalBottom)
+    inline bool VerticalRangeIntersectsClip(const ClipEntry& clip, f32 top, f32 bottom)
     {
         if (!IsTranslationOnly(g_frameState->CurrentTransform)) return true;
-        f32 physicalA = (logicalTop + g_frameState->CurrentTransform.M32) * g_frameState->DpiScale;
-        f32 physicalB = (logicalBottom + g_frameState->CurrentTransform.M32) * g_frameState->DpiScale;
-        const f32 top = LoopUI::Min(physicalA, physicalB);
-        const f32 bottom = LoopUI::Max(physicalA, physicalB);
+        top += g_frameState->CurrentTransform.M32;
+        bottom += g_frameState->CurrentTransform.M32;
         return bottom > (f32)clip.ScissorRect.Top && top < (f32)clip.ScissorRect.Bottom;
     }
 
@@ -356,20 +348,16 @@ namespace Renderer
         return g_frameState->CurrentPixelSnapping && IsTranslationOnly(g_frameState->CurrentTransform);
     }
 
-    inline bool PreparePhysicalRectForDraw(f32 logicalX, f32 logicalY, f32 logicalW, f32 logicalH, PreparedPhysicalRect* out, bool snap,
-        f32 cullExpand = 0.0f)
+    inline bool PreparePhysicalRectForDraw(f32 x, f32 y, f32 w, f32 h, PreparedPhysicalRect* out, bool snap, f32 cullExpand = 0.0f)
     {
-        f32 txX, txY, txW, txH;
-        TransformRect(logicalX, logicalY, logicalW, logicalH, g_frameState->CurrentTransform, txX, txY, txW, txH);
-
-        f32 dpi = g_frameState->DpiScale;
-        PreparedPhysicalRect prepared = { txX * dpi, txY * dpi, txW * dpi, txH * dpi };
+        PreparedPhysicalRect prepared;
+        TransformRect(x, y, w, h, g_frameState->CurrentTransform, prepared.X, prepared.Y, prepared.W, prepared.H);
         if (snap)
         {
-            f32 left = SnapPhysical(prepared.X);
-            f32 top = SnapPhysical(prepared.Y);
-            f32 right = SnapPhysical(prepared.X + prepared.W);
-            f32 bottom = SnapPhysical(prepared.Y + prepared.H);
+            f32 left = RoundToPixel(prepared.X);
+            f32 top = RoundToPixel(prepared.Y);
+            f32 right = RoundToPixel(prepared.X + prepared.W);
+            f32 bottom = RoundToPixel(prepared.Y + prepared.H);
             prepared = { left, top, right - left, bottom - top };
         }
         if (cullExpand > 0.0f)
@@ -394,7 +382,7 @@ namespace Renderer
         return dl.ClipStack[dl.ClipDepth - 1];
     }
 
-    inline Rect32f PhysicalBounds(Rect32 rect)
+    inline Physical::RectF PhysicalBounds(Physical::Rect rect)
     {
         return { (f32)rect.Left, (f32)rect.Top, (f32)rect.Right, (f32)rect.Bottom };
     }
@@ -417,7 +405,7 @@ namespace Renderer
         return dl.Clips.Data[clipIndex].Mask == 0 ? clipIndex : DrawListResolveMaskedClip(x, y, w, h);
     }
 
-    inline bool PrepareSurfaceQuad(DrawInstance& quad, Rect32f rect, Color tint, bool snap = false)
+    inline bool PrepareSurfaceQuad(DrawInstance& quad, Physical::RectF rect, Color tint, bool snap = false)
     {
         PreparedPhysicalRect bounds;
         if (!PreparePhysicalRectForDraw(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top, &bounds, snap))
@@ -469,9 +457,9 @@ namespace Renderer
         SArray_Reserve(&dl.Instances, (u32)required);
     }
 
-    bool DrawListIsOpaque(Rect32f rect);
+    bool DrawListIsOpaque(Physical::RectF rect);
     void DrawListEnableClearType();
-    TextAntialiasing DrawListTextAntialiasing(bool translationOnly, Rect32 scissor);
+    TextAntialiasing DrawListTextAntialiasing(bool translationOnly, Physical::Rect scissor);
     void DrawListResolveRunAntialiasing(u32 start);
 
     inline u32 AlternateGlyphColor(const Internal::BackdropScope& backdrop, u32 color)
@@ -558,9 +546,9 @@ namespace Renderer
         }
     }
 
-    void DrawListPushClip(Rect32f rect, Corners radii, u16 fadeLeft = 0, u16 fadeRight = 0);
+    void DrawListPushClip(Physical::RectF rect, Physical::Corners radii, u16 fadeLeft = 0, u16 fadeRight = 0);
     void DrawListPopClip();
-    u32 DrawListNarrowClip(Rect32f rect);
+    u32 DrawListNarrowClip(Physical::RectF rect);
     bool DrawListTryBatchShader(const ShaderPass& pass, const DrawInstance& quad);
     void DrawListAppendPath(u32 firstVertex, u32 indexCount);
 
@@ -569,7 +557,7 @@ namespace Renderer
         void InitializeFrameState(SArena* permanentArena);
         void ShutdownFrameState();
         const DrawList& CurrentDrawList();
-        void BeginRecording(Size32 viewportSize, f32 scale, FrameBackground background);
+        void BeginRecording(Physical::Size viewportSize, f32 scale, FrameBackground background);
         void EndRecording();
     }
 }

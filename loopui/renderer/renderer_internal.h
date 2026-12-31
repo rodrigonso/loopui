@@ -9,14 +9,14 @@ namespace Renderer
 
     namespace Internal
     {
-        void DrawScopedBackdrop(Shader shader, Rect32 rect, const ShaderContext& context, BackdropScope* scope);
+        void DrawScopedBackdrop(Shader shader, Physical::Rect rect, const ShaderContext& context, BackdropScope* scope);
         BackdropScope* PushBackdropScope(BackdropScope& scope);
         void PopBackdropScope(BackdropScope* previous);
         void TrimBackdropHistory(const BackdropFrame& frame, bool releaseAll = false);
         bool TracksOpaqueFills();
         void PushOpaqueFillScope(OpaqueFillRange& previous);
         void PopOpaqueFillScope(const OpaqueFillRange& previous);
-        Rect32f CurrentClipBounds();
+        Physical::RectF CurrentClipBounds();
     }
 
     void Initialize(SArena* permanentArena);
@@ -26,7 +26,7 @@ namespace Renderer
     void DestroyTarget(Target* target);
 
     void WaitForTarget(Target* target);
-    void BeginFrame(Target* target, Size32 size, f32 scale, FrameBackground background);
+    void BeginFrame(Target* target, Physical::Size size, f32 scale, FrameBackground background);
     bool EndFrame(Windowing::FrameToken token = {});
     void CancelFrame();
 
@@ -35,12 +35,12 @@ namespace Renderer
         void Initialize(SArena* permanentArena);
         void Drain();
         void Shutdown();
-        bool Prepare(Target* target, Size32 size, FrameBackground background);
+        bool Prepare(Target* target, Physical::Size size, FrameBackground background);
         bool Submit(Windowing::FrameToken token);
         void Discard();
     }
 
-    Image::Pixels ReadTarget(Target* target, Rect32 region, SArena* arena);
+    Image::Pixels ReadTarget(Target* target, Physical::Rect region, SArena* arena);
 
     struct FrameTimings
     {
@@ -53,6 +53,6 @@ namespace Renderer
 
     void InvalidateTextRenderingParameters();
 
-    void PushSurfaceClip(Rect32 rect, Corners radii, bool snap);
+    void PushSurfaceClip(Physical::Rect rect, Physical::Corners radii, bool snap);
     bool SetPixelSnapping(bool enabled);
 }

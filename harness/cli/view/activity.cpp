@@ -124,7 +124,7 @@ namespace Harness::Cli::ViewApp
                     if (reveal == 0.0f) continue;
                     const f32 detail = AnimateReveal(e.Reveal, e.Expanded) * e.DetailHeight;
                     rows[count] = { .Entry = &e };
-                    infos[count++] = { .Key = e.Id, .Height = rowHeight + roundf(detail) };
+                    infos[count++] = { .Key = e.Id, .Height = rowHeight + UI::ToLogical(roundf(detail)) };
                 }
                 if (count > header && reveal > 0.0f && reveal < 1.0f)
                     count = ClipRun(infos, header + 1, count, reveal);
@@ -242,9 +242,9 @@ namespace Harness::Cli::ViewApp
                 .Width(UI::SizeFill()).Height(UI::SizeFill())
                 .Padding(UI::Padding(UI::Sp(6), UI::Sp(8))));
             const i64 buildCount = UI::ListView::VisibleRowCount(log.List);
-            const i32 nodeSize = UI::Sp(c_nodeSize);
-            const i32 nodeTop = (rowHeight - nodeSize) / 2;
-            const i32 centerX = UI::Sp(c_rowInset) + nodeSize / 2;
+            const i32 nodeSize = UI::ToPhysical(UI::Sp(c_nodeSize));
+            const i32 nodeTop = (UI::ToPhysical(rowHeight) - nodeSize) / 2;
+            const i32 centerX = UI::ToPhysical(UI::Sp(c_rowInset)) + nodeSize / 2;
             auto connector = UI::ElementOptions{}.Position(UI::Position::Absolute).Width(UI::SizePixels(1))
                 .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::ControlTrack));
             for (i64 b = 0; b < buildCount; ++b)
@@ -264,10 +264,11 @@ namespace Harness::Cli::ViewApp
                     if (e.Expanded) options.SuppressHoverOverlay().SuppressPressedOverlay().SetCursor(UI::Cursor::Arrow);
                     UI::ListView::BeginRow(log.List, i, options.Column().Padding(UI::Padding(0))
                         .AlignItems(UI::AlignItems::Stretch).Overflow(UI::Overflow::Hidden));
-                    if (i > 0 && rows[i - 1].Entry) UI::MakeElement(S("connector_before"), connector.Inset(
-                        UI::Inset(0, UI::InsetAuto, max(0, (i32)infos[i].Height - nodeTop), centerX)));
-                    if (i + 1 < count && rows[i + 1].Entry) UI::MakeElement(S("connector_after"), connector.Inset(
-                        UI::Inset(nodeTop + nodeSize, UI::InsetAuto, 0, centerX)));
+                    const i32 height = (i32)RoundToPixel(UI::ToPhysical(infos[i].Height));
+                    if (i > 0 && rows[i - 1].Entry) UI::MakeElement(S("connector_before"), connector).Layout.Inset =
+                        Physical::Inset(0, UI::InsetAuto, max(0, height - nodeTop), centerX);
+                    if (i + 1 < count && rows[i + 1].Entry) UI::MakeElement(S("connector_after"), connector).Layout.Inset =
+                        Physical::Inset(nodeTop + nodeSize, UI::InsetAuto, 0, centerX);
                     BuildSummary(e, p, rowHeight);
                     if (e.Expanded || e.Reveal.Value > 0.0f) BuildDetail(e, p);
                 }

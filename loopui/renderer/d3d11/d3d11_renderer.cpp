@@ -156,12 +156,12 @@ namespace Renderer
                    * c_presentationBufferBucketPixels;
         }
 
-        Size32 DesiredBufferSize(Size32 size, bool window)
+        Physical::Size DesiredBufferSize(Physical::Size size, bool window)
         {
-            return window ? Size32{ BucketDimension(size.Width), BucketDimension(size.Height) } : size;
+            return window ? Physical::Size{ BucketDimension(size.Width), BucketDimension(size.Height) } : size;
         }
 
-        bool ShouldShrinkBuffer(Size32 allocated, Size32 desired)
+        bool ShouldShrinkBuffer(Physical::Size allocated, Physical::Size desired)
         {
             return allocated.Width >= desired.Width && allocated.Height >= desired.Height &&
                    (allocated.Width > desired.Width * 3 / 2 || allocated.Height > desired.Height * 3 / 2);
@@ -742,7 +742,7 @@ namespace Renderer
         AcquirePresentationBuffer(target, false);
     }
 
-    bool Backend::Prepare(Target* target, Size32 size, FrameBackground background)
+    bool Backend::Prepare(Target* target, Physical::Size size, FrameBackground background)
     {
         S_FAIL_IF(!target || !target->InUse, S("A frame needs a render target"));
         g_rendererState->Timings.WaitMs = 0.0f;
@@ -751,7 +751,7 @@ namespace Renderer
 
         g_rendererState->CurrentTarget = target;
         const bool window = target->NativeWindow != nullptr;
-        const Size32 desired = DesiredBufferSize(size, window);
+        const Physical::Size desired = DesiredBufferSize(size, window);
         if (!target->Buffers[0].Texture)
         {
             target->AllocatedSize = desired;
@@ -799,7 +799,7 @@ namespace Renderer
         return true;
     }
 
-    static void SubmitFramePasses(Target* target, Size32 size);
+    static void SubmitFramePasses(Target* target, Physical::Size size);
 
     bool Backend::Submit(Windowing::FrameToken token)
     {
@@ -843,7 +843,7 @@ namespace Renderer
 
         ctx->ClearRenderTargetView(target->Current->RTV, g_frameState->ClearColor);
 
-        Size32 sz = g_frameState->CurrentFrameSize;
+        Physical::Size sz = g_frameState->CurrentFrameSize;
         SubmitFramePasses(target, sz);
 
         if (recordGpuTiming)
@@ -902,13 +902,13 @@ namespace Renderer
         if (!enabled) g_rendererState->Timings.GpuMs = 0.0f;
     }
 
-    Image::Pixels ReadTarget(Target* target, Rect32 region, SArena* arena)
+    Image::Pixels ReadTarget(Target* target, Physical::Rect region, SArena* arena)
     {
         Image::Pixels result = {};
         if (g_rendererState->CurrentTarget || !target->Completed || !arena) return result;
         const ColorBuffer* buffer = target->Completed;
 
-        const Size32 size = target->CompletedSize;
+        const Physical::Size size = target->CompletedSize;
         const i32 left = region.Left > 0 ? region.Left : 0;
         const i32 top = region.Top > 0 ? region.Top : 0;
         const i32 right = region.Right < (i32)size.Width ? region.Right : (i32)size.Width;
@@ -950,7 +950,7 @@ namespace Renderer
         }
     }
 
-    static void SubmitFramePasses(Target* target, Size32 size)
+    static void SubmitFramePasses(Target* target, Physical::Size size)
     {
         const DrawList& dl = g_frameState->DrawList;
         if (!dl.Commands.Count && g_frameState->Shrink != ShrinkAction::Trim) return;
@@ -1147,7 +1147,7 @@ namespace Renderer
         surface = {};
     }
 
-    Size32 Backend::BackdropSize()
+    Physical::Size Backend::BackdropSize()
     {
         const auto* target = g_rendererState->CurrentTarget;
         if (!target || !target->Current) return {};

@@ -19,7 +19,7 @@ namespace UI
             { S("bottomLeft"), 0, 1 }, { S("bottomCenter"), 0.5f, 1 }, { S("bottomRight"), 1, 1 },
         };
 
-        Rect32f AlignedRect(Rect32f bounds, f32 width, f32 height, ImageAlignment alignment)
+        Physical::RectF AlignedRect(Physical::RectF bounds, f32 width, f32 height, ImageAlignment alignment)
         {
             const auto& anchor = c_anchors[(u8)alignment];
             const f32 left = bounds.Left + (bounds.Right - bounds.Left - width) * anchor.X;
@@ -27,20 +27,20 @@ namespace UI
             return { left, top, left + width, top + height };
         }
 
-        Size32 MeasureImage(LayoutNode* node, Constraints constraints)
+        Physical::Size MeasureImage(LayoutNode* node, Constraints constraints)
         {
-            const Rect32f source = *AsElement(node)->DataAs<ImageResult>().Draw.Source;
-            const u32 width = (u32)fmaxf(0, source.Right - source.Left);
-            const u32 height = (u32)fmaxf(0, source.Bottom - source.Top);
+            const Physical::RectF source = *AsElement(node)->DataAs<ImageResult>().Draw.Source;
+            const u32 width = ToPhysical((u32)fmaxf(0, source.Right - source.Left));
+            const u32 height = ToPhysical((u32)fmaxf(0, source.Bottom - source.Top));
             return { min(width, constraints.MaxWidth), min(height, constraints.MaxHeight) };
         }
 
         void RenderImage(Element* element)
         {
             const auto* data = &element->DataAs<ImageResult>();
-            const Rect32 content = element->Geometry.ContentRect;
-            const BorderRadius radius = element->Style.BorderRadius;
-            const Rect32f bounds = { (f32)content.Left, (f32)content.Top, (f32)content.Right, (f32)content.Bottom };
+            const Physical::Rect content = element->Geometry.ContentRect;
+            const Physical::Corners radius = element->Style.BorderRadius;
+            const Physical::RectF bounds = { (f32)content.Left, (f32)content.Top, (f32)content.Right, (f32)content.Bottom };
             const f32 boundsWidth = bounds.Right - bounds.Left;
             const f32 boundsHeight = bounds.Bottom - bounds.Top;
             if (boundsWidth <= 0.0f || boundsHeight <= 0.0f) return;
@@ -49,19 +49,19 @@ namespace UI
             {
                 if (!data->FallbackIcon && !data->FallbackColor.A) return;
                 const Color bg = data->FallbackColor.A ? data->FallbackColor : Theme::GetColor(Theme::ColorToken::SurfaceSubtle);
-                Renderer::FillRect(content, bg, radius.TopLeft, radius.TopRight, radius.BottomRight, radius.BottomLeft);
+                Renderer::FillRect(content, bg, radius);
                 if (data->FallbackIcon)
                 {
-                    const f32 minDim = fminf(boundsWidth, boundsHeight);
+                    const f32 minDim = ToLogical(fminf(boundsWidth, boundsHeight));
                     const u16 iconSize = (u16)max(12.0f, min(minDim * 0.4f, 48.0f));
                     Renderer::DrawIcon(data->FallbackIcon, content, Theme::GetColor(Theme::ColorToken::TextSecondary), iconSize);
                 }
                 return;
             }
 
-            Rect32f destination = bounds;
+            Physical::RectF destination = bounds;
             auto draw = data->Draw;
-            Rect32f& source = *draw.Source;
+            Physical::RectF& source = *draw.Source;
             const f32 width = source.Right - source.Left;
             const f32 height = source.Bottom - source.Top;
             if (data->Fit == ImageFit::Cover)
@@ -73,17 +73,17 @@ namespace UI
             }
             else if (data->Fit != ImageFit::Fill)
             {
-                f32 scale = 1.0f;
+                f32 scale = ToPhysical(1.0f);
                 if (data->Fit != ImageFit::None)
                 {
                     scale = fminf(boundsWidth / width, boundsHeight / height);
-                    if (data->Fit == ImageFit::ScaleDown) scale = fminf(scale, 1.0f);
+                    if (data->Fit == ImageFit::ScaleDown) scale = fminf(scale, ToPhysical(1.0f));
                 }
                 destination = AlignedRect(bounds, width * scale, height * scale, data->Alignment);
             }
 
             if (draw.Shader) draw.Context = Internal::ShaderInputs(draw.Shader, element);
-            Renderer::PushClipRect(content, radius.TopLeft, radius.TopRight, radius.BottomRight, radius.BottomLeft);
+            Renderer::PushClipRect(content, radius);
             Renderer::DrawImage(data->Image, destination, draw);
             Renderer::PopClipRect();
         }
@@ -113,7 +113,7 @@ namespace UI
     {
         const auto info = Image::GetInfo(image);
         auto draw = options._Draw;
-        if (!draw.Source) draw.Source = Rect32f{ 0, 0, (f32)info.Width, (f32)info.Height };
+        if (!draw.Source) draw.Source = Physical::RectF{ 0, 0, (f32)info.Width, (f32)info.Height };
         const bool ready = info.Status == Image::Status::Ready && draw.Source->Right > draw.Source->Left
             && draw.Source->Bottom > draw.Source->Top;
 

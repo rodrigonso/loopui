@@ -92,10 +92,10 @@ namespace UiTests
         AppBarPlatformControlsApp::Height = 46;
         Session* app = OpenFor<AppBarPlatformControlsApp>();
         DO(app->Engine, "prefer scale 2 --wait");
-        CHECK(Host::GetLastOutput(app->Host).AppBar.PlatformControlsHeight == 46);
+        CHECK(Host::GetLastOutput(app->Host).AppBar.PlatformControlsHeight == 92);
         AppBarPlatformControlsApp::Height = 38;
         DO(app->Engine, "step 1");
-        CHECK(Host::GetLastOutput(app->Host).AppBar.PlatformControlsHeight == 38);
+        CHECK(Host::GetLastOutput(app->Host).AppBar.PlatformControlsHeight == 76);
         AppBarPlatformControlsApp::Height = 0;
         DO(app->Engine, "step 1");
         CHECK(Host::GetLastOutput(app->Host).AppBar.PlatformControlsHeight == 0);

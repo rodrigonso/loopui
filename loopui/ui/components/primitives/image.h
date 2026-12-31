@@ -51,7 +51,7 @@ namespace UI
             _Draw.Sampling = sampling;
             return *this;
         }
-        ImageOptions& Source(Rect32f source)
+        ImageOptions& Source(Physical::RectF source)
         {
             _Draw.Source = source;
             return *this;

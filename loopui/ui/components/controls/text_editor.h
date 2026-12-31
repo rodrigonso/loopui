@@ -19,17 +19,17 @@ namespace UI::TextEditor
 
     struct GutterDrawContext
     {
-        Rect32 LaneRect = {};
-        Rect32 BandRect = {};
+        Physical::Rect LaneRect = {};
+        Physical::Rect BandRect = {};
         u32 FirstLine = 0;
         u32 LastLine = 0;
         u32 LineCount = 0;
         f32 LineHeight = 0.0f;
-        Rect32 (*_LineRect)(const void* ctx, u32 line) = nullptr;
+        Physical::Rect (*_LineRect)(const void* ctx, u32 line) = nullptr;
         i32 (*_BoundaryY)(const void* ctx, u32 beforeLine) = nullptr;
         const void* _Ctx = nullptr;
 
-        Rect32 LineRect(u32 line) const { return _LineRect ? _LineRect(_Ctx, line) : Rect32{}; }
+        Physical::Rect LineRect(u32 line) const { return _LineRect ? _LineRect(_Ctx, line) : Physical::Rect{}; }
         i32 BoundaryY(u32 beforeLine) const { return _BoundaryY ? _BoundaryY(_Ctx, beforeLine) : LaneRect.Top; }
     };
 
@@ -249,8 +249,8 @@ namespace UI::TextEditor
         u32 TotalVisualRows = 0;
     };
     ViewportInfo Viewport(const State* state);
-    Opt<Rect32> CaretRect(const State* state, u32 offset);
-    Opt<u32> OffsetAtPoint(const State* state, Point32 point);
+    Opt<Physical::Rect> CaretRect(const State* state, u32 offset);
+    Opt<u32> OffsetAtPoint(const State* state, Physical::Point point);
     void SetScroll(State* state, f32 scrollY, f32 scrollX);
     void SetScrollY(State* state, f32 scrollY);
     void SetScrollX(State* state, f32 scrollX);

@@ -47,9 +47,9 @@ namespace UI::RadioGroup
             }
         }
 
-        f32 DotDiameter(u16 circle)
+        f32 DotDiameter(i32 circle)
         {
-            i32 dot = max(4, (i32)(circle * 3 + 4) / 8);
+            i32 dot = max(ToPhysical(4), (circle * 3 + 4) / 8);
             if ((dot & 1) != (circle & 1)) dot += 1;
             return (f32)dot;
         }
@@ -57,24 +57,23 @@ namespace UI::RadioGroup
         void RenderRadioItem(Element* item)
         {
             auto& data = item->DataAs<ItemResult>();
-            const Rect32 content = item->Geometry.ContentRect;
-            const i32 circle = data.CircleSize;
+            const Physical::Rect content = item->Geometry.ContentRect;
+            const i32 circle = ToPhysical(data.CircleSize);
             const i32 left = content.Left - item->Layout.Gap - circle;
             const i32 top = !SString_IsEmpty(data.Description) ? content.Top : (content.Top + max(0, content.Bottom - content.Top - circle) / 2);
-            const Rect32 box = { left, top, left + circle, top + circle };
+            const Physical::Rect box = { left, top, left + circle, top + circle };
             const u16 radius = (u16)(circle / 2);
 
             const Color fill = Animation::To(&data.Fill, data.Selected ? data.SelectedColor : Chrome::FieldSurface(), Motion::State);
             const Color edge = data.Selected ? data.SelectedColor : Chrome::EdgeColor(Chrome::Edge::Indicator);
-            const Border bw = ControlBorder();
-            Renderer::DrawBorder(box, fill, edge, bw.Left, bw.Top, bw.Right, bw.Bottom, radius, radius, radius, radius);
+            Renderer::DrawBorder(box, fill, edge, ToPhysical(ControlBorder()), radius);
 
             Chrome::DrawStateOverlays(item, box, radius, fill);
 
             const f32 dotT = Animation::To(&data.Dot, data.Selected ? 1.0f : 0.0f, Motion::State);
             if (dotT > 0.01f)
             {
-                const f32 dot = DotDiameter(data.CircleSize) * (0.5f + 0.5f * dotT);
+                const f32 dot = DotDiameter(circle) * (0.5f + 0.5f * dotT);
                 const Color dotColor = Chrome::ContentOn(data.SelectedColor).ScaleAlpha(dotT);
                 Renderer::FillEllipse((f32)(box.Left + box.Right) * 0.5f, (f32)(box.Top + box.Bottom) * 0.5f, dot * 0.5f, dot * 0.5f, dotColor);
             }
@@ -83,13 +82,13 @@ namespace UI::RadioGroup
             if (group) UI::DrawFocusRing(item->Geometry.BorderRect, item->Style.BorderRadius, group->State.SampleFocusT());
         }
 
-        Size32 MeasureRadioItem(LayoutNode* node, Constraints)
+        Physical::Size MeasureRadioItem(LayoutNode* node, Constraints)
         {
             const auto& data = AsElement(node)->DataAs<ItemResult>();
-            return { 0, data.CircleSize };
+            return { 0, ToPhysical(data.CircleSize) };
         }
 
-        ElementOptions ItemOptions(ComponentSize size, u16 circle, bool disabled, bool groupDisabled, bool hasDescription)
+        ElementOptions ItemOptions(ComponentSize size, bool disabled, bool groupDisabled, bool hasDescription)
         {
             const u16 padY = hasDescription ? Sp(Theme::Spacing::XS) : 0;
             ElementOptions item = Chrome::Control(size)
@@ -102,7 +101,7 @@ namespace UI::RadioGroup
                                       .SuppressPressedOverlay()
                                       .Disabled(disabled)
                                       .SetCursor(Cursor::Hand);
-            item.Padding(Padding(padY, 0, padY, (u16)(circle + *item.Layout.ColumnGap)));
+            item.Padding(Padding(padY, 0));
             item.Style.RenderBackground = RenderRadioItem;
             item.Style.MeasureContent = MeasureRadioItem;
             if (groupDisabled) item.Style.Opacity = 1.0f;
@@ -182,7 +181,8 @@ namespace UI::RadioGroup
         const Element& root = *GetCurrentParent();
         const bool disabled = root.Behavior.Disabled || model.Disabled;
         Element& item = BeginContainer<ItemResult>(KeyedID(S("__item"), index),
-            ItemOptions(f.Size, f.Circle, disabled, root.Behavior.Disabled, !SString_IsEmpty(model.Description)));
+            ItemOptions(f.Size, disabled, root.Behavior.Disabled, !SString_IsEmpty(model.Description)));
+        item.Layout.Padding.Left = ToPhysical(f.Circle) + item.Layout.Gap;
         item.ContentMinHeightIsNatural = 1;
         auto& data = item.DataAs<ItemResult>();
         data.Label = CopyFrameString(model.Label);

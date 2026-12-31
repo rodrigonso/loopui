@@ -561,11 +561,11 @@ namespace UiTests
                 block.Top = 10;
                 block.LineHeight = lh;
                 block.FirstLine = firstLine;
-                Rect32 prev = UI::TextCore::LineRect(block, 0);
+                Physical::Rect prev = UI::TextCore::LineRect(block, 0);
                 CHECK(prev.Bottom > prev.Top);
                 for (u32 i = 1; i < 30; i++)
                 {
-                    Rect32 cur = UI::TextCore::LineRect(block, i);
+                    Physical::Rect cur = UI::TextCore::LineRect(block, i);
                     CHECK(cur.Top == prev.Bottom);
                     CHECK(cur.Bottom > cur.Top);
                     prev = cur;

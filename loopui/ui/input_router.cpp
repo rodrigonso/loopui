@@ -8,20 +8,20 @@
 
 namespace UI
 {
-    static bool EnterChildClip(const Element* el, Point32& position)
+    static bool EnterChildClip(const Element* el, Physical::Point& position)
     {
-        const Rect32 rect = Internal::WindowRect(el, el->Geometry.PaddingRect);
-        const Transform32 visual = el->Geometry.CumulativeVisualTransform;
+        const Physical::Rect rect = Internal::WindowRect(el, el->Geometry.PaddingRect);
+        const Physical::Transform visual = el->Geometry.CumulativeVisualTransform;
         if (!visual.IsIdentity())
         {
             if (visual.ScaleX == 0.0f || visual.ScaleY == 0.0f) return false;
-            const ScrollOffset scroll = el->Geometry.CumulativeScrollTransform;
-            const Point32 point = TransformPoint(position, scroll);
-            position.X = (i32)floorf((point.X + 0.5f - visual.TranslateX) / visual.ScaleX) - scroll.TranslateX;
-            position.Y = (i32)floorf((point.Y + 0.5f - visual.TranslateY) / visual.ScaleY) - scroll.TranslateY;
+            const Physical::Offset scroll = el->Geometry.CumulativeScrollTransform;
+            const Physical::Point point = TransformPoint(position, scroll);
+            position.X = (i32)floorf((point.X + 0.5f - visual.TranslateX) / visual.ScaleX) - scroll.X;
+            position.Y = (i32)floorf((point.Y + 0.5f - visual.TranslateY) / visual.ScaleY) - scroll.Y;
         }
         if (!PointInRect(position, rect)) return false;
-        const Corners corners = InnerClipRadii(el);
+        const Physical::Corners corners = InnerClipRadii(el);
         if (!corners.TopLeft && !corners.TopRight && !corners.BottomLeft && !corners.BottomRight) return true;
         const f32 x = (f32)(position.X - rect.Left) + 0.5f;
         const f32 y = (f32)(position.Y - rect.Top) + 0.5f;
@@ -33,16 +33,16 @@ namespace UI
         return dx <= 0 || dy <= 0 || dx * dx + dy * dy <= r * r;
     }
 
-    static bool EnterAncestorClips(const Element* el, Point32& position)
+    static bool EnterAncestorClips(const Element* el, Physical::Point& position)
     {
         for (const Element* parent = VisualParentOf(el); parent; parent = VisualParentOf(parent))
             if (parent->Internal.ClipChildren) return EnterAncestorClips(parent, position) && EnterChildClip(parent, position);
         return true;
     }
 
-    bool Internal::HitTest(const Element* el, Point32 position, Point32* local)
+    bool Internal::HitTest(const Element* el, Physical::Point position, Physical::Point* local)
     {
-        const Rect32 rect = HitRect(el);
+        const Physical::Rect rect = HitRect(el);
         if (!el->HasTransformedClip && !PointInRect(position, rect)) return false;
         if (!EnterAncestorClips(el, position)) return false;
         if (el->HasTransformedClip && !PointInRect(position, rect)) return false;
@@ -75,10 +75,10 @@ namespace UI
             return (u8)b - (u8)::Input::PointerButton::Left;
         }
 
-        template <typename Func> bool TraverseHitOrder(Element* root, Point32 position, Func&& visitor)
+        template <typename Func> bool TraverseHitOrder(Element* root, Physical::Point position, Func&& visitor)
         {
             if (!root) return true;
-            Point32 childPosition = position;
+            Physical::Point childPosition = position;
             if (Internal::MayRouteToChildren(root) && (!root->Internal.ClipChildren || EnterChildClip(root, childPosition)))
             {
                 auto descend = [&](Element* child) { return TraverseHitOrder(child, childPosition, visitor); };
@@ -147,7 +147,7 @@ namespace UI
             q.Count++;
         }
 
-        PointerTargets FindPointerTargets(Point32 position)
+        PointerTargets FindPointerTargets(Physical::Point position)
         {
             PointerTargets targets;
             Element* root = g_Context->RootElement;
@@ -156,7 +156,7 @@ namespace UI
                 if (PointInRect(position, g_Context->AppBar.ControlAreas[i])) { inAppBarControl = true; break; }
 
             TraverseHitOrder(root, position,
-                [&](Element* el, Point32 point)
+                [&](Element* el, Physical::Point point)
                 {
                     const auto& b = el->Behavior;
                     if (el == root || !Internal::ParticipatesInPointerRouting(el)) return true;
@@ -322,7 +322,7 @@ namespace UI
             const bool release = evt.Kind == EventKind::PointerUp;
             if (drag.State == DragPhase::Pressed)
             {
-                const auto slop = GetEnvironment().DragThreshold;
+                const Physical::Size slop = ToPhysical(GetEnvironment().DragThreshold);
                 const i64 dx = (i64)evt.Position.X - drag.PressPosition.X;
                 const i64 dy = (i64)evt.Position.Y - drag.PressPosition.Y;
                 if (std::abs(dx) <= slop.Width && std::abs(dy) <= slop.Height)
@@ -363,13 +363,13 @@ namespace UI
             if (!ctx->RootElement) return;
 
             input.RoutingValid = true;
-            Point32 resolvedAt = input.Position;
+            Physical::Point resolvedAt = input.Position;
             PointerTargets targets = FindPointerTargets(resolvedAt);
             input.HoverTarget = targets.Hover;
             input.PressTargetID = targets.Press ? targets.Press->ID : ElementID{};
             input.ScrollTargetID = targets.Scroll ? targets.Scroll->ID : ElementID{};
 
-            auto targetsAt = [&](Point32 pos) -> const PointerTargets&
+            auto targetsAt = [&](Physical::Point pos) -> const PointerTargets&
             {
                 if (pos.X != resolvedAt.X || pos.Y != resolvedAt.Y) { resolvedAt = pos; targets = FindPointerTargets(pos); }
                 return targets;
@@ -433,7 +433,7 @@ namespace UI
             }
         }
 
-        Element* FindDropTarget(Point32 position, u32 offeredKinds, Element** outHit = nullptr)
+        Element* FindDropTarget(Physical::Point position, u32 offeredKinds, Element** outHit = nullptr)
         {
             Element* root = g_Context->RootElement;
             if (outHit) *outHit = nullptr;
@@ -496,7 +496,7 @@ namespace UI
 
         bool MultiPress(const PointerState& input, u8 button, ElementID id, u32 count)
         {
-            constexpr i32 c_multiClickDistanceSq = 10 * 10;
+            const i32 maxDistance = ToPhysical(10);
             for (u32 i = 0; i < count; ++i)
                 if (input.PressIDHistory[button][i] != id) return false;
             for (u32 i = 0; i + 1 < count; ++i)
@@ -504,7 +504,7 @@ namespace UI
                 if (input.PressTimestampHistory[button][i] - input.PressTimestampHistory[button][i + 1] > input.DoubleClickTimeUs) return false;
                 const i32 dx = input.PressPositionHistory[button][i].X - input.PressPositionHistory[button][i + 1].X;
                 const i32 dy = input.PressPositionHistory[button][i].Y - input.PressPositionHistory[button][i + 1].Y;
-                if (dx * dx + dy * dy >= c_multiClickDistanceSq) return false;
+                if (dx * dx + dy * dy >= maxDistance * maxDistance) return false;
             }
             return true;
         }
@@ -530,7 +530,7 @@ namespace UI
 
                 const bool isMouse = IsMouseButton(evt->PointerButton);
                 const bool needsGeometry = isMouse || evt->Kind == EventKind::Scroll;
-                Point32 evtMouse = {};
+                Physical::Point evtMouse = {};
                 const bool inBounds = needsGeometry && Internal::HitTest(element, evt->Position, &evtMouse);
 
                 const u8 btnIdx = isMouse ? MouseButtonIndex(evt->PointerButton) : 0;
@@ -605,8 +605,8 @@ namespace UI
             using GesturePhase = ::Input::GesturePhase;
 
             struct Vec2f { f32 X = 0.0f, Y = 0.0f; };
-            struct Contact { u32 Id = 0; Point32 Position = {}; };
-            struct Sample { Point32 Position = {}; u64 TimeUs = 0; };
+            struct Contact { u32 Id = 0; Physical::Point Position = {}; };
+            struct Sample { Physical::Point Position = {}; u64 TimeUs = 0; };
 
             enum class TouchMode : u8
             {
@@ -626,7 +626,7 @@ namespace UI
                 return m == TouchMode::TwoPending || m == TouchMode::TwoPinch || m == TouchMode::TwoPan || m == TouchMode::TwoSimultaneous;
             }
 
-            static void Emit(Event* before, ::Input::Event src, Point32 pos, u16 mods, u64 nowUs)
+            static void Emit(Event* before, ::Input::Event src, Physical::Point pos, u16 mods, u64 nowUs)
             {
                 Event e = {};
                 static_cast<::Input::Event&>(e) = src;
@@ -636,19 +636,19 @@ namespace UI
                 InsertLogicalEventBefore(before, e);
             }
 
-            static void EmitMove(Event* before, Point32 pos, u16 mods, u64 nowUs) { Emit(before, { .Kind = EventKind::MouseMove }, pos, mods, nowUs); }
+            static void EmitMove(Event* before, Physical::Point pos, u16 mods, u64 nowUs) { Emit(before, { .Kind = EventKind::MouseMove }, pos, mods, nowUs); }
 
-            static void EmitButton(Event* before, EventKind kind, Point32 pos, u16 mods, u64 nowUs)
+            static void EmitButton(Event* before, EventKind kind, Physical::Point pos, u16 mods, u64 nowUs)
             {
                 Emit(before, { .Kind = kind, .PointerButton = ::Input::PointerButton::Left }, pos, mods, nowUs);
             }
 
-            static void EmitScroll(Event* before, Point32 pos, f32 dx, f32 dy, GesturePhase phase, u16 mods, u64 nowUs)
+            static void EmitScroll(Event* before, Physical::Point pos, f32 dx, f32 dy, GesturePhase phase, u16 mods, u64 nowUs)
             {
                 Emit(before, { .Kind = EventKind::Scroll, .ScrollDeltaX = dx, .ScrollDeltaY = dy, .ScrollUnit = ::Input::ScrollUnit::Pixel, .GesturePhase = phase }, pos, mods, nowUs);
             }
 
-            static void EmitMagnify(Event* before, Point32 pos, f32 delta, GesturePhase phase, u16 mods, u64 nowUs)
+            static void EmitMagnify(Event* before, Physical::Point pos, f32 delta, GesturePhase phase, u16 mods, u64 nowUs)
             {
                 Emit(before, { .Kind = EventKind::Magnify, .GesturePhase = phase, .MagnifyDelta = delta }, pos, mods, nowUs);
             }
@@ -663,7 +663,7 @@ namespace UI
             Contact Contacts[c_maxContacts] = {};
             u32 ContactCount = 0;
             TouchMode Mode = TouchMode::Idle;
-            Point32 StartPos = {}, LastPos = {};
+            Physical::Point StartPos = {}, LastPos = {};
             bool SentScroll = false, SentMagnify = false;
 
             f32 TwoStartDist = 0.0f, TwoLastDist = 0.0f;
@@ -675,12 +675,12 @@ namespace UI
             Vec2f Vel = {}, CarryVel = {};
             u64 CarryUntilUs = 0, MomentumLastUs = 0;
             bool MomentumActive = false;
-            Point32 MomentumPos = {};
+            Physical::Point MomentumPos = {};
             u16 MomentumModifiers = 0;
 
             void TwoFingerMetrics(Vec2f& mid, f32& dist) const
             {
-                const Point32 a = Contacts[0].Position, b = Contacts[1].Position;
+                const Physical::Point a = Contacts[0].Position, b = Contacts[1].Position;
                 dist = hypotf((f32)(b.X - a.X), (f32)(b.Y - a.Y));
                 mid = { 0.5f * (f32)(a.X + b.X), 0.5f * (f32)(a.Y + b.Y) };
             }
@@ -693,7 +693,7 @@ namespace UI
                 EmitScroll(before, MomentumPos, 0.0f, 0.0f, GesturePhase::Ended, MomentumModifiers, nowUs);
             }
 
-            void RecordHistory(Point32 pos, u64 nowUs)
+            void RecordHistory(Physical::Point pos, u64 nowUs)
             {
                 if (HistoryCount > 0)
                 {
@@ -721,7 +721,7 @@ namespace UI
                     if (b.TimeUs <= a.TimeUs) continue;
                     const f32 dt = max(0.008f, (f32)(b.TimeUs - a.TimeUs) * 1e-6f);
                     const f32 dx = (f32)(a.Position.X - b.Position.X), dy = (f32)(a.Position.Y - b.Position.Y);
-                    if (sumDt == 0.0f && (newest.TimeUs - a.TimeUs) <= 25'000 && hypotf(dx, dy) / dt < 80.0f && back + 2 < HistoryCount) continue;
+                    if (sumDt == 0.0f && (newest.TimeUs - a.TimeUs) <= 25'000 && hypotf(dx, dy) / dt < ToPhysical(80.0f) && back + 2 < HistoryCount) continue;
                     if (sumDt > 0.0f && (dx * sumDx + dy * sumDy) < 0.0f) break;
                     sumDx += dx; sumDy += dy; sumDt += dt;
                 }
@@ -729,19 +729,19 @@ namespace UI
 
                 out = { sumDx / sumDt, sumDy / sumDt };
                 f32 speed = hypotf(out.X, out.Y);
-                if (speed < c_momentumMinSpeed) return false;
+                if (speed < ToPhysical(c_momentumMinSpeed)) return false;
                 if (nowUs <= CarryUntilUs && (CarryVel.X * out.X + CarryVel.Y * out.Y) > 0.0f)
                 {
                     out = { out.X + CarryVel.X * 0.5f, out.Y + CarryVel.Y * 0.5f };
                     speed = hypotf(out.X, out.Y);
                 }
-                if (speed > c_momentumMaxSpeed) { const f32 s = c_momentumMaxSpeed / speed; out = { out.X * s, out.Y * s }; }
+                if (const f32 fastest = ToPhysical(c_momentumMaxSpeed); speed > fastest) { const f32 s = fastest / speed; out = { out.X * s, out.Y * s }; }
                 return true;
             }
 
             void OnDown(Event* evt, u32 idx, u64 nowUs)
             {
-                const Point32 pos = evt->Position;
+                const Physical::Point pos = evt->Position;
                 const u16 mods = evt->Modifiers;
                 CarryVel = MomentumActive ? Vel : Vec2f{};
                 CarryUntilUs = MomentumActive ? nowUs + c_carryWindowUs : 0;
@@ -781,7 +781,7 @@ namespace UI
 
             void OnMove(Event* evt, u32 idx, u64 nowUs)
             {
-                const Point32 pos = evt->Position;
+                const Physical::Point pos = evt->Position;
                 const u16 mods = evt->Modifiers;
                 Contacts[idx].Position = pos;
 
@@ -791,7 +791,7 @@ namespace UI
                     else if (Mode == TouchMode::Pending)
                     {
                         RecordHistory(pos, nowUs);
-                        if (hypotf((f32)(pos.X - StartPos.X), (f32)(pos.Y - StartPos.Y)) >= c_scrollSlop)
+                        if (hypotf((f32)(pos.X - StartPos.X), (f32)(pos.Y - StartPos.Y)) >= ToPhysical(c_scrollSlop))
                         {
                             Mode = TouchMode::Scrolling;
                             SentScroll = true;
@@ -813,24 +813,24 @@ namespace UI
                 Vec2f mid;
                 f32 dist = 0.0f;
                 TwoFingerMetrics(mid, dist);
-                const Point32 midPt = { (i32)mid.X, (i32)mid.Y };
+                const Physical::Point midPt = { (i32)mid.X, (i32)mid.Y };
 
                 if (Mode == TouchMode::TwoPending)
                 {
-                    if (fabsf(dist - TwoStartDist) >= c_pinchLockThreshold)
+                    if (fabsf(dist - TwoStartDist) >= ToPhysical(c_pinchLockThreshold))
                     {
                         Mode = TouchMode::TwoPinch;
-                        TwoLastDist = TwoStartDist >= c_minPinchDist ? TwoStartDist : dist;
+                        TwoLastDist = TwoStartDist >= ToPhysical(c_minPinchDist) ? TwoStartDist : dist;
                     }
-                    else if (hypotf(mid.X - TwoStartMid.X, mid.Y - TwoStartMid.Y) >= c_panLockThreshold)
+                    else if (hypotf(mid.X - TwoStartMid.X, mid.Y - TwoStartMid.Y) >= ToPhysical(c_panLockThreshold))
                     {
                         Mode = TouchMode::TwoPan;
                         TwoLastMid = TwoStartMid;
                     }
                 }
-                if ((Mode == TouchMode::TwoPinch || Mode == TouchMode::TwoSimultaneous) && dist >= c_minPinchDist)
+                if ((Mode == TouchMode::TwoPinch || Mode == TouchMode::TwoSimultaneous) && dist >= ToPhysical(c_minPinchDist))
                 {
-                    if (TwoLastDist < c_minPinchDist) TwoLastDist = dist;
+                    if (TwoLastDist < ToPhysical(c_minPinchDist)) TwoLastDist = dist;
                     else if (const f32 mag = dist / TwoLastDist - 1.0f; fabsf(mag) >= 1e-4f)
                     {
                         EmitMagnify(evt, midPt, mag, SentMagnify ? GesturePhase::Changed : GesturePhase::Began, mods, nowUs);
@@ -853,7 +853,7 @@ namespace UI
             void OnUp(Event* evt, u32 idx, u64 nowUs)
             {
                 const bool cancelled = evt->Kind == EventKind::TouchCancel;
-                const Point32 liftPos = cancelled ? Contacts[idx].Position : evt->Position;
+                const Physical::Point liftPos = cancelled ? Contacts[idx].Position : evt->Position;
                 const u16 mods = evt->Modifiers;
                 for (u32 i = idx + 1; i < ContactCount; i++) Contacts[i - 1] = Contacts[i];
                 ContactCount--;
@@ -892,7 +892,7 @@ namespace UI
                 else if (IsTwoFingerMode(Mode) && ContactCount < 2)
                 {
                     const GesturePhase phase = cancelled ? GesturePhase::Cancelled : GesturePhase::Ended;
-                    const Point32 midPt = { (i32)TwoLastMid.X, (i32)TwoLastMid.Y };
+                    const Physical::Point midPt = { (i32)TwoLastMid.X, (i32)TwoLastMid.Y };
                     if (SentMagnify) EmitMagnify(evt, midPt, 0.0f, phase, mods, nowUs);
                     if (SentScroll) EmitScroll(evt, midPt, 0.0f, 0.0f, phase, mods, nowUs);
                     SentMagnify = SentScroll = false;
@@ -911,7 +911,7 @@ namespace UI
                 const ScrollAxes axes = ScrollAxesForDelta(*target, Vel.X, Vel.Y);
                 if (!HasAxis(axes, ScrollAxes::Horizontal)) Vel.X = 0.0f;
                 if (!HasAxis(axes, ScrollAxes::Vertical)) Vel.Y = 0.0f;
-                if (hypotf(Vel.X, Vel.Y) < c_momentumStopSpeed) { StopMomentum(nullptr, nowUs); return; }
+                if (hypotf(Vel.X, Vel.Y) < ToPhysical(c_momentumStopSpeed)) { StopMomentum(nullptr, nowUs); return; }
 
                 const f32 dt = nowUs > MomentumLastUs ? min((f32)(nowUs - MomentumLastUs) * 1e-6f, 0.05f) : 0.0f;
                 MomentumLastUs = nowUs;
@@ -922,7 +922,7 @@ namespace UI
                 const f32 dx = Vel.X * step, dy = Vel.Y * step;
                 Vel = { Vel.X * decay, Vel.Y * decay };
 
-                if (hypotf(Vel.X, Vel.Y) < c_momentumStopSpeed)
+                if (hypotf(Vel.X, Vel.Y) < ToPhysical(c_momentumStopSpeed))
                 {
                     if (fabsf(dx) >= 0.01f || fabsf(dy) >= 0.01f) EmitScroll(nullptr, MomentumPos, dx, dy, GesturePhase::Momentum, MomentumModifiers, nowUs);
                     StopMomentum(nullptr, nowUs);
@@ -1219,7 +1219,7 @@ namespace UI
         if (pointer < start + edge) depth = -min(edge, start + edge - pointer);
         else if (pointer > end - edge) depth = min(edge, pointer - (end - edge));
         if (depth == 0) return 0.0f;
-        const f32 step = (f32)Sp(speed) * (f32)depth / (f32)edge * GetFrameDeltaMs() / 1000.0f;
+        const f32 step = ToPhysical((f32)Sp(speed)) * (f32)depth / (f32)edge * GetFrameDeltaMs() / 1000.0f;
         return depth > 0 ? max(step, 1.0f) : min(step, -1.0f);
     }
 
@@ -1451,22 +1451,15 @@ namespace UI
         Event* e = SArena_PushCopy<Event>(ctx->FrameContext->Arena, &evt, 1);
         e->Next = e->Prev = nullptr;
 
-        const f32 scale = ctx->FrameContext->Scale;
         if (evt.Kind == EventKind::MouseMove)
         {
             input.HoverSuppressed = false;
-            input.Position = { (i32)(evt.Position.X / scale), (i32)(evt.Position.Y / scale) };
-            e->Position = input.Position;
-        }
-        else if (evt.Kind == EventKind::DropEnter || evt.Kind == EventKind::DropMove || evt.Kind == EventKind::Drop)
-        {
-            e->Position = { (i32)(evt.Position.X / scale), (i32)(evt.Position.Y / scale) };
+            input.Position = evt.Position;
         }
         else if (evt.Kind == EventKind::TouchDown || evt.Kind == EventKind::TouchMove
                  || evt.Kind == EventKind::TouchUp || evt.Kind == EventKind::TouchCancel)
         {
             input.HoverSuppressed = true;
-            e->Position = { (i32)(evt.Position.X / scale), (i32)(evt.Position.Y / scale) };
         }
         else if (evt.Kind == EventKind::Scroll || evt.Kind == EventKind::Magnify
                  || ((evt.Kind == EventKind::PointerDown || evt.Kind == EventKind::PointerUp) && evt.PointerButton != ::Input::PointerButton::None))
@@ -1538,8 +1531,8 @@ namespace UI
 
     bool CancelPressed() { return g_Context->Nav.CancelPressed; }
 
-    Point32 GetMousePosition() { return g_Context->Input.Position; }
-    Point32 GetMousePositionInScrollSpace(const Element* el) { return TransformPoint(g_Context->Input.Position, el->Geometry.CumulativeScrollTransform); }
+    Physical::Point GetMousePosition() { return g_Context->Input.Position; }
+    Physical::Point GetMousePositionInScrollSpace(const Element* el) { return TransformPoint(g_Context->Input.Position, el->Geometry.CumulativeScrollTransform); }
     ElementID GetHotID() { return g_Context->Input.HotID; }
 
     ElementID Internal::PointerOrigin(::Input::PointerButton button)
@@ -1563,7 +1556,7 @@ namespace UI
     f32 ScrollPixelsFromDelta(f32 delta, ::Input::ScrollUnit unit)
     {
         constexpr u16 c_wheelLinePixelsDesign = 60;
-        return unit == ::Input::ScrollUnit::Line ? delta * (f32)Sp(c_wheelLinePixelsDesign) : delta;
+        return unit == ::Input::ScrollUnit::Line ? delta * ToPhysical((f32)Sp(c_wheelLinePixelsDesign)) : delta;
     }
 
     void ReportScrollEnds(Element* el, bool atTop, bool atBottom, bool atLeft, bool atRight)
