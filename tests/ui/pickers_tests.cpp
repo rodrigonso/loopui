@@ -366,8 +366,9 @@ namespace UiTests
         Pointer(engine, S("move"), at);
         DO(engine, "prefer motion full");
         DO(engine, "key escape");
-        ClickAt(engine, at);
+        Pointer(engine, S("down"), at);
         CHECK(QueryBox(engine, target).Width > 0);
+        Pointer(engine, S("up"), at);
         DO(engine, "wait");
         DO(engine, "prefer motion reduced --wait");
     }
@@ -415,12 +416,14 @@ namespace UiTests
 
         App::PickStart(engine);
         UI::DatePicker::Close(App::Picker);
+        DO(engine, "step 1");
         DO(engine, "wait");
         App::CheckClosedWith(engine, App::c_opening);
 
         App::PickStart(engine);
         UI::DatePicker::Close(App::Picker);
         UI::DatePicker::Open(App::Picker);
+        DO(engine, "step 1");
         DO(engine, "wait");
         DO(engine, "assert dates expanded == true");
         DO(engine, "key escape --wait");
@@ -476,6 +479,7 @@ namespace UiTests
         DO(engine, "key arrow-down --wait");
         CHECK(App::WarnTimeVal == edited);
         UI::TimePicker::Close(App::WarnTime);
+        DO(engine, "step 1");
         DO(engine, "wait");
         DO(engine, "assert tp_warn expanded == false");
         CHECK(App::WarnTimeVal == opening);

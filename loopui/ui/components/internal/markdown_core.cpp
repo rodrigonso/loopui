@@ -1976,6 +1976,11 @@ namespace UI::MarkdownCore
                     ++out.ContentRevision;
                     return out;
                 }
+                void TakeOrigin(Block* b, const Block& from)
+                {
+                    b->Origin = from.Origin;
+                    b->ContentRevision = from.ContentRevision + 1;
+                }
                 Block WithCells(const Block& b, const RichText* cells)
                 {
                     Block out = Edited(b);
@@ -4236,7 +4241,7 @@ namespace UI::MarkdownCore
                     {
                         Block rest = DocOps::Beside(current, DocOps::MakeEmptyBlock(doc));
                         rest.Content = tail;
-                        if (!at.Offset && rest.Kind == current.Kind && blocks.Data[0].Origin == UINT32_MAX) rest.Origin = current.Origin;
+                        if (!at.Offset && rest.Kind == current.Kind && blocks.Data[0].Origin == UINT32_MAX) DocOps::TakeOrigin(&rest, current);
                         SArray_Push(&blocks, rest);
                     }
                     History::Commit(doc, index, splits, blocks.Data, blocks.Count, History::Caret(caret));
@@ -4802,7 +4807,8 @@ namespace UI::MarkdownCore
             }
             if (!at.Offset && b.Content.Length && pair[1].Kind == b.Kind)
             {
-                std::swap(pair[0].Origin, pair[1].Origin);
+                DocOps::TakeOrigin(&pair[1], b);
+                pair[0].Origin = UINT32_MAX;
                 pair[1].StartNumber = b.StartNumber;
             }
             pair[0].Content = DocOps::SliceRich(arena, b.Content, 0, at.Offset);

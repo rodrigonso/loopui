@@ -1053,7 +1053,19 @@ namespace UnitTests
         ExpectEdit(below, 3, 17, erase, S("One\n"));
         ExpectEdit(below, 9, 3, [](Doc* doc) { Delete(doc, false); Undo(doc); }, below);
         ExpectEdit(S("| a | b |\n|---|---|\n| c1 | d1 |\n\nlast words\n"), 8, 15, erase, S("| a | b |\n|---|---|\n| c1 | d |\n\nwords\n"));
-        ExpectEdit(S("| a | b |\n|---|---|\n\n| c | d |\n|---|---|\n"), 3, 5, erase, S("| a | b |\n|---|---|\n\n|  | d |\n|---|---|\n"));
+        ExpectEdit(S("| a | b |\n|---|---|\n\n| c | d |\n|---|---|\n"), 3, 7, erase, S("| a | b |\n|---|---|\n\n|  | d |\n|---|---|\n"));
+    }
+
+    void Markdown_WysiwygSplitAtStart_KeepsEarlierEdits()
+    {
+        using namespace Wysiwyg;
+        const auto typeThenGoHome = [](Doc* doc)
+        {
+            InsertText(doc, S("x"), 1);
+            doc->Sel.Anchor.Offset = doc->Sel.Focus.Offset = 0;
+        };
+        ExpectEdit(S("* one\n* two\n"), 3, 3, [&](Doc* doc) { typeThenGoHome(doc); InsertNewline(doc, false); }, S("* \n* onex\n* two\n"));
+        ExpectEdit(S("one\n\ntwo\n"), 3, 3, [&](Doc* doc) { typeThenGoHome(doc); PasteText(doc, S("# T\n\n---"), 8); }, S("# T\n\n---\n\nonex\n\ntwo\n"));
     }
 
     void Markdown_WysiwygRandomEdits_SurviveReloadAndUndo()
