@@ -10,6 +10,25 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Changed
+
+- The keyboard focus ring is a solid ring just outside the control, with at least 3:1 contrast in the built-in
+  themes. A custom `FocusRing` colour is drawn as given instead of dimmed.
+- `UI::FindChild` finds an open overlay from the element it was declared in, not from the root.
+
+### Fixed
+
+- Two open overlays, such as menus, popovers or dialogs, can use the same ID in different parts of the UI instead
+  of ending the app.
+- `DatePicker` ranges go back to their previous dates when the picker closes before an end date is chosen, such as
+  with Escape or a click outside.
+- Date, time and colour pickers no longer change if you click them while they close after Escape, and
+  `TimePicker::Close` discards an unconfirmed time.
+- `TableView` rows can be selected without `RowIDs`. The selection then stays at the same positions; set `RowIDs`
+  to keep it on the same rows when they move.
+- Images with an embedded colour profile no longer fail to load on Windows. Palette and 16-bit RGB PNGs show their
+  correct colours, and a damaged or mismatched profile is ignored.
+
 ## [0.8.2] - 2026-12-31
 
 ### Added

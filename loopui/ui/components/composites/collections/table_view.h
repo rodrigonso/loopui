@@ -31,8 +31,6 @@ namespace UI::TableView
     struct Params
     {
         i64 ItemCount = 0;
-        // Keeps the cursor and selection on the same rows when they are reordered, inserted or removed.
-        // Without it, they stay at the same positions and a row's selection ID is its index + 1, whatever BeginRow gets.
         const u64* RowIDs = nullptr;
         const u8* RowSelectable = nullptr;
         u64 RowsRevision = 0;
