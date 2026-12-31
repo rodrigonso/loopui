@@ -321,6 +321,7 @@ namespace UI::MarkdownCore
             u32 TextEnd = 0;
             u32 End = 0;
             u32 Length = 0;
+            u32 Number = 1;
             Nesting Path = {};
             u8 Indents[MaxDepth] = {};
             NodeKind Kind = NodeKind::Paragraph;
@@ -328,6 +329,7 @@ namespace UI::MarkdownCore
             SChar Fence = 0;
             u8 FenceLength = 0;
             u8 Checked : 1 = false;
+            u8 Parenthesis : 1 = false;
             u8 Setext : 1 = false;
             u8 Patchable : 1 = false;
             u8 Leads : 1 = false;

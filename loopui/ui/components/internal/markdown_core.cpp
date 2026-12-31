@@ -2751,10 +2751,12 @@ namespace UI::MarkdownCore
                             .TextEnd = base + last.Start + last.TextEnd,
                             .End = base + end,
                             .Length = b.Content.Length,
+                            .Number = b.StartNumber,
                             .Path = b.Path,
                             .Kind = b.Kind,
                             .Level = b.Level,
                             .Checked = b.Checked,
+                            .Parenthesis = b.Parenthesis,
                             .Setext = underlined,
                             .Leads = leads,
                             .Follows = i > firstBlock,
@@ -3689,6 +3691,7 @@ namespace UI::MarkdownCore
                             const bool holdsPlace = HoldsPlace(Blocks, Count, i, walk);
                             const Nesting path = walk.Enter(b);
                             if (path != origin->Path || b.Kind != origin->Kind || b.Level != origin->Level) return 0;
+                            if (b.StartNumber != origin->Number || b.Parenthesis != origin->Parenthesis) return 0;
                             for (u32 level = 0; level < first->Path.Depth; ++level)
                                 if (path.IsList(level) && ItemWidths[level] != origin->Indents[level]) return 0;
                             const bool unchanged = IsUnchanged(b, *origin);
@@ -3754,7 +3757,7 @@ namespace UI::MarkdownCore
                         {
                             const u32 start = From.Origins.Data[b.Origin - 1].End;
                             const bool adjacent = copied && FollowsCopy(b);
-                            if (adjacent || (OpensWithBlankLine(start, origin->Start) && !(nested && !PreviousHasText)))
+                            if (adjacent || (path == origin->Path && OpensWithBlankLine(start, origin->Start) && !(nested && !PreviousHasText)))
                             {
                                 Copy(start, origin->Start);
                                 return;
@@ -4101,7 +4104,7 @@ namespace UI::MarkdownCore
                 u32 ImportSource(Doc* doc, const Doc& from)
                 {
                     const u32 base = doc->Source.Count;
-                    if (!from.Source.Count || from.Source.Count > CharOrigin::Offset - base) return UINT32_MAX;
+                    if (!from.Source.Count || (u64)base + from.Source.Count > CharOrigin::Offset) return UINT32_MAX;
                     Codec::Write(&doc->Source, from.Source.Data, from.Source.Count);
                     for (u32 i = 0; i < from.Inlines.Count; ++i)
                     {
@@ -4786,7 +4789,11 @@ namespace UI::MarkdownCore
                 pair[1].Bullet = b.Bullet;
                 pair[1].StartNumber = b.Number + 1;
             }
-            if (!at.Offset && b.Content.Length && pair[1].Kind == b.Kind) std::swap(pair[0].Origin, pair[1].Origin);
+            if (!at.Offset && b.Content.Length && pair[1].Kind == b.Kind)
+            {
+                std::swap(pair[0].Origin, pair[1].Origin);
+                pair[1].StartNumber = b.StartNumber;
+            }
             pair[0].Content = DocOps::SliceRich(arena, b.Content, 0, at.Offset);
             pair[1].Content = DocOps::SliceRich(arena, b.Content, at.Offset, b.Content.Length);
             return History::Commit(doc, at.Block, 1, pair, 2, History::Caret({ .Block = at.Block + 1 }));
