@@ -388,7 +388,6 @@ namespace UnitTests
             Wysiwyg::Doc plain = *doc;
             plain.Source = {};
             plain.SourceLength = 0;
-            plain.FrontMatterEnd = 0;
             plain.CrlfEndings = false;
             plain.Origins = {};
             plain.Inlines = {};

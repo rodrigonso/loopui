@@ -1974,12 +1974,8 @@ namespace UI::MarkdownCore
                 {
                     Block out = b;
                     ++out.ContentRevision;
+                    out.Untouched = false;
                     return out;
-                }
-                void TakeOrigin(Block* b, const Block& from)
-                {
-                    b->Origin = from.Origin;
-                    b->ContentRevision = from.ContentRevision + 1;
                 }
                 Block WithCells(const Block& b, const RichText* cells)
                 {
@@ -2489,7 +2485,7 @@ namespace UI::MarkdownCore
                     {
                         if (tracked)
                         {
-                            const u32 origin = from + doc->FrontMatterEnd;
+                            const u32 origin = from;
                             const bool opaque = c == c_unnamedImage || (stack.Count && SArray_Last(&stack)->Opaque);
                             origins[chars.Count] = origin | coded | (opaque ? CharOrigin::Opaque : 0);
                             for (u32 i = 0; i < stack.Count; ++i)
@@ -2559,8 +2555,8 @@ namespace UI::MarkdownCore
                                 {
                                     open.Item = doc->Inlines.Count;
                                     SArray_Push(&doc->Inlines, {
-                                        .Start = item.Start + doc->FrontMatterEnd,
-                                        .End = item.End + doc->FrontMatterEnd,
+                                        .Start = item.Start,
+                                        .End = item.End,
                                         .Outer = outer,
                                         .Kind = item.Kind,
                                         .Reference = IsReference(item),
@@ -2677,7 +2673,7 @@ namespace UI::MarkdownCore
                         {
                             RichText& cell = rich[row * cols + c];
                             cell = ParseInlines(doc, parsed, source, line, cells[c]);
-                            if (origins) origins[row * cols + c] = { { cells[c].Start + doc->FrontMatterEnd, cells[c].End + doc->FrontMatterEnd }, cell.Length };
+                            if (origins) origins[row * cols + c] = { cells[c], cell.Length };
                         }
                     }
                     b.Table.Cells = rich;
@@ -2738,7 +2734,6 @@ namespace UI::MarkdownCore
                     const Line* lines = parsed.Lines.Data;
                     const Line& first = lines[range.First];
                     const Line& last = lines[range.End - 1];
-                    const u32 base = doc->FrontMatterEnd;
                     const bool underlined = range.End < parsed.Lines.Count && lines[range.End].Kind == BlockKind::SetextUnderline;
                     const Line& bottom = lines[range.End - !underlined];
                     u32 end = bottom.End();
@@ -2751,10 +2746,10 @@ namespace UI::MarkdownCore
                         Block& b = doc->Blocks.Data[i];
                         const bool leads = i + 1 < doc->Blocks.Count;
                         BlockOrigin origin = {
-                            .Start = base + first.Start,
-                            .TextStart = base + first.Start + first.TextStart,
-                            .TextEnd = base + last.Start + last.TextEnd,
-                            .End = base + end,
+                            .Start = first.Start,
+                            .TextStart = first.Start + first.TextStart,
+                            .TextEnd = last.Start + last.TextEnd,
+                            .End = end,
                             .Length = b.Content.Length,
                             .Number = b.StartNumber,
                             .Path = b.Path,
@@ -2790,15 +2785,17 @@ namespace UI::MarkdownCore
                             if (first.Kind == BlockKind::Html) origin.Open = last.Level && last.Level != HtmlSyntax::c_element;
                         }
                         b.Origin = doc->Origins.Count;
+                        b.Untouched = true;
                         SArray_Push(&doc->Origins, origin);
                     }
                 }
 
-                void ParseBlocks(Doc* doc, const SChar* source, u32 length)
+                void ParseBlocks(Doc* doc, const SChar* source, TextRange body)
                 {
                     const bool tracked = doc->Source.Count;
                     Document parsed = {};
-                    Update(&parsed, source, length, { 0, 0, length }, false);
+                    Update(&parsed, source + body.Start, body.End - body.Start, { .NewLength = body.End - body.Start });
+                    for (u32 i = 0; i < parsed.Lines.Count; ++i) parsed.Lines.Data[i].Start += body.Start;
                     for (u32 i = 0; i < parsed.Lines.Count;)
                     {
                         const Line& line = parsed.Lines.Data[i];
@@ -2827,7 +2824,7 @@ namespace UI::MarkdownCore
                         {
                             const u32 start = line.Start + line.TextStart;
                             const Opt<u64> label = LabelHash(source, start + 1, Definitions::LabelEnd(source, line));
-                            SArray_Push(&doc->Definitions, { label.Or(0), { start + doc->FrontMatterEnd, line.Start + line.TextEnd + doc->FrontMatterEnd } });
+                            SArray_Push(&doc->Definitions, { label.Or(0), { start, line.Start + line.TextEnd } });
                         }
                     }
                     MarkdownCore::Release(&parsed);
@@ -3522,7 +3519,7 @@ namespace UI::MarkdownCore
                     Doc probe = { .DataArena = scratch.Arena };
                     probe.Blocks = SArray_Make<Block>(scratch.Arena, 4);
                     probe.Resources = SArray_Make<Resource>(scratch.Arena, 8);
-                    ParseBlocks(&probe, text->Data, text->Count);
+                    ParseBlocks(&probe, text->Data, { 0, text->Count });
                     const Block& read = probe.Blocks.Data[0];
                     bool same = probe.Blocks.Count == 1 && read.Kind == b.Kind && read.Checked == b.Checked && !read.Path.Depth
                         && (b.Kind != NodeKind::Heading || read.Level == b.Level) && DocOps::CellCountOf(read) == DocOps::CellCountOf(b)
@@ -3593,7 +3590,7 @@ namespace UI::MarkdownCore
                     const Doc& From;
                     const Block* Blocks = nullptr;
                     u32 Count = 0;
-                    bool Excerpt = false;
+                    bool Standalone = false;
                     SArray<SChar>* Out = nullptr;
                     SArray<u32> Dropped = {};
                     DocOps::ListWalk Walk = {};
@@ -3640,7 +3637,7 @@ namespace UI::MarkdownCore
                     static bool IsUnchanged(const Block& b, const BlockOrigin& origin)
                     {
                         if (b.Checked != origin.Checked) return false;
-                        if (b.ContentRevision == 1) return true;
+                        if (b.Untouched) return true;
                         if (b.Kind != NodeKind::Table) return DocOps::HoldsMarks(b.Kind) && KeepsText(b.Content, { origin.TextStart, origin.TextEnd }, origin.Length);
                         for (u32 i = 0; i < DocOps::CellCountOf(b); ++i)
                             if (!b.Table.Origins || !KeepsCell(b, i)) return false;
@@ -3665,7 +3662,7 @@ namespace UI::MarkdownCore
                     }
                     bool KeepsPlace(const Block& b, const Nesting& path) const
                     {
-                        const BlockOrigin* origin = Excerpt ? nullptr : OriginOf(From, b);
+                        const BlockOrigin* origin = OriginOf(From, b);
                         if (!origin || origin->Follows || b.Kind != origin->Kind || path != origin->Path) return false;
                         if (b.Kind != NodeKind::Table && !(b.Kind == NodeKind::CodeBlock && origin->Fence)) return false;
                         for (u32 level = 0; level < path.Depth; ++level)
@@ -3693,7 +3690,7 @@ namespace UI::MarkdownCore
 
                     u32 CopyableBlocks(u32 index) const
                     {
-                        const BlockOrigin* first = Excerpt ? nullptr : OriginOf(From, Blocks[index]);
+                        const BlockOrigin* first = OriginOf(From, Blocks[index]);
                         if (!first || first->Follows) return 0;
                         if (!FollowsCopy(Blocks[index]) && Walk.Open.Depth > first->Path.Depth && OpensDeeper(*first)) return 0;
                         DocOps::ListWalk walk = Walk;
@@ -3722,7 +3719,7 @@ namespace UI::MarkdownCore
                         return 0;
                     }
 
-                    InlineContext ContextFor(const Block& b) const { return { .Escaping = EscapingFor(From, b, Out->Arena, Excerpt), .Standalone = Excerpt }; }
+                    InlineContext ContextFor(const Block& b) const { return { .Escaping = EscapingFor(From, b, Out->Arena, Standalone), .Standalone = Standalone }; }
                     void PatchCells(const Block& b, const BlockOrigin& origin)
                     {
                         const InlineContext context = ContextFor(b);
@@ -3766,7 +3763,7 @@ namespace UI::MarkdownCore
                         const bool item = DocOps::IsListKind(b.Kind);
                         const bool afterItem = DocOps::IsListKind(Blocks[index - 1].Kind);
                         const bool nested = afterItem && path.SharedDepth(Walk.Open) == Walk.Open.Depth;
-                        const BlockOrigin* origin = Excerpt ? nullptr : OriginOf(From, b);
+                        const BlockOrigin* origin = OriginOf(From, b);
                         if (origin && b.Origin && !origin->Follows)
                         {
                             const u32 start = From.Origins.Data[b.Origin - 1].End;
@@ -3854,12 +3851,12 @@ namespace UI::MarkdownCore
                     }
                 };
 
-                void SerializeBlocks(const Doc& doc, const Block* blocks, u32 count, SArray<SChar>* out, bool excerpt = false)
+                void SerializeBlocks(const Doc& doc, const Block* blocks, u32 count, SArray<SChar>* out, bool standalone = false)
                 {
                     const SArenaTemp scratch = SArena_BeginScratch(out->Arena);
                     const u32 start = out->Count;
-                    const bool tracked = !excerpt && doc.Origins.Count && count;
-                    BlockWriter writer = { .From = doc, .Blocks = blocks, .Count = count, .Excerpt = excerpt, .Out = out, .Dropped = SArray_Make<u32>(scratch.Arena, 8) };
+                    const bool tracked = !standalone && doc.Origins.Count && count;
+                    BlockWriter writer = { .From = doc, .Blocks = blocks, .Count = count, .Standalone = standalone, .Out = out, .Dropped = SArray_Make<u32>(scratch.Arena, 8) };
                     if (tracked) writer.WriteLead();
                     writer.WriteBlocks();
                     if (tracked)
@@ -3907,7 +3904,7 @@ namespace UI::MarkdownCore
                     for (u32 i = 0; i < count; ++i)
                     {
                         if (!edit(&blocks[i], first + i)) continue;
-                        ++blocks[i].ContentRevision;
+                        blocks[i] = DocOps::Edited(blocks[i]);
                         changed = true;
                     }
                     if (changed) History::Commit(doc, first, count, blocks, count, doc->Sel);
@@ -4241,7 +4238,7 @@ namespace UI::MarkdownCore
                     {
                         Block rest = DocOps::Beside(current, DocOps::MakeEmptyBlock(doc));
                         rest.Content = tail;
-                        if (!at.Offset && rest.Kind == current.Kind && blocks.Data[0].Origin == UINT32_MAX) DocOps::TakeOrigin(&rest, current);
+                        if (!at.Offset && rest.Kind == current.Kind && blocks.Data[0].Origin == UINT32_MAX) rest.Origin = current.Origin;
                         SArray_Push(&blocks, rest);
                     }
                     History::Commit(doc, index, splits, blocks.Data, blocks.Count, History::Caret(caret));
@@ -4408,7 +4405,6 @@ namespace UI::MarkdownCore
             SArray_Clear(&doc->Inlines);
             SArray_Clear(&doc->Definitions);
             doc->SourceLength = 0;
-            doc->FrontMatterEnd = 0;
             doc->CrlfEndings = false;
             doc->UndoPos = 0;
             doc->LiveDataBytes = 0;
@@ -4517,12 +4513,12 @@ namespace UI::MarkdownCore
             doc->CrlfEndings = breaks && breaks == returns;
         }
 
-        static Block MakeUntypedBlock(Doc* doc)
+        static Block MakeUntypedBlock(Doc* doc, u32 bodyStart)
         {
             Block b = DocOps::MakeEmptyBlock(doc);
             if (!doc->Source.Count) return b;
             u32 start = doc->SourceLength;
-            while (start > doc->FrontMatterEnd && IsBlank(doc->Source.Data[start - 1])) --start;
+            while (start > bodyStart && IsBlank(doc->Source.Data[start - 1])) --start;
             if (start && doc->Source.Data[start - 1] != u'\n') start = doc->SourceLength;
             b.Origin = doc->Origins.Count;
             SArray_Push(&doc->Origins, { .Start = start, .TextStart = start, .TextEnd = start, .End = doc->SourceLength });
@@ -4534,9 +4530,9 @@ namespace UI::MarkdownCore
             if (!doc) return;
             Clear(doc);
             TrackSource(doc, markdown, length);
-            if (!doc->Fragment) doc->FrontMatterEnd = FrontMatterLength(markdown, length);
-            if (length > doc->FrontMatterEnd) Codec::ParseBlocks(doc, markdown + doc->FrontMatterEnd, length - doc->FrontMatterEnd);
-            if (!doc->Blocks.Count) SArray_Push(&doc->Blocks, MakeUntypedBlock(doc));
+            const u32 bodyStart = doc->Fragment ? 0 : FrontMatterLength(markdown, length);
+            if (length > bodyStart) Codec::ParseBlocks(doc, markdown, { bodyStart, length });
+            if (!doc->Blocks.Count) SArray_Push(&doc->Blocks, MakeUntypedBlock(doc, bodyStart));
             StoreMarkdown(doc, markdown, length);
         }
 
@@ -4807,7 +4803,7 @@ namespace UI::MarkdownCore
             }
             if (!at.Offset && b.Content.Length && pair[1].Kind == b.Kind)
             {
-                DocOps::TakeOrigin(&pair[1], b);
+                pair[1].Origin = b.Origin;
                 pair[0].Origin = UINT32_MAX;
                 pair[1].StartNumber = b.StartNumber;
             }

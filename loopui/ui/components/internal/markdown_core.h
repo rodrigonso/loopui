@@ -352,6 +352,7 @@ namespace UI::MarkdownCore
             Nesting Path = {};
             u8 Checked : 1 = false;
             u8 Parenthesis : 1 = false;
+            u8 Untouched : 1 = false;
             SChar Bullet = u'-';
             u32 StartNumber = 1;
             u32 Number = 1;
@@ -432,7 +433,6 @@ namespace UI::MarkdownCore
             SArray<Resource> Resources = {};
             SArray<SChar> Source = {};
             u32 SourceLength = 0;
-            u32 FrontMatterEnd = 0;
             bool CrlfEndings = false;
             bool Fragment = false;
             SArray<BlockOrigin> Origins = {};
