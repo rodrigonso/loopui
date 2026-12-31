@@ -169,17 +169,15 @@ namespace UI
 
     namespace
     {
-        f32 FocusRingDampen(Color focus)
-        {
-            const f32 delta = fabsf((f32)focus.Luminance() - (f32)Theme::GetColor(Theme::ColorToken::Background).Luminance()) / 255.0f;
-            const f32 scaled = 1.0f - (delta - 0.25f) * 0.75f;
-            return scaled < 0.50f ? 0.50f : (scaled > 1.0f ? 1.0f : scaled);
-        }
+        constexpr i32 c_focusRingOffset = 3;
+        constexpr i32 c_focusRingGap = 1;
 
         Color FocusedBorderColor()
         {
             const Color focus = Theme::GetColor(Theme::ColorToken::BorderFocus);
-            return focus.ScaleAlpha((Theme::Internal::IsActiveDark() ? 0.38f : 0.32f) * FocusRingDampen(focus));
+            const f32 delta = fabsf((f32)focus.Luminance() - (f32)Theme::GetColor(Theme::ColorToken::Background).Luminance()) / 255.0f;
+            const f32 dampen = LoopUI::Min(LoopUI::Max(1.0f - (delta - 0.25f) * 0.75f, 0.50f), 1.0f);
+            return focus.ScaleAlpha((Theme::Internal::IsActiveDark() ? 0.38f : 0.32f) * dampen);
         }
     }
 
@@ -195,16 +193,18 @@ namespace UI
     void DrawFocusRing(Rect32 rect, BorderRadius radius, f32 t, i32 offset)
     {
         if (t <= 0.0f) return;
-        const i32 width = offset > 0 ? offset : 2;
-        const Color focus = Theme::GetColor(Theme::ColorToken::FocusRing);
-        const bool dark = Theme::Internal::IsActiveDark();
-        const f32 dampen = FocusRingDampen(focus);
-        const f32 haloAlpha = (dark ? 0.16f : 0.12f) * dampen;
-        const f32 edgeAlpha = (dark ? 0.32f : 0.28f) * dampen;
-        const Rect32 halo = { rect.Left - width, rect.Top - width, rect.Right + width, rect.Bottom + width };
-        Renderer::DrawRect(halo, focus.ScaleAlpha(t * haloAlpha), (i16)width, (u16)(radius.TopLeft + width),
-            (u16)(radius.TopRight + width), (u16)(radius.BottomRight + width), (u16)(radius.BottomLeft + width));
-        Renderer::DrawRect(rect, focus.ScaleAlpha(t * edgeAlpha), 1, radius.TopLeft, radius.TopRight, radius.BottomRight, radius.BottomLeft);
+        if (offset <= 0) offset = c_focusRingOffset;
+        const i32 width = LoopUI::Max(offset - c_focusRingGap, 1);
+        const Rect32f clip = Renderer::Internal::CurrentClipBounds();
+        const auto low = [&](i32 edge, f32 limit) {
+            return (f32)(edge + 1) < limit ? edge - offset : LoopUI::Max(edge - offset, (i32)ceilf(limit - 0.01f));
+        };
+        const auto high = [&](i32 edge, f32 limit) {
+            return (f32)(edge - 1) > limit ? edge + offset : LoopUI::Min(edge + offset, (i32)floorf(limit + 0.01f));
+        };
+        const Rect32 ring = { low(rect.Left, clip.Left), low(rect.Top, clip.Top), high(rect.Right, clip.Right), high(rect.Bottom, clip.Bottom) };
+        Renderer::DrawRect(ring, Theme::GetColor(Theme::ColorToken::FocusRing).ScaleAlpha(t), (i16)width, (u16)(radius.TopLeft + offset),
+            (u16)(radius.TopRight + offset), (u16)(radius.BottomRight + offset), (u16)(radius.BottomLeft + offset));
     }
 
     namespace
@@ -373,7 +373,10 @@ namespace UI
                 expand(shadow.Key);
                 expand(shadow.Ambient);
             }
-            if (el->State.FocusT > 0.0f) { b.Left -= 2; b.Top -= 2; b.Right += 2; b.Bottom += 2; }
+            if (el->State.FocusT > 0.0f)
+            {
+                b = { b.Left - c_focusRingOffset, b.Top - c_focusRingOffset, b.Right + c_focusRingOffset, b.Bottom + c_focusRingOffset };
+            }
             if (b.Right <= b.Left || b.Bottom <= b.Top) return false;
             return !Renderer::LogicalRectIntersectsCurrentClip((f32)b.Left, (f32)b.Top, (f32)(b.Right - b.Left), (f32)(b.Bottom - b.Top));
         }
@@ -466,7 +469,7 @@ namespace UI
             for (Element* el = focusTarget; el && depth < c_maxDepth; el = VisualParentOf(el)) chain[depth++] = el;
             if (depth == 0 || chain[depth - 1] != g_Context->RootElement) return;
 
-            bool hasTransform[c_maxDepth], hasScroll[c_maxDepth], hasSnap[c_maxDepth], prevSnap[c_maxDepth];
+            bool hasTransform[c_maxDepth], hasClip[c_maxDepth], hasScroll[c_maxDepth], hasSnap[c_maxDepth], prevSnap[c_maxDepth];
             f32 opacity = 1.0f;
             u32 pushed = 0;
             bool visible = true;
@@ -478,6 +481,13 @@ namespace UI
                 hasSnap[k] = el->Style.PixelSnapping != 0;
                 prevSnap[k] = hasSnap[k] ? Renderer::SetPixelSnapping(el->Style.PixelSnapping == 2u) : true;
                 opacity *= el->Style.Opacity;
+                hasClip[k] = k + 1 < depth && el->Internal.ClipChildren;
+                if (hasClip[k])
+                {
+                    const Rect32 clip = el->Geometry.PaddingRect;
+                    Renderer::PushClipRect({ clip.Left - c_focusRingOffset, clip.Top - c_focusRingOffset,
+                        clip.Right + c_focusRingOffset, clip.Bottom + c_focusRingOffset });
+                }
                 hasScroll[k] = false;
                 if (k + 1 < depth && el->Internal.Scrollable)
                 {
@@ -501,6 +511,7 @@ namespace UI
             for (u32 k = pushed; k-- > 0;)
             {
                 if (hasScroll[k]) Renderer::PopMatrix();
+                if (hasClip[k]) Renderer::PopClipRect();
                 if (hasSnap[k]) Renderer::SetPixelSnapping(prevSnap[k]);
                 if (hasTransform[k]) Renderer::PopMatrix();
             }

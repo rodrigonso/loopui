@@ -3,6 +3,8 @@
 #include "loopui/ui/animations.h"
 #include "loopui/ui/frame.h"
 #include "loopui/ui/theme_internal.h"
+#include <float.h>
+#include <initializer_list>
 
 namespace UI::Theme
 {
@@ -13,10 +15,11 @@ namespace UI::Theme
             Color Accent;
             Color Subtle;
             Color Foreground;
+            Opt<Color> Ring = {};
         };
 
         constexpr AccentColors c_darkAccents[(u8)Accent::Count] = {
-            { Color(0xececf0), Color(255, 255, 255, 20), Color(0x111114) },
+            { Color(0xececf0), Color(255, 255, 255, 20), Color(0x111114), Color(0x868690) },
             { Color(0x3b6fd8), Color(59, 111, 216, 42), Color(0xffffff) },
             { Color(0x525eb3), Color(82, 94, 179, 44), Color(0xffffff) },
             { Color(0x6958b8), Color(105, 88, 184, 44), Color(0xffffff) },
@@ -27,7 +30,7 @@ namespace UI::Theme
             { Color(0xc23656), Color(194, 54, 86, 42), Color(0xffffff) },
         };
         constexpr AccentColors c_lightAccents[(u8)Accent::Count] = {
-            { Color(0x1c1c21), Color(0, 0, 0, 15), Color(0xffffff) },
+            { Color(0x1c1c21), Color(0, 0, 0, 15), Color(0xffffff), Color(0x6e6e78) },
             { Color(0x2563eb), Color(37, 99, 235, 26), Color(0xffffff) },
             { Color(0x4752a8), Color(71, 82, 168, 26), Color(0xffffff) },
             { Color(0x5b49ab), Color(91, 73, 171, 26), Color(0xffffff) },
@@ -96,15 +99,39 @@ namespace UI::Theme
             return { color, Color(color.R, color.G, color.B, appearance == Appearance::Dark ? 40 : 30), foreground };
         }
 
-        Color WithContrast(Color color, Color background, f32 ratio)
+        f32 LowestSurfaceContrast(const Color* p, Color color)
         {
+            const f32 luminance = Luminance(color);
+            f32 lowest = FLT_MAX;
+            for (ColorToken surface : { ColorToken::Background, ColorToken::Surface, ColorToken::SurfaceRaised })
+            {
+                const Color base = p[(u8)surface];
+                lowest = LoopUI::Min(lowest, ContrastRatio(luminance, Luminance(base)));
+                for (ColorToken token : { ColorToken::SurfaceSubtle, ColorToken::SurfaceSunken })
+                {
+                    const Color fill = p[(u8)token];
+                    const Color blended = Color::Lerp(base, Color(fill.R, fill.G, fill.B, base.A), fill.A / 255.0f);
+                    lowest = LoopUI::Min(lowest, ContrastRatio(luminance, Luminance(blended)));
+                }
+            }
+            return lowest;
+        }
+
+        Color WithSurfaceContrast(const Color* p, Color color, f32 ratio)
+        {
+            const Color background = p[(u8)ColorToken::Background];
             const Color black = Color(0, 0, 0, color.A);
             const Color white = Color(255, 255, 255, color.A);
             const Color target = ContrastRatio(white, background) > ContrastRatio(black, background) ? white : black;
             Color result = color;
-            for (u32 step = 1; step <= 20 && ContrastRatio(result, background) < ratio; step++)
+            f32 best = LowestSurfaceContrast(p, color);
+            for (u32 step = 1; step <= 20 && best < ratio; step++)
             {
-                result = Color::Lerp(color, target, step / 20.0f);
+                const Color candidate = Color::Lerp(color, target, step / 20.0f);
+                const f32 contrast = LowestSurfaceContrast(p, candidate);
+                if (contrast <= best) continue;
+                result = candidate;
+                best = contrast;
             }
             return result;
         }
@@ -125,12 +152,11 @@ namespace UI::Theme
 
         void ApplyAccent(Definition* theme, const AccentColors& colors)
         {
-            const Color focus = WithContrast(colors.Accent, theme->Colors[(u8)ColorToken::Background], 3.0f);
             theme->Colors[(u8)ColorToken::Accent] = colors.Accent;
             theme->Colors[(u8)ColorToken::AccentSubtle] = colors.Subtle;
             theme->Colors[(u8)ColorToken::AccentForeground] = colors.Foreground;
-            theme->Colors[(u8)ColorToken::FocusRing] = focus;
-            theme->Colors[(u8)ColorToken::BorderFocus] = focus;
+            theme->Colors[(u8)ColorToken::FocusRing] = WithSurfaceContrast(theme->Colors, colors.Ring.Or(colors.Accent), 3.0f);
+            theme->Colors[(u8)ColorToken::BorderFocus] = WithSurfaceContrast(theme->Colors, colors.Accent, 3.0f);
         }
 
         Definition MakeDarkTheme()

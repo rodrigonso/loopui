@@ -302,6 +302,115 @@ namespace UiTests
         Close(app);
     }
 
+    struct FocusRingApp
+    {
+        static constexpr const SChar* c_buttons[3] = { S("on_window"), S("on_card"), S("on_popover") };
+        static constexpr Theme::ColorToken c_surfaces[3] = { Theme::ColorToken::Background, Theme::ColorToken::Surface,
+            Theme::ColorToken::SurfaceRaised };
+
+        static void Build()
+        {
+            for (u32 i = 0; i < 3; ++i)
+            {
+                UI::BeginContainer(S("surface"), i,
+                    UI::ElementOptions{}.Column().Padding(20).BackgroundColor(Theme::GetColor(c_surfaces[i])));
+                UI::Button::Build(c_buttons[i], SString_Literal(UI::GetArena(), S("Save")), UI::Button::Options{}.Primary());
+                UI::EndContainer();
+            }
+        }
+    };
+
+    f32 WcagContrast(Color a, Color b)
+    {
+        const auto luminance = [](Color c) {
+            const auto linear = [](u8 value) {
+                const f32 v = value / 255.0f;
+                return v <= 0.04045f ? v / 12.92f : powf((v + 0.055f) / 1.055f, 2.4f);
+            };
+            return 0.2126f * linear(c.R) + 0.7152f * linear(c.G) + 0.0722f * linear(c.B) + 0.05f;
+        };
+        const f32 la = luminance(a), lb = luminance(b);
+        return la > lb ? la / lb : lb / la;
+    }
+
+    void Theme_FocusRing_KeepsContrastBesideAccentButtons()
+    {
+        using App = FocusRingApp;
+        Session* app = OpenFor<App>();
+        for (u32 button = 0; button < 3; ++button)
+        {
+            DO(app->Engine, "key tab --wait");
+            const Rect32 box = QueryBorderBox(app->Engine, App::c_buttons[button]);
+            const i32 x = (box.Left + box.Right) / 2;
+            for (const Theme::Id theme : { Theme::Dark, Theme::Light })
+            {
+                CHECK(Settings::SetTheme(theme));
+                for (u8 accent = 0; accent < (u8)Theme::Accent::Count; ++accent)
+                {
+                    Settings::SetAccent((Theme::Accent)accent);
+                    DO(app->Engine, "wait");
+                    const Color ring = InkAt(app->Engine, x, box.Top - 2);
+                    CHECK(WcagContrast(ring, InkAt(app->Engine, x, box.Top - 1)) >= 3.0f);
+                    CHECK(WcagContrast(ring, InkAt(app->Engine, x, box.Top - 6)) >= 3.0f);
+                }
+            }
+        }
+        Close(app);
+    }
+
+    void Theme_CustomFocusRing_DrawsExactColorForKeyboardOnly()
+    {
+        using App = FocusRingApp;
+        Session* app = OpenFor<App>();
+        Theme::Definition brand = Theme::GetBuiltInDark();
+        SStr_Copy(brand.Name, S("Brand"));
+        brand.Colors[(u8)Theme::ColorToken::FocusRing] = Color(0x305070);
+        const Theme::Id id = Theme::IdOf(S("Brand"));
+        CHECK(Theme::Set(id, brand) && Settings::SetTheme(id));
+        DO(app->Engine, "click on_window --wait");
+        const Rect32 box = QueryBorderBox(app->Engine, S("on_window"));
+        const i32 x = (box.Left + box.Right) / 2;
+        CHECK(InkAt(app->Engine, x, box.Top - 2) != Color(0x305070));
+        DO(app->Engine, "key tab --wait");
+        DO(app->Engine, "key shift+tab --wait");
+        CHECK(InkAt(app->Engine, x, box.Top - 2) == Color(0x305070));
+        Close(app);
+    }
+
+    struct FocusRingClipApp
+    {
+        static void Build()
+        {
+            UI::BeginContainer(S("page"), UI::ElementOptions{}.Column().Padding(40));
+            UI::BeginContainer(S("list"), UI::ElementOptions{}.Column().Width(UI::SizePixels(200)).Height(UI::SizePixels(80))
+                .Padding(10).Overflow(UI::Overflow::Auto));
+            UI::Button::Build(S("item"), SString_Literal(UI::GetArena(), S("Item")));
+            UI::BeginContainer(S("rest"), UI::ElementOptions{}.Height(UI::SizePixels(300)).FlexShrink(0));
+            UI::EndContainer();
+            UI::EndContainer();
+            UI::EndContainer();
+        }
+    };
+
+    void Theme_FocusRing_StaysInsideScrollArea()
+    {
+        using App = FocusRingClipApp;
+        Session* app = OpenFor<App>();
+        CHECK(Settings::SetTheme(Theme::Dark));
+        DO(app->Engine, "key tab --wait");
+        DO(app->Engine, "assert item state.keyboardFocus == hot");
+        DO(app->Engine, "scroll list --by 0,20 --wait");
+        const Rect32 list = QueryBorderBox(app->Engine, S("list"));
+        const Rect32 item = QueryBorderBox(app->Engine, S("item"));
+        const i32 x = (item.Left + item.Right) / 2;
+        if (CHECK(item.Top < list.Top - 4 && item.Bottom > list.Top))
+        {
+            CHECK(InkAt(app->Engine, x, item.Top - 2) == InkAt(app->Engine, list.Right + 10, item.Top - 2));
+            CHECK(InkAt(app->Engine, x, item.Bottom + 1) == Theme::GetColor(Theme::ColorToken::FocusRing));
+        }
+        Close(app);
+    }
+
     struct ThemeFrameApp
     {
         static inline bool Editing = false;

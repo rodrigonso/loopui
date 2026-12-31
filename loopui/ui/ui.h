@@ -869,7 +869,7 @@ namespace UI
 
     void DefaultRenderBackground(Element* element);
     void DefaultRenderForeground(Element* element);
-    void DrawFocusRing(Rect32 rect, BorderRadius radius, f32 t, i32 offset = 2);
+    void DrawFocusRing(Rect32 rect, BorderRadius radius, f32 t, i32 offset = 3);
     Corners InnerClipRadii(const Element* element);
 
     Element& MakeElement(const SChar* id, const ElementOptionsData& options = {},
