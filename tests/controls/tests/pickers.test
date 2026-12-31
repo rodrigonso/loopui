@@ -161,7 +161,7 @@ assert __ms_search state.keyboardFocus == active
 key shift+tab --wait
 assert multi_select expanded == false
 
-test "clicking a multi-select row keeps typing and Tab in the search flow" --reduced-motion --size 1280x1200
+test "clicking a multi-select row keeps typing and Tab in the search flow, and Escape keeps the toggles" --reduced-motion --size 1280x1200
 click multi_select --wait
 click __row:2 --in multi_select_flyout --wait
 assert __ms_search state.keyboardFocus == active
@@ -172,6 +172,9 @@ assert __select_all state.keyboardFocus == hot
 click __row:1 --in multi_select_flyout --wait
 assert multi_select selectedCount == 4
 assert __ms_search state.keyboardFocus == active
+key escape --wait
+assert multi_select expanded == false
+assert multi_select selectedCount == 4
 
 test "tree search highlights a direct match instead of an ancestor or the previous selection" --reduced-motion --size 1280x1200
 click tree_select --wait
