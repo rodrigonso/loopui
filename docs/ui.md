@@ -51,6 +51,9 @@ Behaviour shared by families:
   [ChatView](#conversations).
 - **Large collections:** set `RowsRevision`, `NodesRevision` or `ItemsRevision`, and change it whenever the
   keys, order or selectability change. Zero compares every row each build.
+- **Tables:** set `RowIDs`, unique and nonzero, to keep the selection on the same rows when they are sorted,
+  inserted or removed. Without it, the selection stays at the same positions, and `CursorRowID` and the other
+  selection functions use `index + 1`.
 - **Trees:** nodes can be in any order, linked by `ParentID`. For lazy nodes, rebuild them when
   `ExpansionRevision(state)` changes.
 
