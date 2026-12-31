@@ -100,6 +100,7 @@ elseif(APPLE)
         -ffast-math
         -fno-finite-math-only
         -fno-reciprocal-math
+        -fno-slp-vectorize
         -g
         -flto=full)
 endif()
@@ -126,7 +127,7 @@ function(loopui_configure_compilation target)
         if(_loopui_target_type STREQUAL "EXECUTABLE"
            OR _loopui_target_type STREQUAL "SHARED_LIBRARY"
            OR _loopui_target_type STREQUAL "MODULE_LIBRARY")
-            target_link_options(${target} PRIVATE "$<$<CONFIG:Release>:-flto=full>")
+            target_link_options(${target} PRIVATE "$<$<CONFIG:Release>:-flto=full;LINKER:-mllvm,-vectorize-slp=false>")
         endif()
     endif()
 endfunction()
