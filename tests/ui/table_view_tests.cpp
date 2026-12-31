@@ -190,7 +190,7 @@ namespace UiTests
         DO(engine, "assert __row:6 selected == true");
 
         DO(engine, "click __row:8 --wait");
-        DO(engine, "click __row:6 --modifiers Control --wait");
+        DO(engine, "click __row:6 --modifiers primary --wait");
         DO(engine, "assert table selectionCount == 2");
         DO(engine, "assert __row:7 selected == false");
         DO(engine, "click __row:8 --wait");
