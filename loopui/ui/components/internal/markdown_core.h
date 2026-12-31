@@ -309,18 +309,16 @@ namespace UI::MarkdownCore
             u32 First = 0;
             u32 Count = 0;
             TextStyle Outer = {};
-            InlineKind Kind = InlineKind::Emphasis;
+            u8 Mark = 0;
             bool Reference = false;
-            bool Bare = false;
+            bool Delimited = false;
         };
 
         struct BlockOrigin
         {
             u32 Start = 0;
-            u32 TextStart = 0;
-            u32 TextEnd = 0;
             u32 End = 0;
-            u32 Length = 0;
+            CellOrigin Content = {};
             u32 Number = 1;
             Nesting Path = {};
             u8 Indents[MaxDepth] = {};

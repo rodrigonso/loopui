@@ -989,6 +989,15 @@ namespace UnitTests
         ExpectEdit(S("a\r\n\r\n1. b\r\n1. c\r\n"), 1, 1,
             [](Doc* doc) { InsertNewline(doc, false); InsertText(doc, S("new"), 3); },
             S("a\r\n\r\nnew\r\n\r\n1. b\r\n1. c\r\n"));
+        ExpectEdit(S("* one\n\n  *  [X] __a__ [b]\n     more_\n  * [ ] [c]\n"), 0, 0,
+            [](Doc* doc)
+            {
+                ToggleTask(doc, 1);
+                ToggleTask(doc, 2);
+                doc->Sel.Anchor = doc->Sel.Focus = EndOf(*doc, S("[c]"));
+                InsertText(doc, S("d"), 1);
+            },
+            S("* one\n\n  *  [ ] __a__ [b]\n     more_\n  * [x] [c]d\n"));
     }
 
     void Markdown_WysiwygEditedBlock_KeepsSyntaxItDoesNotKnow()
