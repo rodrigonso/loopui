@@ -330,6 +330,7 @@ void App::Shutdown() { Image::Release(&logo); }
 ```
 
 - Formats: PNG, JPEG, BMP, TIFF, ICO and GIF (the first frame).
+- Colours are converted from an embedded profile to sRGB. On Windows, a profile that can't be used is ignored.
 - `LoadFromFile`, `LoadFromMemory`, `LoadFromResource` and `LoadFromPixels` are synchronous and
   thread-safe: load large images in `Tasks::Submit`. Release each handle once, even if the work was cancelled.
 - `Image::GetInfo(handle)` gives the size, `Status` and `Error`.
