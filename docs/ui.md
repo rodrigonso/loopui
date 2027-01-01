@@ -128,6 +128,9 @@ Style rows with `.Row({ ... })`, `.Divider(thickness, color)` and `.AlternatingR
 `.Bare()` removes the surface and inset, and `.Padding(...)` replaces the inset. Pass the same options to
 `FilterableListView::ComputeHeight`, which returns physical pixels, and `Begin`.
 
+Row and item heights you give a collection are [logical](#logical-and-physical-pixels). Heights it returns are
+physical.
+
 ### Options do something
 
 A component offers only the options it can use, so an option without effect doesn't compile:
@@ -305,7 +308,8 @@ thickness and shadows.
 |---|---|
 | Mix a design value with geometry | `UI::ToPhysical(UI::Sp(8))`. Integers round to at least 1; a `float` isn't rounded. |
 | Size an element from geometry | `UI::SizePhysical(rect.Right - rect.Left)` |
-| Turn geometry into an option | `UI::ToLogical(pixels)`, or set it on the element after `BeginContainer` |
+| Turn geometry or a `UI::Size` into an option | `UI::ToLogical(value)`, or set it on the element after `BeginContainer` |
+| Get the height of a line of text | `UI::LineHeight::Multiplier(1.3f).Resolve(font)`, or `Auto()` for the font's own |
 | Measure the window | `UI::GetWindowSize()` in logical pixels, `UI::GetWindowPixels()` in physical ones |
 | Round a computed position | `RoundToPixel(x)` |
 

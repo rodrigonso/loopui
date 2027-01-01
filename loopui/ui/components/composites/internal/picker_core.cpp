@@ -132,7 +132,7 @@ namespace UI::PickerCore
             height += (i32)ControlMinHeight(ComponentSize::Small).Value + insets.Top + insets.Bottom + ToPhysical(c_controlBorderWidth);
         }
         const auto bounds = Overlay::ResolvePlacement(params, { 0, (u32)max(0, height) });
-        const auto region = Chrome::InsetRegion(surface, (u16)ToLogical(bounds.Width->Value), (u16)ToLogical(bounds.MaxHeight.Value), (i32)ToLogical(height));
+        const auto region = Chrome::InsetRegion(surface, (u16)ToLogical(*bounds.Width), (u16)ToLogical(bounds.MaxHeight), (i32)ToLogical(height));
         surface.Layout.Padding = Padding{};
         const Physical::Edges insets = ToPhysical(region.Insets);
         height += border.Top + border.Bottom + insets.Top + insets.Bottom;

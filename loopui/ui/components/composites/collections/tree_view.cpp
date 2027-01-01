@@ -623,7 +623,7 @@ namespace UI::TreeView
             .IndentWidth = params.IndentWidth > 0.0f ? params.IndentWidth : (f32)Sp(Theme::Spacing::S),
             .Focus = focus,
         };
-        if (state->Frame.Tree.RowHeight <= 0.0f) state->Frame.Tree.RowHeight = ToLogical(ControlMinHeight(treeSize).Value);
+        if (state->Frame.Tree.RowHeight <= 0.0f) state->Frame.Tree.RowHeight = ToLogical(ControlMinHeight(treeSize));
         if (params.RevealCursor) SelectionCore::RequestReveal(&state->Sel, state->Sel.Cursor);
 
         if (state->PendingRevealNodeID != 0)

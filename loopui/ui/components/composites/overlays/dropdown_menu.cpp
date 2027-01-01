@@ -418,7 +418,7 @@ namespace UI::DropdownMenu
             coreParams.Gap = (menu->IsContextMenu || beside) ? (u16)0 : Sp(Theme::Spacing::XS);
             coreParams.ViewportInset = Sp(Theme::Spacing::S);
             const auto bounds = Overlay::ResolvePlacement(coreParams, {});
-            menu->_FrameRegion = Chrome::InsetRegion(flyoutOptions, (u16)ToLogical(bounds.MaxWidth.Value), (u16)ToLogical(bounds.MaxHeight.Value));
+            menu->_FrameRegion = Chrome::InsetRegion(flyoutOptions, (u16)ToLogical(bounds.MaxWidth), (u16)ToLogical(bounds.MaxHeight));
             flyoutOptions.Padding(menu->_FrameRegion.Insets);
             const Physical::Edges border = ToPhysical(flyoutOptions.Layout.Border.Or(Border{}));
             const Physical::Edges padding = ToPhysical(menu->_FrameRegion.Insets);
@@ -709,7 +709,7 @@ namespace UI::DropdownMenu
         const ComponentSize specSize = options._Size.Or(menu->_FrameSize);
         const Size defaultHeight = ControlMinHeight(specSize);
         const Size height = ToPhysical(options.Layout.Height.Or(defaultHeight));
-        const f32 rowHeight = ToLogical(height.Kind == SizeKind::PhysicalPixels ? height.Value : defaultHeight.Value);
+        const f32 rowHeight = ToLogical(height.Kind == SizeKind::PhysicalPixels ? height : defaultHeight);
         auto region = menu->_FrameRegion;
         region.FitRows(rowHeight);
         const u16 extra = region.Insets.Left - menu->_FrameRegion.Insets.Left;
@@ -912,7 +912,7 @@ namespace UI::DropdownMenu
         State* menu = ActiveTarget(state);
         if (!menu->_FrameContentEmitted) return;
         FlushSeparator(menu);
-        const f32 height = ToLogical(ControlMinHeight(menu->_FrameSize).Value);
+        const f32 height = ToLogical(ControlMinHeight(menu->_FrameSize));
         const Padding pad = Chrome::RowPadding(menu->_FrameRegion.RowRadius(height), height, Sp(Theme::Spacing::XXS / 2));
 
         BeginContainer(KeyedID(S("__section"), menu->_FrameDecorCount++), ElementOptions{}

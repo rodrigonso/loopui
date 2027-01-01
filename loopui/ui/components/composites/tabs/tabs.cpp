@@ -1422,7 +1422,7 @@ namespace UI::Tabs
                 state->Window = window;
                 const Axis axis = b.Metrics.TabAxis;
                 const Physical::Rect view = GetElement(state->ListElementID)->Geometry.ContentRect;
-                const f32 extent = ToLogical((f32)(axis.MainEnd(view) - axis.MainStart(view)));
+                const f32 extent = ToLogical(axis.MainEnd(view) - axis.MainStart(view));
                 if (state->Closing.NextKey == b.ActiveKey() && state->Closing.Release.Target == 0.0f)
                 {
                     state->ViewportExtent = -1.0f;

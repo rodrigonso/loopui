@@ -1,4 +1,5 @@
 #pragma once
+#include "loopui/core/crash.h"
 #include "loopui/core/types/basictypes.h"
 #include "loopui/core/types/arena.h"
 
@@ -47,6 +48,12 @@ namespace UI
     inline Size ToPhysical(Size size, f32 scale)
     {
         return size.Kind == SizeKind::Pixels ? SizePhysical(ToPhysical((u32)size.Value, scale)) : size;
+    }
+
+    inline f32 ToLogical(Size size, f32 scale)
+    {
+        S_FAIL_IF(size.Kind != SizeKind::Pixels && size.Kind != SizeKind::PhysicalPixels, LOOPUI_S("Only a size in pixels has a length"));
+        return size.Kind == SizeKind::Pixels ? (f32)size.Value : ToLogical((f32)size.Value, scale);
     }
 
     enum class FlexDirection : u8

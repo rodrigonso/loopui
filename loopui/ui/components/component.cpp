@@ -48,13 +48,13 @@ namespace UI
 
     u16 ControlCornerRadius(Opt<ComponentSize> size)
     {
-        return CornerRadiusForHeight(ToLogical(ControlMinHeight(size).Value));
+        return CornerRadiusForHeight(ToLogical(ControlMinHeight(size)));
     }
 
     u16 PanelCornerRadius(Opt<ComponentSize> size)
     {
         const ComponentSize resolved = EffectiveComponentSize(size);
-        const u16 limit = (u16)ceilf(ToLogical(ControlMinHeight(resolved).Value) * 0.5f) + CollectionSurfaceInset(resolved) + c_controlBorderWidth;
+        const u16 limit = (u16)ceilf(ToLogical(ControlMinHeight(resolved)) * 0.5f) + CollectionSurfaceInset(resolved) + c_controlBorderWidth;
         return min(Theme::PanelRadius(), limit);
     }
 
@@ -191,9 +191,8 @@ namespace UI
         RowRegion InsetRegion(const ElementOptionsData& surface, u16 maxWidth, u16 maxHeight, Opt<i32> contentHeight)
         {
             const auto extent = [](Opt<Size> size) -> i32 {
-                if (size && size->Kind == SizeKind::Pixels) return (i32)size->Value;
-                if (size && size->Kind == SizeKind::PhysicalPixels) return (i32)ToLogical(size->Value);
-                return UINT16_MAX;
+                const bool fixed = size && (size->Kind == SizeKind::Pixels || size->Kind == SizeKind::PhysicalPixels);
+                return fixed ? (i32)ToLogical(*size) : UINT16_MAX;
             };
             const auto& layout = surface.Layout;
             const Border border = layout.Border.Or(Border{});
@@ -219,7 +218,7 @@ namespace UI
             }
             if (surface.Style.BorderRadius) region.Radius = LargestCorner(Internal::InsetCorners(clamped, region.Insets));
             region.MaxWidth = (u16)max(1, width - region.Insets.Left - region.Insets.Right);
-            if (!padding) region.FitRows(ToLogical(ControlMinHeight(surface._Size).Value));
+            if (!padding) region.FitRows(ToLogical(ControlMinHeight(surface._Size)));
             return region;
         }
     }

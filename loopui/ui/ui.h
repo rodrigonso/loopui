@@ -468,7 +468,7 @@ namespace UI
         static constexpr LineHeight Pixels(f32 px) { return { px > 0.0f ? px : 0.0f }; }
 
         bool IsSet() const { return Encoded != 0.0f; }
-        f32 Resolve(f32 naturalHeight, u16 fontSize) const;
+        u32 Resolve(const Renderer::FontSpec& font) const;
         bool operator==(const LineHeight& other) const = default;
     };
     static_assert(sizeof(LineHeight) == 4);

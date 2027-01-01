@@ -304,7 +304,7 @@ namespace Harness::Cli::GalleryApp
                 auto panel = options.WithDefaults(UI::Chrome::Panel(options._Size).Row().Width(UI::SizeFit()).Gap(0));
                 const auto region = UI::Chrome::InsetRegion(panel);
                 const auto height = UI::ControlMinHeight(panel._Size);
-                const f32 rowHeight = UI::ToLogical((f32)height.Value);
+                const f32 rowHeight = UI::ToLogical(height);
                 const u16 radius = region.RowRadius(rowHeight);
                 const auto padding = UI::Chrome::RowPadding(radius, rowHeight);
                 UI::BeginContainer<Result>(id, panel.Padding(region.Insets));

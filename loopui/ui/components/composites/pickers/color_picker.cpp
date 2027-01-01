@@ -589,7 +589,7 @@ namespace UI::ColorPicker
                 const Size swatchExtent = options._SwatchOnly ? SizePhysical((u32)max(1, (i32)controlHeight.Value - frame))
                                                               : ToPhysical(SizePixels(fontSize + Sp(Theme::Spacing::XXS)));
                 Element& swatch = BeginContainer<SwatchResult>(S("__swatch"),
-                    SwatchOptions(swatchExtent, CornerRadiusForHeight(ToLogical(swatchExtent.Value))));
+                    SwatchOptions(swatchExtent, CornerRadiusForHeight(ToLogical(swatchExtent))));
                 swatch.DataAs<SwatchResult>() = { value, false };
                 EndContainer();
                 if (!options._SwatchOnly)

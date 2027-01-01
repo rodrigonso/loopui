@@ -17,7 +17,12 @@ scaled display. In code that draws, measures text or reads `element->Geometry`:
 
 1. Wrap fixed sizes in `UI::ToPhysical(...)`.
 2. Size elements from geometry with `UI::SizePhysical`, and pass other measurements to options through `UI::ToLogical`.
-3. Check each screen with `loopui start --scale 1.5`. These mistakes don't show at 100%.
+3. Row and item heights you give a collection are still logical. Pass a measured height, or a `UI::Size` such as
+   `ControlMinHeight()`, through `UI::ToLogical`.
+4. Replace `SizeKind::Pixels` with `SizeKind::PhysicalPixels` where you check a size on `element->Layout`.
+5. Replace your own line height maths with `LineHeight::Resolve(font)`. Custom line heights now round up to whole
+   physical pixels, so text on a scaled display can be a pixel taller or shorter.
+6. Check each screen with `loopui start --scale 1.5`. These mistakes don't show at 100%.
 
 ### Added
 
@@ -36,12 +41,12 @@ scaled display. In code that draws, measures text or reads `element->Geometry`:
     pixels.
   - Everything `Renderer` takes and returns, except font sizes, text decoration thickness and shadows.
   - `LayoutMeasureFn` constraints and results, `TextEditor::Viewport`, `SetScroll`, `CaretRect` and
-    `OffsetAtPoint`, `Markdown::OffsetRect`, `ListView::MeasureContentHeight` and
-    `FilterableListView::ComputeHeight`.
+    `OffsetAtPoint`, `Markdown::OffsetRect`, `ListView::MeasureContentHeight`,
+    `FilterableListView::ComputeHeight`, and the heights `TableView::RowHeight` and `TreeView::RowHeight` return.
   - The anchor rectangles of flyouts, popovers and dropdowns, `Overlay::ScreenRect`, `PanelRect` and
     `Placement::PanelOffset`, `AppBar::AddControlArea` and `AddDragArea`, and the `Tabs` bar's rectangles and
     `HitTestBar`.
-  - The radius and offset `DrawFocusRing` takes, and what `LineHeight::Resolve` returns.
+  - The radius and offset `DrawFocusRing` takes.
 - **Breaking:** geometry types are in the `Logical` and `Physical` namespaces, which say which pixels they count:
 
   | Before | Now |
@@ -58,6 +63,7 @@ scaled display. In code that draws, measures text or reads `element->Geometry`:
 - **Breaking:** `ControlMetrics::Height`, `ControlMinHeight`, `Chip::Height`, `Button::IconExtent` and
   `Tabs::DefaultBarHeight` return a `UI::Size`. Pass it straight to `.Height(...)`.
   `Overlay::FlyoutParams` and `Overlay::Placement` hold their widths and heights as `UI::Size` too.
+- **Breaking:** `LineHeight::Resolve` takes the font, and returns the height of a line in whole physical pixels.
 - **Breaking:** make a `UI::Size` with `SizePixels`, `SizePhysical` and the like, not `{ value, kind }`.
 - **Breaking:** `Renderer::LogicalRectIntersectsCurrentClip` is now `RectIntersectsCurrentClip`, and
   `LayoutNode::ContentMaxSize` is now `Geometry.MaxContentSize`.
