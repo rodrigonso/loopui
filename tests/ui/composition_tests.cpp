@@ -559,10 +559,10 @@ namespace UiTests
 
         const auto panel = CustomWidgetOptions{}.Padding(0).Border(2).MaxWidth(UI::SizePixels(24))
             .BorderRadius(32).WithDefaults(UI::Chrome::Panel());
-        const auto region = UI::Chrome::InsetRegion(panel, 40);
+        const auto region = UI::Chrome::InsetRegion(panel, UI::SizePixels(40));
         CHECK(region.Insets.Left == 0 && region.MaxWidth == 20);
-        CHECK(region.RowRadius(32) == 10);
-        CHECK(UI::Chrome::InsetRegion(panel, 16).RowRadius(32) == 6);
+        CHECK(region.RowRadius(UI::SizePixels(32)) == 10);
+        CHECK(UI::Chrome::InsetRegion(panel, UI::SizePixels(16)).RowRadius(UI::SizePixels(32)) == 6);
 
         const auto safe = UI::Chrome::SafePadding(Logical::Corners(16, 0, 0, 0), UI::Padding(1));
         const i32 dx = 16 - safe.Left, dy = 16 - safe.Top;

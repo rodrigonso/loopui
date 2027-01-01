@@ -1,5 +1,6 @@
 #include "tests/ui/support.h"
 #include "loopui/ui/components/controls/button.h"
+#include "loopui/ui/components/composites/collections/list_view.h"
 #include "loopui/ui/components/composites/collections/table_view.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
@@ -32,7 +33,7 @@ namespace UiTests
             UI::TableView::Params params = {};
             params.ItemCount = 1;
             params.RowIDs = &RowID;
-            params.RowHeight = 24;
+            params.RowHeight = UI::SizePixels(24);
             params.Columns = columns;
             params.ColumnCount = 2;
             if (Fixed) params.ColumnLayout = UI::TableView::ColumnLayoutMode::Fixed;
@@ -176,7 +177,7 @@ namespace UiTests
             params.ItemCount = Count;
             params.RowIDs = UseRowIDs ? Records : nullptr;
             params.RowSelectable = UseSelectable ? SkipThird : nullptr;
-            params.RowHeight = 24;
+            params.RowHeight = UI::SizePixels(24);
             params.Columns = &column;
             params.ColumnCount = 1;
             params.MultiSelect = true;
@@ -291,6 +292,82 @@ namespace UiTests
         DO(engine, "step 3");
         DO(engine, "assert table cursorKey == 7");
         DO(engine, "assert __row:7 selected == true");
+        Close(app);
+    }
+
+    struct TableUnitsApp
+    {
+        static inline UI::TableView::State* Table = nullptr;
+        static inline UI::ListView::State* List = nullptr;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Table = UI::TableView::MakeState();
+            List = UI::ListView::MakeState();
+        }
+        static void Shutdown()
+        {
+            UI::TableView::ReleaseState(Table);
+            UI::ListView::ReleaseState(List);
+        }
+
+        static void Build()
+        {
+            using namespace UI;
+            BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()));
+            static const u64 id = 1;
+            TableView::Column columns[] = {
+                { .PixelWidth = Sp(50), .SizeKind = Collections::ColumnSizeKind::Pixels },
+                { .GridWidth = Sp(40) },
+                { .MinWidth = Sp(60), .SizeKind = Collections::ColumnSizeKind::Fit },
+            };
+            TableView::Begin(S("table"), Table,
+                { .ItemCount = 1, .RowIDs = &id, .Columns = columns, .ColumnCount = 3, .ColumnLayout = TableView::ColumnLayoutMode::Fixed, .ShowHeader = false },
+                TableView::Options{}.Height(SizePixels(100)));
+            TableView::BeginRow(Table, 0, id);
+            for (u32 column = 0; column < 3; ++column)
+            {
+                TableView::BeginCell(Table, column);
+                BeginContainer(KeyedID(S("content"), column), ElementOptions{}.Width(SizeFill()).Height(SizePixels(4)));
+                EndContainer();
+                TableView::EndCell(Table);
+            }
+            TableView::EndRow(Table);
+            TableView::End(Table);
+
+            ListView::Begin(S("list"), List, { .Rows = { .Count = 1, .UniformRowHeight = TableView::RowHeight(Table) } }, ListView::Options{}.Height(SizePixels(100)));
+            ListView::BeginRow(List, 0, ElementOptions{});
+            BeginContainer(S("row_content"), ElementOptions{}.Width(SizePixels(4)).Height(SizeFill()));
+            EndContainer();
+            ListView::EndRow(List);
+            ListView::End(List);
+            EndContainer();
+        }
+    };
+
+    void TableView_ScaledDisplayAndFont_KeepsSizesInTheirUnits()
+    {
+        Session* app = OpenFor<TableUnitsApp>({ 800, 400 });
+        auto* engine = app->Engine;
+        auto theme = UI::Theme::GetBuiltInDark();
+        theme.FontSize = 26;
+        const auto id = UI::Theme::IdOf(S("Large"));
+        CHECK(UI::Theme::Set(id, theme, false) && UI::Settings::SetTheme(id));
+        DO(engine, "prefer scale 1.5");
+        DO(engine, "step 3");
+
+        const auto size = [&](const SChar* target)
+        {
+            const Physical::Rect box = QueryBorderBox(engine, target);
+            return Physical::Point{ box.Right - box.Left, box.Bottom - box.Top };
+        };
+        CHECK(size(S("content:0")).X == 150);
+        CHECK(size(S("content:1")).X == 120);
+        CHECK(size(S("content:2")).X == 180);
+
+        const UI::Size rowHeight = UI::ControlMinHeight();
+        CHECK(UI::TableView::RowHeight(TableUnitsApp::Table).Value == rowHeight.Value);
+        CHECK(size(S("row_content")).Y == (i32)rowHeight.Value);
         Close(app);
     }
 

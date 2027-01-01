@@ -60,13 +60,13 @@ namespace UI::FilterableListView
         return options.WithDefaults(defaults.Column().Gap(0).ClipChildren().SuppressKeyboardFocusRing());
     }
 
-    f32 ComputeHeight(const Options& options, const ListView::Model& rows)
+    Size ComputeHeight(const Options& options, const ListView::Model& rows)
     {
         ElementOptions surface = Surface(options);
         const auto body = ListCore::ResolveBody(surface, options._Body, options._Bare);
         const auto bar = FilterCore::Measure(EffectiveComponentSize(options._Size), Chrome::InnerCorners(surface));
         const Border border = surface.Layout.Border.Or(Border{});
-        return (f32)(ToPhysical(border.Top) + ToPhysical(border.Bottom) + (i32)bar.Height.Value) + ListView::MeasureBodyHeight(rows, body);
+        return SizePhysical(ToPhysical(border.Top) + ToPhysical(border.Bottom) + bar.Height.Value + (u32)ListView::MeasureBodyHeight(rows, body));
     }
 
     SString FilterText(State* state) { return state ? TextInput::Text(state->FilterInput) : SString{}; }

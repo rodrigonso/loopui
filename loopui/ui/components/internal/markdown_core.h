@@ -165,7 +165,7 @@ namespace UI::MarkdownCore
 
         u16 FontSize(f32 multiplier) const { return (u16)(Font.Size * multiplier + 0.5f); }
         u16 Em(f32 multiplier) const { return (u16)RoundToPixel(ToPhysical((f32)Font.Size * multiplier)); }
-        f32 LineHeight() const { return ceilf(ToPhysical((f32)Font.Size * 1.5f)); }
+        f32 LineHeight() const { return (f32)UI::LineHeight::Multiplier(1.5f).Resolve(Font); }
         u16 CodeSizeAt(u16 fontSize) const;
         bool operator==(const Typography&) const = default;
     };

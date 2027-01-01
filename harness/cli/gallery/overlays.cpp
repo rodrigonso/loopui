@@ -291,7 +291,7 @@ namespace Harness::Cli::GalleryApp
                     UI::TextInput::Options{}.Width(UI::SizeFill()).LeadingIcon(UI::IconId::Search).Placeholder(S("Filter components...")).Clearable());
 
                 const SString q = UI::TextInput::Text(g->ListFilter);
-                const f32 rowH = UI::ToLogical(UI::GetControlMetrics().Height) + UI::Sp(12);
+                const UI::Size rowH = UI::SizePhysical(UI::GetControlMetrics().Height.Value + UI::ToPhysical((u32)UI::Sp(12)));
                 u32 matched[8] = {};
                 UI::ListView::RowInfo rows[8] = {};
                 u32 mCount = 0;

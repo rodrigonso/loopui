@@ -91,6 +91,13 @@ namespace UI
         return { (u16)(font * m.Box + 0.5f), (u16)(font * m.Glyph + 0.5f) };
     }
 
+    inline u32 PhysicalPixels(Size size)
+    {
+        const Size physical = ToPhysical(size);
+        S_FAIL_IF(physical.Kind != SizeKind::PhysicalPixels, LOOPUI_S("Expected a size in pixels"));
+        return physical.Value;
+    }
+
     inline Border ControlBorder() { return Border(c_controlBorderWidth); }
 
     inline u16 MeasureControlHeight(Padding padding, Border border)

@@ -115,7 +115,7 @@ namespace UiTests
                     UI::TableView::Params params = {};
                     params.ItemCount = 2;
                     params.RowIDs = rowIDs;
-                    params.RowHeight = 24;
+                    params.RowHeight = UI::SizePixels(24);
                     params.Columns = &col;
                     params.ColumnCount = 1;
                     UI::TableView::Begin(S("sf_table"), Table, params, UI::TableView::Options{}.Width(UI::SizePixels(180)).Height(UI::SizePixels(60)));

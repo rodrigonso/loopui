@@ -209,7 +209,8 @@ namespace UI::GridView
         {
             const auto& model = state->Model;
             const i32 gap = ToPhysical(model.Gap);
-            const i32 basis = ToPhysical(model.ItemWidth ? model.ItemWidth : model.MinItemWidth);
+            const bool fixed = model.ItemWidth.Value != 0;
+            const i32 basis = (i32)PhysicalPixels(fixed ? model.ItemWidth : model.MinItemWidth);
             width = max(width, 1);
             u32 columns = model.Columns ? model.Columns : 1;
             if (basis)
@@ -220,7 +221,7 @@ namespace UI::GridView
             if (columns != state->Columns && state->Sel.Cursor)
                 SelectionCore::RequestReveal(&state->Sel, state->Sel.Cursor);
             state->Columns = columns;
-            state->RowSpan = model.ItemWidth ? (i32)columns * (min(width, basis) + gap) : width + gap;
+            state->RowSpan = fixed ? (i32)columns * (min(width, basis) + gap) : width + gap;
         }
 
         i32 ColumnOffset(const State* state, i64 column)
@@ -293,8 +294,8 @@ namespace UI::GridView
     Element& Begin(const SChar* id, State* state, const Params& params, const Options& options)
     {
         S_FAIL_IF(!state || state->Slice, S("GridView: expected an idle state"));
-        S_FAIL_IF(params.ItemCount < 0 || !params.ItemHeight, S("GridView: expected a nonnegative count and positive item height"));
-        S_FAIL_IF(params.ItemWidth && params.MinItemWidth, S("GridView: choose a fixed or minimum item width, not both"));
+        S_FAIL_IF(params.ItemCount < 0 || !params.ItemHeight.Value, S("GridView: expected a nonnegative count and positive item height"));
+        S_FAIL_IF(params.ItemWidth.Value && params.MinItemWidth.Value, S("GridView: choose a fixed or minimum item width, not both"));
         const Physical::Size window = GetWindowPixels();
         if (state->Window.Width != window.Width || state->Window.Height != window.Height)
             RequestNextFrame(FrameReason::Layout);
@@ -320,7 +321,7 @@ namespace UI::GridView
         core.BeforeResolve = RevealCursor;
         core.BeforeResolveContext = state;
         Element& scroll = ListCore::Begin(S("__gv_scroll_content"), state->Core,
-            { .ItemCount = rows, .RowHeight = (f32)params.ItemHeight, .RowGap = params.Gap, .RowSnap = params.RowSnap }, core);
+            { .ItemCount = rows, .RowHeight = params.ItemHeight, .RowGap = params.Gap, .RowSnap = params.RowSnap }, core);
         if (state->FocusRequested)
         {
             state->FocusRequested = false;
@@ -337,7 +338,7 @@ namespace UI::GridView
         state->Last = lastRow == rows ? params.ItemCount : lastRow * state->Columns;
         const i64 visibleRows = ListCore::VisibleRowCount(state->Core);
         const i64 gap = ToPhysical(params.Gap);
-        const i64 height = visibleRows ? visibleRows * (ToPhysical(params.ItemHeight) + gap) - gap : 0;
+        const i64 height = visibleRows ? visibleRows * (PhysicalPixels(params.ItemHeight) + gap) - gap : 0;
         state->Slice = &BeginContainer(S("__tiles"), ElementOptions{}.Width(SizeFill())
             .Height(SizePhysical((u32)height)).FlexShrink(0).Overflow(Overflow::Visible));
         return outer;
@@ -360,9 +361,9 @@ namespace UI::GridView
         const i32 left = ColumnOffset(state, column);
         const i32 width = max(1, ColumnOffset(state, column + 1) - left - ToPhysical(state->Model.Gap));
         if (state->Region.Radius)
-            defaults.BorderRadius(ClampCornerRadius(*state->Region.Radius, ToLogical(width), state->Model.ItemHeight));
+            defaults.BorderRadius(ClampCornerRadius(*state->Region.Radius, ToLogical(width), ToLogical(state->Model.ItemHeight)));
         auto item = options.WithDefaults(defaults);
-        item.Width(SizePhysical((u32)width)).Height(SizePixels(state->Model.ItemHeight)).KeyboardFocusable(false);
+        item.Width(SizePhysical((u32)width)).Height(state->Model.ItemHeight).KeyboardFocusable(false);
         state->Item = &BeginContainer<ItemResult>(KeyedID(S("__item"), info.Key), item);
         state->Item->Layout.Inset = Physical::Inset(0, InsetAuto, InsetAuto, left);
         ListCore::PositionRow(state->Core, state->Item, index / state->Columns);

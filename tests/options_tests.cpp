@@ -468,7 +468,7 @@ namespace
             []
             {
                 auto* state = State<UI::GridView::State, UI::GridView::ReleaseState>([] { return UI::GridView::MakeState(); });
-                UI::GridView::Begin(S("c"), state, { .ItemCount = 2, .Columns = 2, .ItemHeight = 44 }, Options<UI::GridView::Options>());
+                UI::GridView::Begin(S("c"), state, { .ItemCount = 2, .Columns = 2, .ItemHeight = UI::SizePixels(44) }, Options<UI::GridView::Options>());
                 UI::GridView::BuildItem(state, 0, Label(S("First")));
                 UI::GridView::BuildItem(state, 1, Label(S("Second")));
                 UI::GridView::End(state);
@@ -481,7 +481,7 @@ namespace
                 for (u32 i = 0; i < 3; ++i)
                 {
                     rows[i].Key = i + 1;
-                    rows[i].Height = 28.0f;
+                    rows[i].Height = UI::SizePixels(28);
                 }
                 UI::ListView::Params params = {};
                 params.Rows.Rows = rows;

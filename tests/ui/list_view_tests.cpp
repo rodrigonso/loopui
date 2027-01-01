@@ -36,7 +36,7 @@ namespace UiTests
             if (g->Shown)
             {
                 UI::BeginContainer(S("frame"), UI::ElementOptions{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200)).Row());
-                UI::ListCore::Begin(S("list"), g->List, { .ItemCount = c_rows, .RowHeight = c_rowHeight });
+                UI::ListCore::Begin(S("list"), g->List, { .ItemCount = c_rows, .RowHeight = UI::SizePixels((u32)c_rowHeight) });
                 for (i64 row = UI::ListCore::FirstVisibleRow(g->List); row < UI::ListCore::LastVisibleRow(g->List); ++row)
                 {
                     UI::BeginContainer(UI::KeyedID(S("row"), (u64)row), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels((u16)c_rowHeight)));
@@ -80,7 +80,7 @@ namespace UiTests
             UI::BeginContainer(S("box"), UI::ElementOptions{}.Width(UI::SizePixels(300)).Height(UI::SizeFit()).MaxHeight(UI::SizePixels(400)).Column());
             UI::ListView::Options opts = UI::ListView::Options{}.Width(UI::SizeFill()).Height(UI::SizeFit());
             if (g->ListMaxHeight > 0) opts.MaxHeight(UI::SizePixels(g->ListMaxHeight));
-            UI::ListView::Begin(S("fit_list"), g->List, { .Rows = { .Count = g->Count, .UniformRowHeight = 28.0f } }, opts);
+            UI::ListView::Begin(S("fit_list"), g->List, { .Rows = { .Count = g->Count, .UniformRowHeight = UI::SizePixels(28) } }, opts);
             g->BuiltEnd = UI::ListView::LastVisibleRow(g->List);
             for (i64 r = UI::ListView::FirstVisibleRow(g->List); r < g->BuiltEnd; r++)
             {
@@ -189,8 +189,8 @@ namespace UiTests
         static void Initialize(SArena*, SArena*, const SChar*)
         {
             List = UI::ListView::MakeState();
-            for (u64 i = 0; i < 200; i++) Rows[i] = { .Key = i + 1, .Height = 30.0f };
-            Rows[199].Height = 12;
+            for (u64 i = 0; i < 200; i++) Rows[i] = { .Key = i + 1, .Height = UI::SizePixels(30) };
+            Rows[199].Height = UI::SizePixels(12);
         }
 
         static void Shutdown() { UI::ListView::ReleaseState(List); }
@@ -199,8 +199,8 @@ namespace UiTests
         {
             if (UI::Button::Build(S("grow"), SString_Literal(UI::GetArena(), S("Grow"))).Activated())
             {
-                Rows[0].Height = 90.0f;
-                Rows[199].Height = 30.0f;
+                Rows[0].Height = UI::SizePixels(90);
+                Rows[199].Height = UI::SizePixels(30);
                 Revision++;
             }
             UI::ListView::Params params = {};
@@ -244,14 +244,14 @@ namespace UiTests
         {
             Count = count;
             for (i64 i = 0; i < count; ++i)
-                Rows[i] = { .Key = (u64)(i + 1), .Height = 30.0f, .SpacingBefore = i > 0 ? 4.0f : 0.0f };
+                Rows[i] = { .Key = (u64)(i + 1), .Height = UI::SizePixels(30), .SpacingBefore = i > 0 ? 4.0f : 0.0f };
         }
 
         static void Prepend(i64 n)
         {
             for (i64 i = Count - 1; i >= 0; --i) Rows[i + n] = Rows[i];
             for (i64 i = 0; i < n; ++i)
-                Rows[i] = { .Key = NextKey++, .Height = 30.0f, .SpacingBefore = i > 0 ? 4.0f : 0.0f };
+                Rows[i] = { .Key = NextKey++, .Height = UI::SizePixels(30), .SpacingBefore = i > 0 ? 4.0f : 0.0f };
             if (Count > 0) Rows[n].SpacingBefore = 4.0f;
             Count += n;
         }
@@ -358,7 +358,7 @@ namespace UiTests
             g->KeyCalls = g->Built = 0;
             const auto fill = UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill());
             UI::BeginContainer(S("root"), UI::ElementOptions(fill).Row());
-            g->Viewport = UI::ListCore::Begin(S("list"), g->List, { .ItemCount = g->Count, .RowHeight = 60, .RowKeyAt = KeyAt }).ID;
+            g->Viewport = UI::ListCore::Begin(S("list"), g->List, { .ItemCount = g->Count, .RowHeight = UI::SizePixels(60), .RowKeyAt = KeyAt }).ID;
             const bool narrow = UI::ListCore::ViewportExtent(g->List, UI::FlexDirection::Row) < 500.0f;
             for (i64 row = 0; UI::ListCore::NextMeasuredRow(g->List, &row); ++g->Built)
             {

@@ -53,7 +53,7 @@ namespace UI::TreeView
         u8 HasChildren : 1 = false;
     };
 
-    f32 RowHeight(const State* state);
+    Size RowHeight(const State* state);
     RowInfo Row(const State* state, i64 visibleRow);
 
     struct Params
@@ -61,7 +61,7 @@ namespace UI::TreeView
         const Node* Nodes = nullptr;
         i64 NodeCount = 0;
         u64 NodesRevision = 0;
-        f32 RowHeight = 0.0f;
+        Size RowHeight = {};
         f32 IndentWidth = 0.0f;
         Column* Columns = nullptr;
         u32 ColumnCount = 0;

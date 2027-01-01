@@ -17,8 +17,7 @@ scaled display. In code that draws, measures text or reads `element->Geometry`:
 
 1. Wrap fixed sizes in `UI::ToPhysical(...)`.
 2. Size elements from geometry with `UI::SizePhysical`, and pass other measurements to options through `UI::ToLogical`.
-3. Row and item heights you give a collection are still logical. Pass a measured height, or a `UI::Size` such as
-   `ControlMinHeight()`, through `UI::ToLogical`.
+3. Give table and tree column widths as `UI::Sp(130)`, not `130`. They no longer grow with the font size on their own.
 4. Replace `SizeKind::Pixels` with `SizeKind::PhysicalPixels` where you check a size on `element->Layout`.
 5. Replace your own line height maths with `LineHeight::Resolve(font)`. Custom line heights now round up to whole
    physical pixels, so text on a scaled display can be a pixel taller or shorter.
@@ -41,8 +40,7 @@ scaled display. In code that draws, measures text or reads `element->Geometry`:
     pixels.
   - Everything `Renderer` takes and returns, except font sizes, text decoration thickness and shadows.
   - `LayoutMeasureFn` constraints and results, `TextEditor::Viewport`, `SetScroll`, `CaretRect` and
-    `OffsetAtPoint`, `Markdown::OffsetRect`, `ListView::MeasureContentHeight`,
-    `FilterableListView::ComputeHeight`, and the heights `TableView::RowHeight` and `TreeView::RowHeight` return.
+    `OffsetAtPoint`, and `Markdown::OffsetRect`.
   - The anchor rectangles of flyouts, popovers and dropdowns, `Overlay::ScreenRect`, `PanelRect` and
     `Placement::PanelOffset`, `AppBar::AddControlArea` and `AddDragArea`, and the `Tabs` bar's rectangles and
     `HitTestBar`.
@@ -63,6 +61,18 @@ scaled display. In code that draws, measures text or reads `element->Geometry`:
 - **Breaking:** `ControlMetrics::Height`, `ControlMinHeight`, `Chip::Height`, `Button::IconExtent` and
   `Tabs::DefaultBarHeight` return a `UI::Size`. Pass it straight to `.Height(...)`.
   `Overlay::FlyoutParams` and `Overlay::Placement` hold their widths and heights as `UI::Size` too.
+- **Breaking:** collections take and return row and item sizes as a `UI::Size`, so a height you read from one can go
+  straight into another:
+  - `ListView::RowInfo::Height` and `UniformRowHeight`, `TableView` and `TreeView` `RowHeight`, `GridView`
+    `ItemHeight`, `ItemWidth` and `MinItemWidth`, and `ChatView` `EstimatedRowHeight`. Wrap a number in
+    `UI::SizePixels`.
+  - `TableView::RowHeight`, `TreeView::RowHeight`, `ListView::MeasureContentHeight` and
+    `FilterableListView::ComputeHeight`.
+  - `Chrome::RowPadding`, `RowRegion::FitRows`, `RowRegion::RowRadius` and the limits `Chrome::InsetRegion` takes.
+- **Breaking:** the `Tabs` bar's `Height`, `VerticalWidth` and `CollapsedWidth` are a `UI::Size`, like the one
+  `Tabs::DefaultBarHeight` returns.
+- **Breaking:** table and tree columns take `PixelWidth`, `GridWidth` and `MinWidth` in logical pixels, like other
+  options. They used to scale with the font size as well, so a width of `UI::Sp(130)` scaled twice.
 - **Breaking:** `LineHeight::Resolve` takes the font, and returns the height of a line in whole physical pixels.
 - **Breaking:** make a `UI::Size` with `SizePixels`, `SizePhysical` and the like, not `{ value, kind }`.
 - **Breaking:** `Renderer::LogicalRectIntersectsCurrentClip` is now `RectIntersectsCurrentClip`, and

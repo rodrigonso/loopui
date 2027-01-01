@@ -124,20 +124,22 @@ namespace UI::GridCore
 
     static f32 DesignToPx(f32 designPixels) { return ToPhysical((f32)Theme::FontSize() * designPixels / DesignFontSize); }
 
-    static f32 PxToDesign(f32 pixels)
+    static f32 LogicalToDesign(f32 logical)
     {
-        f32 fontSize = (f32)Theme::FontSize();
-        return fontSize > 0.0f ? ToLogical(pixels) * DesignFontSize / fontSize : ToLogical(pixels);
+        const f32 fontSize = (f32)Theme::FontSize();
+        return fontSize > 0.0f ? logical * DesignFontSize / fontSize : logical;
     }
+
+    static f32 PxToDesign(f32 pixels) { return LogicalToDesign(ToLogical(pixels)); }
 
     static f32 DefaultGridWidthDesign(const Column& col)
     {
-        if (col.GridWidth > 0) return (f32)col.GridWidth;
-        if (col.PixelWidth > 0) return (f32)col.PixelWidth;
+        if (col.GridWidth > 0) return LogicalToDesign(col.GridWidth);
+        if (col.PixelWidth > 0) return LogicalToDesign(col.PixelWidth);
         return max(col.FlexWeight, 0.1f) * c_gridWidthPerFlexWeight;
     }
 
-    static u16 MinColumnWidthPx(const Column& col) { return ToPhysical(Sp(col.MinWidth > 0 ? col.MinWidth : c_defaultMinColumnWidthDesign)); }
+    static u16 MinColumnWidthPx(const Column& col) { return ToPhysical(col.MinWidth ? col.MinWidth : Sp(c_defaultMinColumnWidthDesign)); }
 
     static u16 FlexGrowWeight(f32 flexWeight) { return (u16)max(1.0f, flexWeight * 1000.0f); }
 
@@ -494,13 +496,13 @@ namespace UI::GridCore
             }
             else if (col.SizeKind == ColumnSizeKind::Pixels)
             {
-                layout.ContentWidth = (f32)ToPhysical(Sp(col.PixelWidth));
+                layout.ContentWidth = (f32)ToPhysical(col.PixelWidth);
                 layout.MinContentWidth = layout.ContentWidth;
                 fixedTotal += layout.ContentWidth;
             }
             else if (col.SizeKind == ColumnSizeKind::Fit)
             {
-                layout.MinContentWidth = (f32)ToPhysical(Sp(col.MinWidth));
+                layout.MinContentWidth = (f32)ToPhysical(col.MinWidth);
                 layout.ContentWidth = max(state->_FrameRecords[i]->MaxContentWidth, layout.MinContentWidth);
                 fixedTotal += layout.ContentWidth;
             }
@@ -1012,9 +1014,9 @@ namespace UI::GridCore
 
     Element& BeginRow(State* state, ListCore::State* list, const ListCore::Body& body, const RowParams& params, const ElementOptions& options)
     {
-        const f32 rowHeight = ListCore::RowHeight(list);
-        ElementOptions merged = body.RowOptions(ToLogical(rowHeight), params.Selected, options);
-        merged.Layout.Height = SizePhysical((u32)rowHeight);
+        const Size rowHeight = SizePhysical((u32)ListCore::RowHeight(list));
+        ElementOptions merged = body.RowOptions(rowHeight, params.Selected, options);
+        merged.Layout.Height = rowHeight;
         if (body.Columns)
         {
             TakeEdgePadding(state, merged);

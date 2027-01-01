@@ -116,7 +116,7 @@ namespace
     S_NOINLINE void BuildUnclosedGridItem()
     {
         auto* grid = UI::GridView::MakeState();
-        UI::GridView::Begin(S("grid"), grid, { .ItemCount = 1, .ItemHeight = 64 });
+        UI::GridView::Begin(S("grid"), grid, { .ItemCount = 1, .ItemHeight = UI::SizePixels(64) });
         UI::GridView::BeginItem(grid, 0);
         UI::GridView::End(grid);
     }

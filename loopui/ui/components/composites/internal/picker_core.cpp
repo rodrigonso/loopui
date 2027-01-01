@@ -118,11 +118,11 @@ namespace UI::PickerCore
         const Logical::Corners corners = Chrome::InnerCorners(surface);
 
         const bool searchable = options._Searchable && layout.SearchID;
-        RowHeight = (i32)ControlMinHeight(Size).Value;
+        RowHeight = ControlMinHeight(Size);
         i64 rows = min(layout.Count, (i64)options._MaxRows);
         if ((searchable || layout.ReserveEmptyRow) && rows < 1) rows = 1;
         const auto filter = searchable ? FilterCore::Measure(Size, corners) : FilterCore::Metrics{};
-        i32 height = (i32)rows * RowHeight + (i32)filter.Height.Value;
+        i32 height = (i32)rows * (i32)RowHeight.Value + (i32)filter.Height.Value;
         Padding actionPadding = {};
         if (layout.Actions)
         {
@@ -132,7 +132,7 @@ namespace UI::PickerCore
             height += (i32)ControlMinHeight(ComponentSize::Small).Value + insets.Top + insets.Bottom + ToPhysical(c_controlBorderWidth);
         }
         const auto bounds = Overlay::ResolvePlacement(params, { 0, (u32)max(0, height) });
-        const auto region = Chrome::InsetRegion(surface, (u16)ToLogical(*bounds.Width), (u16)ToLogical(bounds.MaxHeight), (i32)ToLogical(height));
+        const auto region = Chrome::InsetRegion(surface, bounds.Width, bounds.MaxHeight, SizePhysical((u32)max(0, height)));
         surface.Layout.Padding = Padding{};
         const Physical::Edges insets = ToPhysical(region.Insets);
         height += border.Top + border.Bottom + insets.Top + insets.Bottom;
@@ -200,7 +200,7 @@ namespace UI::PickerCore
         const bool opening = Overlay::IsFreshOpen(&core);
         const bool searchable = popup.SearchID.IsValid();
         const auto options = ListCore::Embedded(Size, false, popup.SuppressFocus, !searchable);
-        ListView::Params params = { .Rows = { .Count = setup.Count, .UniformRowHeight = ToLogical(RowHeight) },
+        ListView::Params params = { .Rows = { .Count = setup.Count, .UniformRowHeight = RowHeight },
             .LabelAt = searchable ? nullptr : setup.LabelAt,
             .LabelContext = searchable ? nullptr : setup.LabelContext,
             .RevealCursor = opening };

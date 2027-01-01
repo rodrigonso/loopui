@@ -421,11 +421,11 @@ namespace Harness::Cli::GalleryApp
             const u16 iconPx = UI::Sp(kIconSizes[g->IconSizeIdx]);
             const Color iconColor = UI::Theme::GetColor(kToneTokens[g->IconToneIdx]);
 
-            const u16 tileHeight = UI::Sp(88);
+            const UI::Size tileHeight = UI::SizePixels(UI::Sp(88));
             UI::GridView::Begin(S("icons_grid"), g->IconGrid,
                 { .Items = g->Matches, .ItemCount = g->MatchCount, .ItemsRevision = g->ItemsRevision,
-                  .Columns = 5, .MinItemWidth = UI::Sp(140), .ItemHeight = tileHeight, .Gap = UI::Sp(UI::Theme::Spacing::S) },
-                UI::GridView::Options{}.Bare().MinHeight(UI::SizePixels(tileHeight)));
+                  .Columns = 5, .MinItemWidth = UI::SizePixels(UI::Sp(140)), .ItemHeight = tileHeight, .Gap = UI::Sp(UI::Theme::Spacing::S) },
+                UI::GridView::Options{}.Bare().MinHeight(tileHeight));
             for (i64 i = UI::GridView::FirstVisibleItem(g->IconGrid); i < UI::GridView::LastVisibleItem(g->IconGrid); ++i)
             {
                 const auto id = (Icons::Id)g->Matches[i].Key;

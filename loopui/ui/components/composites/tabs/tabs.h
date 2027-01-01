@@ -127,9 +127,9 @@ namespace UI::Tabs
         Opt<Color> BackgroundColor = {};
         Opt<Padding> Padding = {};
         Opt<u16> Gap = {};
-        Opt<u16> Height = {};
-        Opt<u16> VerticalWidth = {};
-        Opt<u16> CollapsedWidth = {};
+        Opt<Size> Height = {};
+        Opt<Size> VerticalWidth = {};
+        Opt<Size> CollapsedWidth = {};
         Opt<u16> OverflowFadeWidth = {};
     };
 
