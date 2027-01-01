@@ -65,6 +65,7 @@ namespace UI::Tabs
             u16 TabHeight = 0;
             u16 TabIconSize = 0;
             u16 CloseIconSize = 0;
+            u16 CloseSize = 0;
 
             u16 RailWidth = 0;
             f32 RailLabelOpacity = 1.0f;
@@ -1168,19 +1169,27 @@ namespace UI::Tabs
                 return button;
             }
 
-            bool BuildCloseButton(const Options& options, const BarMetrics& m, const Item& item)
+            u16 CloseButtonRadius(const BarMetrics& m, const Element& tab)
+            {
+                const i32 gap = max((i32)m.TabPad.Right, (m.TabHeight - m.CloseSize) / 2);
+                const i32 concentric = Chrome::LargestCorner(tab.Style.BorderRadius) - gap;
+                return ClampCornerRadius((u16)max((i32)ToPhysical(Theme::CornerRadius(2)), concentric), m.CloseSize, m.CloseSize);
+            }
+
+            bool BuildCloseButton(const Options& options, const BarMetrics& m, const Element& tab, const Item& item)
             {
                 if (!options._ShowCloseButtons || !IsClosable(item)) return false;
 
                 Button::Options closeOpts = Button::Options{}.Ghost()
                     .Padding(m.ClosePad)
-                    .BorderRadius(options.CloseButton.BorderRadius.Or(BorderRadius(Theme::CornerRadius(2))))
                     .FlexShrink(0).AlignSelf(AlignSelf::Center)
                     .FontColor(options.CloseButton.IconColor.Or(Theme::GetColor(Theme::ColorToken::TextMuted)))
                     .FontSize(m.CloseIconSize);
                 ApplyInteraction(closeOpts, options, false);
                 const auto close = BuildAction(S("__tabs_close"), IconId::Close, closeOpts, options._AnimateTransitions);
                 close.Box->Layout.Margin.Left = m.TabPad.Right;
+                close.Box->Style.BorderRadius = options.CloseButton.BorderRadius ? ToPhysical(*options.CloseButton.BorderRadius)
+                                                                                 : Physical::Corners(CloseButtonRadius(m, tab));
                 close.Box->Style.Opacity *= m.RailLabelOpacity;
                 return close.Activated();
             }
@@ -1256,10 +1265,10 @@ namespace UI::Tabs
                     m.CloseIconSize = options.CloseButton.IconSize.Or(Em(Theme::Type::Caption));
                     const auto icon = Renderer::MeasureIcon(IconId::Close, m.CloseIconSize);
                     m.ClosePad = options.CloseButton.Padding.Or(Padding(AffixButtonPadding(icon.LineBox.Height, insets.Top, contentHeight)));
+                    m.CloseSize = (u16)(icon.LineBox.Height + ToPhysical(m.ClosePad.Top) + ToPhysical(m.ClosePad.Bottom) + 2 * ToPhysical(c_controlBorderWidth));
                     if (!options.Tab.Padding)
                     {
-                        const i32 closeBox = icon.LineBox.Height + ToPhysical(m.ClosePad.Top) + ToPhysical(m.ClosePad.Bottom) + 2 * ToPhysical(c_controlBorderWidth);
-                        const i32 slack = max(0, contentHeight - closeBox) / 2;
+                        const i32 slack = max(0, contentHeight - m.CloseSize) / 2;
                         m.TabPad.Right = min(m.TabPad.Right, (u16)(m.TabPad.Top + slack));
                     }
                 }
@@ -1810,7 +1819,7 @@ namespace UI::Tabs
         const u32 index = b.Next;
         const Item& item = b.Tabs[index];
         if (!context.IconOnly) EndContainer();
-        const bool close = !context.IconOnly && BarLayout::BuildCloseButton(options, b.Metrics, item);
+        const bool close = !context.IconOnly && BarLayout::BuildCloseButton(options, b.Metrics, *b.TabElements[index], item);
         const ItemResult tab = MakeResult<ItemResult>(EndContainer());
         Reflow::Capture(b, tab.Box);
         b.Body = nullptr;

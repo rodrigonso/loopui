@@ -10,6 +10,15 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Upgrading
+
+Fix the build errors from the breaking changes below first. Some code then compiles but draws at the wrong size on a
+scaled display. In code that draws, measures text or reads `element->Geometry`:
+
+1. Wrap fixed sizes in `UI::ToPhysical(...)`.
+2. Size elements from geometry with `UI::SizePhysical`, and pass other measurements to options through `UI::ToLogical`.
+3. Check each screen with `loopui start --scale 1.5`. These mistakes don't show at 100%.
+
 ### Added
 
 - `UI::ToPhysical`, `UI::ToLogical`, `UI::SizePhysical`, `UI::GetScale` and `UI::GetWindowPixels` convert between
@@ -29,13 +38,17 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   - `LayoutMeasureFn` constraints and results, `TextEditor::Viewport`, `SetScroll`, `CaretRect` and
     `OffsetAtPoint`, `Markdown::OffsetRect`, `ListView::MeasureContentHeight` and
     `FilterableListView::ComputeHeight`.
+  - The anchor rectangles of flyouts, popovers and dropdowns, `Overlay::ScreenRect`, `PanelRect` and
+    `Placement::PanelOffset`, `AppBar::AddControlArea` and `AddDragArea`, and the `Tabs` bar's rectangles and
+    `HitTestBar`.
+  - The radius and offset `DrawFocusRing` takes, and what `LineHeight::Resolve` returns.
 - **Breaking:** geometry types are in the `Logical` and `Physical` namespaces, which say which pixels they count:
 
   | Before | Now |
   |---|---|
   | `Rect32`, `Rect32f` | `Physical::Rect`, `Physical::RectF`, `Logical::Rect` |
   | `Point32` | `Physical::Point`, `Logical::Point` |
-  | `Size16`, `Size32` | `Physical::Size`, `Logical::Size` |
+  | `Size16`, `Size32` | `Physical::Size`, `Logical::Size`, with `u32` sides |
   | `Edges`, `Corners` | `Logical::Edges`, `Logical::Corners`, `Physical::Edges`, `Physical::Corners` |
   | `Transform32` | `Physical::Transform` |
   | `ScrollOffset` with `TranslateX`, `TranslateY` | `Physical::Offset` with `X`, `Y` |
@@ -45,6 +58,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - **Breaking:** `ControlMetrics::Height`, `ControlMinHeight`, `Chip::Height`, `Button::IconExtent` and
   `Tabs::DefaultBarHeight` return a `UI::Size`. Pass it straight to `.Height(...)`.
   `Overlay::FlyoutParams` and `Overlay::Placement` hold their widths and heights as `UI::Size` too.
+- **Breaking:** make a `UI::Size` with `SizePixels`, `SizePhysical` and the like, not `{ value, kind }`.
+- **Breaking:** `Renderer::LogicalRectIntersectsCurrentClip` is now `RectIntersectsCurrentClip`, and
+  `LayoutNode::ContentMaxSize` is now `Geometry.MaxContentSize`.
+- `SizeFill` across a `SizeFit` parent fills the parent's final size. It used to shrink to its own content, so some
+  layouts get wider.
 - `loopui ink --at` reads the exact pixel under the point, and `ink` bounds are exact at every scale.
 - The keyboard focus ring is a solid ring just outside the control, with at least 3:1 contrast in the built-in
   themes. A custom `FocusRing` colour is drawn as given instead of dimmed.
@@ -54,9 +72,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 - **Breaking:** `Button::ResolveIconPadding`. Size an icon button with `Button::IconExtent`.
 - **Breaking:** `Renderer::InlineMetrics::Natural`. Use `LineBox`, which has the same width.
+- **Breaking:** `SnapPhysical` and `SnapThickness`. Use `RoundToPixel` and `UI::ToPhysical`.
+- **Breaking:** `LayoutNode::ChildCount`.
 
 ### Fixed
 
+- Windows apps build after an SDK upgrade without deleting their build folder first.
+- A tab's close button follows the curve of the tab at high roundness.
 - At display scales such as 125%, 150% and 175%, equal rows, gaps, borders and dividers no longer differ by a pixel,
   neighbours no longer overlap or leave a gap, and centred content sits in the centre.
 - Two open overlays, such as menus, popovers or dialogs, can use the same ID in different parts of the UI instead

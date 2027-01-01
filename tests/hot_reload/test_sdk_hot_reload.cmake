@@ -194,6 +194,17 @@ if(CMAKE_HOST_WIN32)
     _expect_contains(MOD_LINK_OPTIONS "/BREPRO")
     _expect_contains(MOD_LINK_OPTIONS "/EXPORT:SdkHotDummy")
     _expect_not_contains(MOD_LINK_OPTIONS "/STACK:8388608")
+
+    file(WRITE "${_build_dir}/loopui/loopshader/CMakeCache.txt"
+        "CMAKE_HOME_DIRECTORY:INTERNAL=${LOOPUI_TEST_TMP_DIR}/previous-sdk/tools/loopshader\n")
+    execute_process(
+        COMMAND "${CMAKE_COMMAND}" --build "${_build_dir}" --config Debug --target loopui/loopshader/loopshader.exe
+        RESULT_VARIABLE _rc
+        OUTPUT_VARIABLE _stdout
+        ERROR_VARIABLE _stderr)
+    if(NOT _rc EQUAL 0)
+        message(FATAL_ERROR "test_sdk_hot_reload: building after an SDK upgrade failed:\n${_stdout}${_stderr}")
+    endif()
 elseif(CMAKE_HOST_APPLE)
     _expect_contains(MOD_COMPILE_OPTIONS "-Wall")
     _expect_contains(MOD_COMPILE_OPTIONS "-Wextra")

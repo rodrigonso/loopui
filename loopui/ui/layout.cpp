@@ -811,7 +811,7 @@ namespace UI
                             Offer resolved;
                             resolved.Axis[mainAxis].SetTight(SizeAxis(child->Geometry.DesiredSize, mainAxis));
                             if (EffectiveAlign(element, child) == AlignItems::Stretch) resolved.Axis[crossAxis].SetTight(offer);
-                            else resolved.Axis[crossAxis].SetLoose(offer, true);
+                            else resolved.Axis[crossAxis].SetLoose(offer, SizeSpec(child, crossAxis).Kind != SizeKind::Fill);
                             resolved.Axis[0].Basis = cc.Axis[0].Basis;
                             resolved.Axis[1].Basis = cc.Axis[1].Basis;
                             resolved.MinContent = cc.MinContent;

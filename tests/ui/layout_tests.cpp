@@ -316,6 +316,14 @@ namespace UiTests
                 UI::EndContainer();
                 UI::EndContainer();
 
+                UI::BeginContainer(S("fill_fit_col"), UI::ElementOptions{}.Column().AlignSelf(UI::AlignSelf::Start).Width(UI::SizeFit()));
+                UI::MakeElement(S("fill_fit_wide"), UI::ElementOptions{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(4)));
+                UI::BeginContainer(S("fill_fit_narrow"), UI::ElementOptions{}.Row().Width(UI::SizeFill()));
+                UI::MakeElement(S("fill_fit_content"), UI::ElementOptions{}.Width(UI::SizePixels(100)).Height(UI::SizePixels(4)));
+                UI::EndContainer();
+                UI::MakeElement(S("fill_fit_capped"), UI::ElementOptions{}.Width(UI::SizeFill()).MaxWidth(UI::SizePixels(150)).Height(UI::SizePixels(4)));
+                UI::EndContainer();
+
                 UI::BeginContainer(S("zero_abs_parent"), UI::ElementOptions{}.Width(UI::SizeFit()).Height(UI::SizeFit()));
                 UI::BeginContainer(S("zero_abs_child"), UI::ElementOptions{}.Position(UI::Position::Absolute).Inset(UI::Inset(10, UI::InsetAuto, UI::InsetAuto, 10)).Width(UI::SizePixels(40)).Height(UI::SizePixels(25)));
                 UI::EndContainer();
@@ -413,6 +421,8 @@ namespace UiTests
         CHECK(Border(S("grow_max_a"), S("width")) == 60 && Border(S("grow_max_b"), S("width")) == 40);
         CHECK(Border(S("grow_min_a"), S("width")) == 40 && Border(S("grow_min_b"), S("width")) == 60);
         CHECK(Border(S("auto_pct_parent"), S("width")) == 30 && Border(S("auto_pct_child"), S("width")) == 0);
+        CHECK(Border(S("fill_fit_col"), S("width")) == 300 && Border(S("fill_fit_narrow"), S("width")) == 300);
+        CHECK(Border(S("fill_fit_capped"), S("width")) == 150);
         CHECK(Border(S("zero_abs_child"), S("width")) == 40 && Border(S("zero_abs_child"), S("height")) == 25);
         CHECK(Border(S("fixed_cross_stretch"), S("height")) == 40);
         CHECK(Border(S("nowrap_ac_child"), S("height")) == 50);
