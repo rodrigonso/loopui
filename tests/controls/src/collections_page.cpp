@@ -272,7 +272,7 @@ namespace Controls
             UI::TableView::Column cols[3] = {
                 UI::TableView::Column{ .Header = S("Name"), .FlexWeight = 2.0f, .ColumnKey = 1, .SizeKind = UI::Collections::ColumnSizeKind::Flex, .Sortable = true },
                 UI::TableView::Column{ .Header = S("Kind"), .FlexWeight = 1.0f, .ColumnKey = 2, .SizeKind = UI::Collections::ColumnSizeKind::Flex, .Sortable = true },
-                UI::TableView::Column{ .Header = S("Size"), .PixelWidth = (u16)UI::Sp(90), .ColumnKey = 3, .SizeKind = UI::Collections::ColumnSizeKind::Pixels, .Alignment = Renderer::TextAlign::MiddleRight, .Sortable = true },
+                UI::TableView::Column{ .Header = S("Size"), .PixelWidth = UI::SizePixels(UI::Sp(90)), .ColumnKey = 3, .SizeKind = UI::Collections::ColumnSizeKind::Pixels, .Alignment = Renderer::TextAlign::MiddleRight, .Sortable = true },
             };
             UI::TableView::Params tp = {};
             tp.ItemCount = 120;

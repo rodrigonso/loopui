@@ -708,8 +708,8 @@ namespace UI::Overlay
         return Chrome::Panel(EffectiveComponentSize(size)).Material().BoxShadow(Theme::Shadow(Theme::Elevation::Floating));
     }
 
-    u16 DefaultMinWidth() { return Em(DefaultMinWidthEm); }
-    u16 DefaultMaxWidth() { return Em(DefaultMaxWidthEm); }
+    Size DefaultMinWidth() { return SizePixels(Em(DefaultMinWidthEm)); }
+    Size DefaultMaxWidth() { return SizePixels(Em(DefaultMaxWidthEm)); }
 
     bool Internal::PointerOver(const Element* element)
     {

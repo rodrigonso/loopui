@@ -41,9 +41,9 @@ namespace UI::Popover
         params.Anchor = options._Side;
         params.Width = FixedSize(options.Layout.Width);
         params.Height = FixedSize(options.Layout.Height);
-        const u32 defaultMinWidth = ToPhysical(Overlay::DefaultMinWidth());
+        const u32 defaultMinWidth = PhysicalPixels(Overlay::DefaultMinWidth());
         params.MinWidth = FixedSize(options.Layout.MinWidth).Or(SizePhysical(params.Width ? min((u32)params.Width->Value, defaultMinWidth) : defaultMinWidth));
-        const UI::Size maxWidth = FixedSize(options.Layout.MaxWidth).Or(ToPhysical(SizePixels(Overlay::DefaultMaxWidth())));
+        const UI::Size maxWidth = FixedSize(options.Layout.MaxWidth).Or(ToPhysical(Overlay::DefaultMaxWidth()));
         params.MaxWidth = SizePhysical(max((u32)params.MinWidth.Value, (u32)maxWidth.Value));
         params.MaxHeight = FixedSize(options.Layout.MaxHeight);
         params.Gap = options._AnchorGap.Or(Sp(Theme::Spacing::XS));

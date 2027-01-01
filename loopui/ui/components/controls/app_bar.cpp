@@ -14,11 +14,10 @@ namespace UI::AppBar
         constexpr u16 c_captionButtonWidthDesign = 46;
     }
 
-    u16 Height()
+    Size Height()
     {
         const Windowing::AppBarMetrics& metrics = UI::GetEnvironment().AppBar;
-        u16 defaultHeight = Sp(c_appBarHeightDesign);
-        return metrics.MinimumHeight > defaultHeight ? metrics.MinimumHeight : defaultHeight;
+        return SizePixels(max(metrics.MinimumHeight, Sp(c_appBarHeightDesign)));
     }
 
     namespace
@@ -156,7 +155,7 @@ namespace UI::AppBar
 
         BeginFloatingLayer(Layer::Chrome);
 
-        ElementOptions defaults = ElementOptions{}.Width(SizeFill()).Height(SizePixels(Height()));
+        ElementOptions defaults = ElementOptions{}.Width(SizeFill()).Height(Height());
         if (environment.WindowMaterial == WindowMaterial::Solid) defaults.BackgroundColor(Theme::GetColor(Theme::ColorToken::Surface));
         ElementOptions outer = options.WithDefaults(defaults);
         const JustifyContent justify = options.Layout.JustifyContent.Or(JustifyContent::Start);

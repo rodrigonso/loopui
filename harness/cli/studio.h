@@ -5,7 +5,7 @@
 namespace Harness::Cli::Studio
 {
     inline u16 Rim() { return UI::Sp(UI::Theme::Spacing::L); }
-    inline u16 BarHeight(u16 designHeight) { return max(UI::AppBar::Height(), UI::Sp(designHeight)); }
+    inline u16 BarHeight(u16 designHeight) { return max((u16)UI::ToLogical(UI::AppBar::Height()), UI::Sp(designHeight)); }
 
     inline UI::ElementOptions Frame()
     {

@@ -317,9 +317,9 @@ namespace UiTests
             BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()));
             static const u64 id = 1;
             TableView::Column columns[] = {
-                { .PixelWidth = Sp(50), .SizeKind = Collections::ColumnSizeKind::Pixels },
-                { .GridWidth = Sp(40) },
-                { .MinWidth = Sp(60), .SizeKind = Collections::ColumnSizeKind::Fit },
+                { .PixelWidth = SizePixels(Sp(50)), .SizeKind = Collections::ColumnSizeKind::Pixels },
+                { .GridWidth = SizePhysical(120) },
+                { .MinWidth = SizePixels(Sp(60)), .SizeKind = Collections::ColumnSizeKind::Fit },
             };
             TableView::Begin(S("table"), Table,
                 { .ItemCount = 1, .RowIDs = &id, .Columns = columns, .ColumnCount = 3, .ColumnLayout = TableView::ColumnLayoutMode::Fixed, .ShowHeader = false },
@@ -401,7 +401,7 @@ namespace UiTests
                 cols[i].Sortable = true;
                 cols[i].ColumnKey = id + 1;
                 cols[i].SizeKind = Collections::ColumnSizeKind::Pixels;
-                cols[i].PixelWidth = 120;
+                cols[i].PixelWidth = SizePixels(120);
                 cols[i].Hidden = (id == 1) && HideSecond;
             }
 

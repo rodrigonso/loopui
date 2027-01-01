@@ -113,7 +113,7 @@ namespace UI::PickerCore
         auto params = FlyoutParams(Trigger, options._Anchor);
         params.Focus.Navigation = layout.Actions ? FocusScopeNavigation::DismissAtBoundary : FocusScopeNavigation::DismissOnTab;
         params.Width = SizePhysical((u32)max(1, params.AnchorRect.Right - params.AnchorRect.Left));
-        params.MinWidth = SizePixels(Overlay::DefaultMinWidth());
+        params.MinWidth = Overlay::DefaultMinWidth();
         const Physical::Edges border = ToPhysical(surface.Layout.Border.Or(Border{}));
         const Logical::Corners corners = Chrome::InnerCorners(surface);
 

@@ -713,8 +713,8 @@ namespace UiTests
         const Color background(0x101010), fill(0xcc6644), edge(0xffdd99);
         App::Options.Bar.BackgroundColor = background;
         if (!fade) App::Options.Bar.OverflowFadeWidth = 0;
-        App::Options.Tab.HorizontalMinWidth = 180;
-        App::Options.Tab.HorizontalShrinkWidth = 180;
+        App::Options.Tab.HorizontalMinWidth = UI::SizePixels(180);
+        App::Options.Tab.HorizontalShrinkWidth = UI::SizePixels(180);
         App::Page.BackgroundColor(fill).BorderColor(edge);
         DO(engine, "step 3");
         const Physical::Rect view = QueryBorderBox(engine, S("__tabs_scroll"));

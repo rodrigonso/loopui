@@ -113,6 +113,6 @@ namespace UI::Overlay
 
     inline constexpr f32 DefaultMinWidthEm = 10.0f;
     inline constexpr f32 DefaultMaxWidthEm = 24.0f;
-    u16 DefaultMinWidth();
-    u16 DefaultMaxWidth();
+    Size DefaultMinWidth();
+    Size DefaultMaxWidth();
 }

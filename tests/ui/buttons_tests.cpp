@@ -55,7 +55,7 @@ namespace UiTests
             }
             UI::AppBar::End();
 
-            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(UI::AppBar::Height(), 0, 0, 0)));
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding((u16)UI::ToLogical(UI::AppBar::Height()), 0, 0, 0)));
             {
                 SStr_Copy(Placeholder, S("A placeholder in a buffer"));
                 UI::TextInput::Build(S("from_buffer"), FromBuffer, UI::TextInput::Options{}.Placeholder(Placeholder).Width(UI::SizeFit()));
@@ -123,7 +123,7 @@ namespace UiTests
             UI::AppBar::End();
 
             UI::BeginContainer(S("root"),
-                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(UI::AppBar::Height(), 0, 0, 0)));
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding((u16)UI::ToLogical(UI::AppBar::Height()), 0, 0, 0)));
             {
                 UI::BeginContainer(S("toolbar"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().AlignItems(UI::AlignItems::Center));
                 {

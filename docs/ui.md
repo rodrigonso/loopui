@@ -129,7 +129,7 @@ Style rows with `.Row({ ... })`, `.Divider(thickness, color)` and `.AlternatingR
 `.Bare()` removes the surface and inset, and `.Padding(...)` replaces the inset. Pass the same options to
 `FilterableListView::ComputeHeight` and `Begin`.
 
-Column widths are logical pixels. Use `UI::Sp(130)` for one that follows the font size.
+For a column width that follows the font size, use `UI::SizePixels(UI::Sp(130))`.
 
 ### Options do something
 
@@ -304,8 +304,8 @@ neighbours share an edge. Everything it gives back is physical: `element->Geomet
 or render callback receives. `Renderer` draws in physical pixels, except for font sizes, text decoration
 thickness and shadows.
 
-A `UI::Size` carries its unit, so pass one from `UI::ControlMinHeight()` or `UI::TableView::RowHeight(table)`
-straight to an option. Don't read its `Value` to do so.
+Widths and heights are a `UI::Size`, which carries its unit, so pass one from `UI::ControlMinHeight()` or
+`UI::TableView::RowHeight(table)` straight to an option. Don't read its `Value` to do so.
 
 | To | Use |
 |---|---|

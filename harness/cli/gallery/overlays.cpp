@@ -376,9 +376,9 @@ namespace Harness::Cli::GalleryApp
             {
                 UI::TableView::Column cols[4] = {
                     UI::TableView::Column{ .Header = S("Suite"),    .FlexWeight = 2.0f, .ColumnKey = 1, .SizeKind = UI::Collections::ColumnSizeKind::Flex, .Sortable = true },
-                    UI::TableView::Column{ .Header = S("Target"),   .PixelWidth = (u16)UI::Sp(130), .ColumnKey = 2, .SizeKind = UI::Collections::ColumnSizeKind::Pixels, .Sortable = true },
-                    UI::TableView::Column{ .Header = S("Status"),   .PixelWidth = (u16)UI::Sp(110), .ColumnKey = 3, .SizeKind = UI::Collections::ColumnSizeKind::Pixels, .Sortable = true },
-                    UI::TableView::Column{ .Header = S("Duration"), .PixelWidth = (u16)UI::Sp(100), .ColumnKey = 4, .SizeKind = UI::Collections::ColumnSizeKind::Pixels, .Alignment = Renderer::TextAlign::MiddleRight, .Sortable = true },
+                    UI::TableView::Column{ .Header = S("Target"),   .PixelWidth = UI::SizePixels(UI::Sp(130)), .ColumnKey = 2, .SizeKind = UI::Collections::ColumnSizeKind::Pixels, .Sortable = true },
+                    UI::TableView::Column{ .Header = S("Status"),   .PixelWidth = UI::SizePixels(UI::Sp(110)), .ColumnKey = 3, .SizeKind = UI::Collections::ColumnSizeKind::Pixels, .Sortable = true },
+                    UI::TableView::Column{ .Header = S("Duration"), .PixelWidth = UI::SizePixels(UI::Sp(100)), .ColumnKey = 4, .SizeKind = UI::Collections::ColumnSizeKind::Pixels, .Alignment = Renderer::TextAlign::MiddleRight, .Sortable = true },
                 };
                 UI::TableView::Params p = {};
                 p.ItemCount = 6;

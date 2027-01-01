@@ -1247,9 +1247,9 @@ namespace UI::Tabs
                 const DesignMetrics& design = c_sizeMetrics[(u32)size];
                 m.ActionSize = Sp((u16)(Theme::Spacing::L + design.V));
                 m.BorderRadius = metrics.CornerRadius;
-                m.MinTabWidth = ToPhysical(options.Tab.HorizontalMinWidth.Or(Sp(c_minTabWidthDesign)));
-                m.ShrinkTabWidth = min(m.MinTabWidth, ToPhysical(options.Tab.HorizontalShrinkWidth.Or(Sp(c_shrinkTabWidthDesign))));
-                m.MaxLabelWidth = ToPhysical(options.Tab.MaxLabelWidth.Or(Sp(c_maxLabelWidthDesign)));
+                m.MinTabWidth = (u16)PhysicalPixels(options.Tab.HorizontalMinWidth.Or(SizePixels(Sp(c_minTabWidthDesign))));
+                m.ShrinkTabWidth = min(m.MinTabWidth, (u16)PhysicalPixels(options.Tab.HorizontalShrinkWidth.Or(SizePixels(Sp(c_shrinkTabWidthDesign)))));
+                m.MaxLabelWidth = (u16)PhysicalPixels(options.Tab.MaxLabelWidth.Or(SizePixels(Sp(c_maxLabelWidthDesign))));
                 m.TabIconSize = options.Tab.IconSize.Or((u16)Theme::FontSize());
 
                 const u16 contentHeight = (u16)(metrics.Height.Value - ToPhysical(insets.Top) - ToPhysical(insets.Bottom));

@@ -835,7 +835,7 @@ namespace UI::TextEditor
             placedCols = SArena_PushArray<PlacedGutterColumn>(GetArena(), colCount);
             for (u32 i = 0; i < colCount; i++)
             {
-                placedCols[i] = { options._GutterColumns[i], 0, ToPhysical(options._GutterColumns[i].Width) };
+                placedCols[i] = { options._GutterColumns[i], 0, (u16)PhysicalPixels(options._GutterColumns[i].Width) };
                 if (options._GutterColumns[i].Side != GutterSide::LeftEdge) hasDedicatedCol = true;
             }
         }

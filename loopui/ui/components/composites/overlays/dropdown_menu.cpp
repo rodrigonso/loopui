@@ -406,15 +406,15 @@ namespace UI::DropdownMenu
             Overlay::FlyoutOptions flyoutOptions = options.WithDefaults(Overlay::SurfaceDefaults(size).Column().Gap(0).ClipChildren());
 
             const u32 anchorWidth = beside ? 0u : (u32)max(0, anchorRect.Right - anchorRect.Left);
-            const u32 minWidth = ToPhysical((u32)options._PanelMinWidth.Or(Overlay::DefaultMinWidth()));
-            const u32 maxWidth = ToPhysical((u32)options._PanelMaxWidth.Or(Overlay::DefaultMaxWidth()));
+            const u32 minWidth = PhysicalPixels(options._PanelMinWidth.Or(Overlay::DefaultMinWidth()));
+            const u32 maxWidth = PhysicalPixels(options._PanelMaxWidth.Or(Overlay::DefaultMaxWidth()));
 
             Overlay::FlyoutParams coreParams = {};
             coreParams.AnchorRect = anchorRect;
             coreParams.Anchor = anchor;
             coreParams.MinWidth = SizePhysical(options._PanelMinWidth ? minWidth : max(anchorWidth, minWidth));
             coreParams.MaxWidth = SizePhysical(options._PanelMaxWidth ? maxWidth : max((u32)coreParams.MinWidth.Value, maxWidth));
-            if (options._PanelMaxHeight) coreParams.MaxHeight = SizePixels(*options._PanelMaxHeight);
+            coreParams.MaxHeight = options._PanelMaxHeight;
             coreParams.Gap = (menu->IsContextMenu || beside) ? (u16)0 : Sp(Theme::Spacing::XS);
             coreParams.ViewportInset = Sp(Theme::Spacing::S);
             const auto bounds = Overlay::ResolvePlacement(coreParams, {});

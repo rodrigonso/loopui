@@ -134,12 +134,12 @@ namespace UI::GridCore
 
     static f32 DefaultGridWidthDesign(const Column& col)
     {
-        if (col.GridWidth > 0) return LogicalToDesign(col.GridWidth);
-        if (col.PixelWidth > 0) return LogicalToDesign(col.PixelWidth);
+        if (col.GridWidth.Value) return LogicalToDesign(ToLogical(col.GridWidth));
+        if (col.PixelWidth.Value) return LogicalToDesign(ToLogical(col.PixelWidth));
         return max(col.FlexWeight, 0.1f) * c_gridWidthPerFlexWeight;
     }
 
-    static u16 MinColumnWidthPx(const Column& col) { return ToPhysical(col.MinWidth ? col.MinWidth : Sp(c_defaultMinColumnWidthDesign)); }
+    static u16 MinColumnWidthPx(const Column& col) { return (u16)PhysicalPixels(col.MinWidth.Value ? col.MinWidth : SizePixels(Sp(c_defaultMinColumnWidthDesign))); }
 
     static u16 FlexGrowWeight(f32 flexWeight) { return (u16)max(1.0f, flexWeight * 1000.0f); }
 
@@ -496,13 +496,13 @@ namespace UI::GridCore
             }
             else if (col.SizeKind == ColumnSizeKind::Pixels)
             {
-                layout.ContentWidth = (f32)ToPhysical(col.PixelWidth);
+                layout.ContentWidth = (f32)PhysicalPixels(col.PixelWidth);
                 layout.MinContentWidth = layout.ContentWidth;
                 fixedTotal += layout.ContentWidth;
             }
             else if (col.SizeKind == ColumnSizeKind::Fit)
             {
-                layout.MinContentWidth = (f32)ToPhysical(col.MinWidth);
+                layout.MinContentWidth = (f32)PhysicalPixels(col.MinWidth);
                 layout.ContentWidth = max(state->_FrameRecords[i]->MaxContentWidth, layout.MinContentWidth);
                 fixedTotal += layout.ContentWidth;
             }
