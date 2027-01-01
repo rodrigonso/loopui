@@ -403,6 +403,33 @@ namespace UiTests
         Close(app);
     }
 
+    void Tabs_CloseButton_FollowsTheTabCorner()
+    {
+        using App = TabsOptionsApp;
+        Session* app = OpenFor<App>();
+        auto* engine = app->Engine;
+        App::Options.Small();
+        for (i32 percent : { 100, 200, 320 })
+        {
+            CHECK(UI::Settings::SetRoundnessPercent(percent));
+            DO(engine, "step 2");
+            const Physical::Rect tab = QueryBorderBox(engine, S("__tabs_item:2"));
+            const Physical::Rect close = QueryBorderBox(engine, S("--in __tabs_item:2 --id __tabs_close"));
+            const auto radius = [&](const SChar* target) {
+                const auto* result = SingleResult(Do(engine, target, __LINE__));
+                return (i32)Json::AsNumber(Json::Get(Json::Get(result, S("style")), S("borderRadius")));
+            };
+            const i32 gap = max(tab.Right - close.Right, close.Top - tab.Top);
+            CHECK(gap > 0);
+            CHECK(radius(S("query --in __tabs_item:2 --id __tabs_close --fields style.borderRadius"))
+                  == min(radius(S("query __tabs_item:2 --fields style.borderRadius")) - gap, (close.Bottom - close.Top + 1) / 2));
+        }
+        App::Options.CloseButton.BorderRadius = UI::BorderRadius(1);
+        DO(engine, "step 2");
+        DO(engine, "assert --in __tabs_item:2 --id __tabs_close style.borderRadius == 1");
+        Close(app);
+    }
+
     void Tabs_PageColors_MatchSelectionUnlessOverridden()
     {
         using App = TabsOptionsApp;
