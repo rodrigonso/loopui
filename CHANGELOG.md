@@ -10,6 +10,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+## [0.9.0] - 2027-01-02
+
 ### Upgrading
 
 Fix the build errors from the breaking changes below first. Some code then compiles but draws at the wrong size on a
