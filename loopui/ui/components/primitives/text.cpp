@@ -14,10 +14,9 @@ namespace UI
 
         void ApplyLineHeightOverride(Renderer::InlineMetrics* metrics, const Renderer::FontSpec& font, UI::LineHeight lineHeight)
         {
-            if (!metrics || !lineHeight.IsSet() || metrics->LineBox.Height == 0) return;
-            const i32 natural = (i32)metrics->LineBox.Height;
-            const i32 target = max(1, (i32)ceilf(lineHeight.Resolve((f32)natural, font.Size)));
-            const i32 delta = target - natural;
+            if (!lineHeight.IsSet() || metrics->LineBox.Height == 0) return;
+            const i32 target = (i32)lineHeight.Resolve(font);
+            const i32 delta = target - (i32)metrics->LineBox.Height;
             metrics->LineBox.Height = (u16)min(target, (i32)UINT16_MAX);
             metrics->Baseline = (u16)max(0, min((i32)metrics->Baseline + delta / 2, (i32)metrics->LineBox.Height));
         }
@@ -48,7 +47,7 @@ namespace UI
                 if (run)
                 {
                     data->Metrics = label.Face;
-                    if (data->LineHeight.IsSet()) ApplyLineHeightOverride(&data->Metrics, data->Font, data->LineHeight);
+                    ApplyLineHeightOverride(&data->Metrics, data->Font, data->LineHeight);
                     data->LabelRun = run;
                     data->LabelEpoch = epoch;
                     data->HasBreakOpportunity = label.HasBreakOpportunity;
@@ -58,7 +57,7 @@ namespace UI
             }
 
             data->Metrics = Renderer::MeasureInlineFaceMetrics(data->Font);
-            if (data->LineHeight.IsSet()) ApplyLineHeightOverride(&data->Metrics, data->Font, data->LineHeight);
+            ApplyLineHeightOverride(&data->Metrics, data->Font, data->LineHeight);
             return data->Metrics;
         }
 
@@ -135,7 +134,7 @@ namespace UI
             slot->String = {};
             ApplyTextProps(slot, props);
             slot->Metrics = label.Face;
-            if (props.LineHeight.IsSet()) ApplyLineHeightOverride(&slot->Metrics, slot->Font, props.LineHeight);
+            ApplyLineHeightOverride(&slot->Metrics, slot->Font, props.LineHeight);
             slot->MetricsResolved = true;
             slot->HasHardBreak = false;
             slot->HasBreakOpportunity = label.HasBreakOpportunity;

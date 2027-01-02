@@ -14,7 +14,7 @@ namespace UI::ListView
     struct RowInfo
     {
         u64 Key = InvalidRowKey;
-        f32 Height = 0.0f;
+        Size Height = {};
         f32 SpacingBefore = 0.0f;
         u8 Selectable : 1 = true;
         u8 DividerBefore : 1 = false;
@@ -26,7 +26,7 @@ namespace UI::ListView
     {
         const RowInfo* Rows = nullptr;
         i64 Count = 0;
-        f32 UniformRowHeight = 0.0f;
+        Size UniformRowHeight = {};
     };
 
     State* MakeState();
@@ -37,7 +37,7 @@ namespace UI::ListView
     void RevealKey(State* state, u64 key);
     bool SelectFirstRow(State* state, const Model& model);
 
-    f32 MeasureContentHeight(const Model& rows, f32 dividerThickness);
+    Size MeasureContentHeight(const Model& rows, f32 dividerThickness);
 
     i64 FirstVisibleRow(const State* state);
     i64 LastVisibleRow(const State* state);

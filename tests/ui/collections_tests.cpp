@@ -23,7 +23,7 @@ namespace UiTests
         static void Initialize(SArena*, SArena*, const SChar*)
         {
             Grid = UI::GridView::MakeState();
-            Model = { .ItemCount = 10001, .Columns = 4, .ItemHeight = 50, .Gap = 6 };
+            Model = { .ItemCount = 10001, .Columns = 4, .ItemHeight = UI::SizePixels(50), .Gap = 6 };
             Width = 420;
             Activated = -1;
             Disabled = false;
@@ -104,7 +104,7 @@ namespace UiTests
         auto* grid = GridViewTilesApp::Grid;
         UI::GridView::ItemInfo items[] = { { 32 }, { 9, false }, { 71 }, { 88 }, { 53 } };
         auto& model = GridViewTilesApp::Model;
-        model = { .Items = items, .ItemCount = 5, .ItemsRevision = 1, .Columns = 3, .ItemHeight = 50, .MultiSelect = true };
+        model = { .Items = items, .ItemCount = 5, .ItemsRevision = 1, .Columns = 3, .ItemHeight = UI::SizePixels(50), .MultiSelect = true };
         UI::GridView::RequestFocus(grid);
         DO(engine, "step 2");
         DO(engine, "key home --wait");
@@ -140,7 +140,7 @@ namespace UiTests
         auto* engine = app->Engine;
         GridViewTilesApp::Width = 320;
         auto& model = GridViewTilesApp::Model;
-        model = { .ItemCount = 7, .MinItemWidth = 100, .ItemHeight = 40, .Gap = 10, .MultiSelect = true };
+        model = { .ItemCount = 7, .MinItemWidth = UI::SizePixels(100), .ItemHeight = UI::SizePixels(40), .Gap = 10, .MultiSelect = true };
         DO(engine, "step 2");
         DO(engine, "assert tiles columns == 3");
         DO(engine, "assert __item:1 geometry.border.width == 100");
@@ -156,8 +156,8 @@ namespace UiTests
         DO(engine, "assert __item:4 current == true");
         DO(engine, "assert tiles selectionCount == 2");
         model.ItemCount = 3;
-        model.MinItemWidth = 0;
-        model.ItemWidth = 100;
+        model.MinItemWidth = {};
+        model.ItemWidth = UI::SizePixels(100);
         DO(engine, "step 2");
         DO(engine, "assert __item:2 geometry.border.width == 100");
         DO(engine, "assert tiles selectionCount == 1");
@@ -251,7 +251,7 @@ namespace UiTests
             UI::Text(S("label"), SString_FromCStr(frame, text));
         }
 
-        static void BuildTree(const SChar* id, UI::TreeView::State* tree, UI::TreeView::Node* nodes, f32 rowHeight)
+        static void BuildTree(const SChar* id, UI::TreeView::State* tree, UI::TreeView::Node* nodes, UI::Size rowHeight)
         {
             SArena* frame = UI::GetArena();
             UI::TreeView::Params params = {};
@@ -279,7 +279,7 @@ namespace UiTests
                 for (i64 i = 0; i < c_listRows; ++i)
                 {
                     const u64 key = g->Order[i];
-                    g->Rows[i] = { .Key = key, .Height = key % 3 == 0 ? 40.0f : 32.0f };
+                    g->Rows[i] = { .Key = key, .Height = UI::SizePixels(key % 3 == 0 ? 40 : 32) };
                 }
                 UI::ListView::Params listParams = {};
                 listParams.Rows = { g->Rows, c_listRows };
@@ -310,14 +310,14 @@ namespace UiTests
                     if (UI::Button::Build(S("bogus_cursor"), SString_Literal(frame, S("Bogus"))).Activated()) UI::TableView::SetCursorRowID(g->Table, 999);
                     UI::EndContainer();
 
-                    BuildTree(S("tree"), g->Tree, g->Nodes[0], 0.0f);
-                    BuildTree(S("sized_tree"), g->SizedTree, g->Nodes[1], UI::ToLogical((f32)UI::GetControlMetrics(UI::ComponentSize::Medium).Height.Value));
+                    BuildTree(S("tree"), g->Tree, g->Nodes[0], {});
+                    BuildTree(S("sized_tree"), g->SizedTree, g->Nodes[1], UI::GetControlMetrics(UI::ComponentSize::Medium).Height);
 
                     UI::TableView::Column column = {};
                     UI::TableView::Params tableParams = {};
                     tableParams.ItemCount = g->TableCount;
                     tableParams.RowIDs = g->TableIDs;
-                    tableParams.RowHeight = 24;
+                    tableParams.RowHeight = UI::SizePixels(24);
                     tableParams.Columns = &column;
                     tableParams.ColumnCount = 1;
                     tableParams.ShowHeader = false;
@@ -540,7 +540,7 @@ namespace UiTests
             ActivatedIndex = -1;
             Tree = UI::TreeView::MakeState();
             Palette = UI::CommandPalette::MakeState();
-            for (u64 i = 0; i < 5; i++) Rows[i] = { .Key = i + 1, .Height = 24.0f, .Selectable = i != 1 };
+            for (u64 i = 0; i < 5; i++) Rows[i] = { .Key = i + 1, .Height = UI::SizePixels(24), .Selectable = i != 1 };
             Nodes[0] = { 1, 0, true };
             Nodes[1] = { 2, 1, false };
             Nodes[2] = { 3, 1, false };

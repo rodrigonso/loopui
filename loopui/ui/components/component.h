@@ -34,6 +34,7 @@ namespace UI
     u16 ControlCornerRadius(Opt<ComponentSize> size = {});
     u16 PanelCornerRadius(Opt<ComponentSize> size = {});
     u16 CornerRadiusForHeight(f32 height);
+    u16 CornerRadiusForHeight(Size height);
     u16 CapsuleCornerRadius(i32 thickness);
     u16 ClampCornerRadius(u16 radius, f32 width, f32 height);
 
@@ -77,7 +78,7 @@ namespace UI
         Logical::Corners InnerCorners(const ElementOptionsData& surface);
         u16 ContentRadius(const Element& surface);
         Padding SafePadding(Logical::Corners corners, Padding base = {});
-        Padding RowPadding(Logical::Corners corners, f32 height, u16 vertical = 0);
+        Padding RowPadding(Logical::Corners corners, Size height, u16 vertical = 0);
 
         struct RowRegion
         {
@@ -86,10 +87,10 @@ namespace UI
             u16 MaxWidth = UINT16_MAX;
             u16 MinInset = 0;
 
-            void FitRows(f32 minHeight);
-            u16 RowRadius(f32 height) const;
+            void FitRows(Size minHeight);
+            u16 RowRadius(Size height) const;
         };
 
-        RowRegion InsetRegion(const ElementOptionsData& surface, u16 maxWidth = UINT16_MAX, u16 maxHeight = UINT16_MAX, Opt<i32> contentHeight = {});
+        RowRegion InsetRegion(const ElementOptionsData& surface, Opt<Size> maxWidth = {}, Opt<Size> maxHeight = {}, Opt<Size> contentHeight = {});
     }
 }

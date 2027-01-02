@@ -33,22 +33,22 @@ namespace UI::DropdownMenu
 
     struct Options : OptionsBase<Options, OptionCap::Box | OptionCap::Surface | OptionCap::Interaction | OptionCap::Size>
     {
-        Opt<u16> _PanelMinWidth = {};
-        Opt<u16> _PanelMaxWidth = {};
-        Opt<u16> _PanelMaxHeight = {};
+        Opt<UI::Size> _PanelMinWidth = {};
+        Opt<UI::Size> _PanelMaxWidth = {};
+        Opt<UI::Size> _PanelMaxHeight = {};
         u8 _FocusContent : 1 = true;
 
-        Options& PanelMinWidth(u16 w)
+        Options& PanelMinWidth(UI::Size w)
         {
             _PanelMinWidth = w;
             return *this;
         }
-        Options& PanelMaxWidth(u16 w)
+        Options& PanelMaxWidth(UI::Size w)
         {
             _PanelMaxWidth = w;
             return *this;
         }
-        Options& PanelMaxHeight(u16 h)
+        Options& PanelMaxHeight(UI::Size h)
         {
             _PanelMaxHeight = h;
             return *this;

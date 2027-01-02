@@ -140,7 +140,7 @@ namespace Controls
             {
                 UI::BeginContainer(S("notes_col"), UI::ElementOptions{}.Width(UI::SizePixels(UI::Sp(230))).Column().Gap(UI::Sp(UI::Theme::Spacing::XS)));
                 UI::Text(S("notes_title"), Label(S("Reorderable list")), UI::TextOptions{}.Bold());
-                const f32 rowH = UI::ToLogical((f32)UI::GetControlMetrics().Height.Value);
+                const UI::Size rowH = UI::GetControlMetrics().Height;
                 UI::ListView::RowInfo noteRows[6] = {};
                 for (u32 i = 0; i < 6; i++) noteRows[i] = { .Key = g->NoteOrder[i] + 1, .Height = rowH };
                 UI::ListView::Params lp = {};
@@ -229,7 +229,7 @@ namespace Controls
                 u32 matched[c_countryCount] = {};
                 UI::ListView::RowInfo matchedRows[c_countryCount] = {};
                 u32 matchCount = 0;
-                const f32 countryRowH = UI::ToLogical((f32)UI::GetControlMetrics().Height.Value);
+                const UI::Size countryRowH = UI::GetControlMetrics().Height;
                 for (u32 i = 0; i < c_countryCount; i++)
                 {
                     if (ContainsCI(c_countries[i], q))
@@ -272,7 +272,7 @@ namespace Controls
             UI::TableView::Column cols[3] = {
                 UI::TableView::Column{ .Header = S("Name"), .FlexWeight = 2.0f, .ColumnKey = 1, .SizeKind = UI::Collections::ColumnSizeKind::Flex, .Sortable = true },
                 UI::TableView::Column{ .Header = S("Kind"), .FlexWeight = 1.0f, .ColumnKey = 2, .SizeKind = UI::Collections::ColumnSizeKind::Flex, .Sortable = true },
-                UI::TableView::Column{ .Header = S("Size"), .PixelWidth = (u16)UI::Sp(90), .ColumnKey = 3, .SizeKind = UI::Collections::ColumnSizeKind::Pixels, .Alignment = Renderer::TextAlign::MiddleRight, .Sortable = true },
+                UI::TableView::Column{ .Header = S("Size"), .PixelWidth = UI::SizePixels(UI::Sp(90)), .ColumnKey = 3, .SizeKind = UI::Collections::ColumnSizeKind::Pixels, .Alignment = Renderer::TextAlign::MiddleRight, .Sortable = true },
             };
             UI::TableView::Params tp = {};
             tp.ItemCount = 120;
@@ -313,7 +313,7 @@ namespace Controls
         {
             BeginSection(S("tile_section"), S("GridView"));
             UI::GridView::Begin(S("tiles"), g->Tiles,
-                { .ItemCount = 1000, .Columns = 4, .MinItemWidth = UI::Sp(100), .ItemHeight = UI::Sp(56), .Gap = UI::Sp(6), .MultiSelect = true },
+                { .ItemCount = 1000, .Columns = 4, .MinItemWidth = UI::SizePixels(UI::Sp(100)), .ItemHeight = UI::SizePixels(UI::Sp(56)), .Gap = UI::Sp(6), .MultiSelect = true },
                 UI::GridView::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(210))));
             for (i64 i = UI::GridView::FirstVisibleItem(g->Tiles); i < UI::GridView::LastVisibleItem(g->Tiles); ++i)
             {
@@ -454,7 +454,7 @@ namespace Controls
             const SChar* const* items = pageId == 0 ? c_paletteRoot : c_paletteThemes;
             const u32 itemCount = pageId == 0 ? 5u : 3u;
             const SString q = UI::CommandPalette::FilterText(g->Palette);
-            const f32 rowH = UI::ToLogical((f32)UI::GetControlMetrics().Height.Value);
+            const UI::Size rowH = UI::GetControlMetrics().Height;
 
             u32 matched[8] = {};
             UI::ListView::RowInfo rows[8] = {};

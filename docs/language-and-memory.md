@@ -74,6 +74,8 @@ Keep app state in the app, keyed by your model's ids, not on UI elements.
 
 - **Convert only with `ToPhysical` and `ToLogical`.** They are the one place a design value is rounded. Mixing
   the two kinds of edges, corners, insets or rectangles doesn't compile.
+- **Take and return widths and heights as a `UI::Size`**, which carries its unit. That covers controls, panels, rows,
+  columns and tabs. Gaps, padding, borders, indents, radii, and font and icon sizes are plain logical numbers.
 - Name a plain number after its unit if the type can't say it and the context doesn't.
 - `RoundToPixel` is for positions computed in physical pixels, such as a slider's thumb.
 

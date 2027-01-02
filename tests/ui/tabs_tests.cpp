@@ -713,8 +713,8 @@ namespace UiTests
         const Color background(0x101010), fill(0xcc6644), edge(0xffdd99);
         App::Options.Bar.BackgroundColor = background;
         if (!fade) App::Options.Bar.OverflowFadeWidth = 0;
-        App::Options.Tab.HorizontalMinWidth = 180;
-        App::Options.Tab.HorizontalShrinkWidth = 180;
+        App::Options.Tab.HorizontalMinWidth = UI::SizePixels(180);
+        App::Options.Tab.HorizontalShrinkWidth = UI::SizePixels(180);
         App::Page.BackgroundColor(fill).BorderColor(edge);
         DO(engine, "step 3");
         const Physical::Rect view = QueryBorderBox(engine, S("__tabs_scroll"));
@@ -1138,7 +1138,7 @@ namespace UiTests
                 item.Label = SString_Literal(frame, S("Tab"));
 
                 UI::Tabs::Options attachedOpts = UI::Tabs::Options{}.Small().Width(UI::SizeFill()).Height(UI::SizePixels(90));
-                attachedOpts.Bar.Height = 48;
+                attachedOpts.Bar.Height = UI::SizePixels(48);
                 UI::Tabs::Begin(S("attached"), Attached, attachedOpts);
                 UI::Tabs::BuildBar(Attached, &item, 1, 0);
                 UI::Tabs::BeginContent(Attached, S("attached_content"));
@@ -1146,7 +1146,7 @@ namespace UiTests
                 UI::Tabs::End(Attached);
 
                 UI::Tabs::Options detachedOpts = UI::Tabs::Options{}.Small().ShowCoverStrip(false).Width(UI::SizeFill()).Height(UI::SizePixels(90));
-                detachedOpts.Bar.Height = 48;
+                detachedOpts.Bar.Height = UI::SizePixels(48);
                 UI::Tabs::Begin(S("detached"), Detached, detachedOpts);
                 UI::Tabs::BuildBar(Detached, &item, 1, 0);
                 UI::Tabs::BeginContent(Detached, S("detached_content"));
@@ -1154,7 +1154,7 @@ namespace UiTests
                 UI::Tabs::End(Detached);
 
                 UI::Tabs::Options tightOpts = UI::Tabs::Options{}.Small().ShowCoverStrip(false).Width(UI::SizeFill()).Height(UI::SizePixels(60));
-                tightOpts.Bar.Height = 24;
+                tightOpts.Bar.Height = UI::SizePixels(24);
                 UI::Tabs::Begin(S("tight"), Tight, tightOpts);
                 UI::Tabs::BuildBar(Tight, &item, 1, 0);
                 UI::Tabs::BeginContent(Tight, S("tight_content"));
@@ -1199,6 +1199,10 @@ namespace UiTests
         const Bounds tightTab = bounds(S("--id __tabs_item:1 --in tight"));
         CHECK(tightBar.Height == 24);
         CHECK(tightTab.Height > 0 && tightTab.Top >= tightBar.Top && tightTab.Bottom() <= tightBar.Bottom());
+
+        DO(app->Engine, "prefer scale 1.5");
+        DO(app->Engine, "step 2");
+        CHECK(bounds(S("--id __tabs_bar --in attached")).Height == 48);
 
         Close(app);
     }

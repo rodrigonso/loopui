@@ -291,7 +291,7 @@ namespace Harness::Cli::GalleryApp
                     UI::TextInput::Options{}.Width(UI::SizeFill()).LeadingIcon(UI::IconId::Search).Placeholder(S("Filter components...")).Clearable());
 
                 const SString q = UI::TextInput::Text(g->ListFilter);
-                const f32 rowH = UI::ToLogical((f32)UI::GetControlMetrics().Height.Value) + UI::Sp(12);
+                const UI::Size rowH = UI::SizePhysical(UI::GetControlMetrics().Height.Value + UI::ToPhysical((u32)UI::Sp(12)));
                 u32 matched[8] = {};
                 UI::ListView::RowInfo rows[8] = {};
                 u32 mCount = 0;
@@ -376,9 +376,9 @@ namespace Harness::Cli::GalleryApp
             {
                 UI::TableView::Column cols[4] = {
                     UI::TableView::Column{ .Header = S("Suite"),    .FlexWeight = 2.0f, .ColumnKey = 1, .SizeKind = UI::Collections::ColumnSizeKind::Flex, .Sortable = true },
-                    UI::TableView::Column{ .Header = S("Target"),   .PixelWidth = (u16)UI::Sp(130), .ColumnKey = 2, .SizeKind = UI::Collections::ColumnSizeKind::Pixels, .Sortable = true },
-                    UI::TableView::Column{ .Header = S("Status"),   .PixelWidth = (u16)UI::Sp(110), .ColumnKey = 3, .SizeKind = UI::Collections::ColumnSizeKind::Pixels, .Sortable = true },
-                    UI::TableView::Column{ .Header = S("Duration"), .PixelWidth = (u16)UI::Sp(100), .ColumnKey = 4, .SizeKind = UI::Collections::ColumnSizeKind::Pixels, .Alignment = Renderer::TextAlign::MiddleRight, .Sortable = true },
+                    UI::TableView::Column{ .Header = S("Target"),   .PixelWidth = UI::SizePixels(UI::Sp(130)), .ColumnKey = 2, .SizeKind = UI::Collections::ColumnSizeKind::Pixels, .Sortable = true },
+                    UI::TableView::Column{ .Header = S("Status"),   .PixelWidth = UI::SizePixels(UI::Sp(110)), .ColumnKey = 3, .SizeKind = UI::Collections::ColumnSizeKind::Pixels, .Sortable = true },
+                    UI::TableView::Column{ .Header = S("Duration"), .PixelWidth = UI::SizePixels(UI::Sp(100)), .ColumnKey = 4, .SizeKind = UI::Collections::ColumnSizeKind::Pixels, .Alignment = Renderer::TextAlign::MiddleRight, .Sortable = true },
                 };
                 UI::TableView::Params p = {};
                 p.ItemCount = 6;

@@ -43,7 +43,7 @@ namespace App
                                           .JustifyContent(UI::JustifyContent::Center)
                                           .AlignItems(UI::AlignItems::Center)
                                           .Gap(UI::Sp(UI::Theme::Spacing::XL))
-                                          .Padding(UI::Padding(UI::AppBar::Height(), 0, 0, 0)));
+                                          .Padding(UI::Padding((u16)UI::ToLogical(UI::AppBar::Height()), 0, 0, 0)));
         {
             SChar count[24];
             SStr_Format(count, S("%lld"), (long long)g->Count);

@@ -33,7 +33,7 @@ namespace UiTests
                 while (k < flen && c_items[i][k] && SChar_ToLowerAscii(c_items[i][k]) == SChar_ToLowerAscii(needle[k])) ++k;
                 if (k != flen) continue;
                 shown[count] = i;
-                rows[count++] = { .Key = i + 1, .Height = 28.0f };
+                rows[count++] = { .Key = i + 1, .Height = UI::SizePixels(28) };
             }
             return count;
         }
@@ -165,7 +165,7 @@ namespace UiTests
     struct FilterableListViewGeometryApp
     {
         static inline UI::FilterableListView::State* List = nullptr;
-        static inline f32 Measured = 0;
+        static inline UI::Size Measured = {};
         static inline bool Custom = false;
 
         static void Initialize(SArena*, SArena*, const SChar*) { List = UI::FilterableListView::MakeState(); }
@@ -174,7 +174,7 @@ namespace UiTests
         static void Build()
         {
             using namespace UI;
-            ListView::RowInfo rows[] = { { .Key = 1, .Height = 16 }, { .Key = 2, .Height = 32, .DividerBefore = true } };
+            ListView::RowInfo rows[] = { { .Key = 1, .Height = UI::SizePixels(16) }, { .Key = 2, .Height = UI::SizePixels(32), .DividerBefore = true } };
             const ListView::Model model = { rows, 2 };
             auto options = FilterableListView::Options{}.Large().Width(SizePixels(200)).Height(SizeFit())
                 .Border(Border(2, 4, 3, 1)).BorderRadius(BorderRadius(32, 0, 32, 0)).ShowCloseButton().Divider(2);
@@ -203,7 +203,7 @@ namespace UiTests
             DO(engine, "step 3");
             const auto panel = QueryBox(engine, S("filter"));
             const auto first = QueryBox(engine, S("__row:1"));
-            CHECK(panel.Height == (i32)App::Measured);
+            CHECK(panel.Height == (i32)App::Measured.Value);
             CHECK(custom ? first.X == panel.X + 8 : first.X > panel.X + 5);
             CHECK(first.Radius == (custom ? 5 : 8));
             CHECK(QueryBox(engine, S("__row:2")).Radius == (custom ? 1 : 16));
@@ -243,7 +243,7 @@ namespace UiTests
             const bool tall = CommandPalette::CurrentPage(Palette) == 1;
             const u32 count = tall ? 20 : 2;
             ListView::RowInfo* rows = SArena_PushArray<ListView::RowInfo>(arena, count);
-            const f32 rowHeight = (f32)GetControlMetrics(ComponentSize::Medium).Height.Value;
+            const Size rowHeight = GetControlMetrics(ComponentSize::Medium).Height;
             for (u32 i = 0; i < count; ++i) rows[i] = { .Key = i + 1, .Height = rowHeight };
 
             CommandPalette::Params params = {};

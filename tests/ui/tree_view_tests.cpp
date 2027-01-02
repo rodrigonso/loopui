@@ -148,7 +148,7 @@ namespace UiTests
             params.Columns = Columns ? columns : nullptr;
             params.ColumnCount = Columns ? 2 : 0;
             auto options = UI::TreeView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200));
-            if (Compact) params.RowHeight = 12;
+            if (Compact) params.RowHeight = UI::SizePixels(12);
             else options.BorderRadius(UI::BorderRadius(32));
             UI::TreeView::Begin(S("tree"), Tree, params, options);
             for (i64 row = UI::TreeView::FirstVisibleRow(Tree); row < UI::TreeView::LastVisibleRow(Tree); ++row)

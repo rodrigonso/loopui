@@ -348,18 +348,25 @@ namespace UI::ListCore
 
     namespace
     {
-        RowMetrics NormalizeRowMetrics(RowMetrics metrics, f32 dividerThickness)
+        struct RowLayout
         {
-            metrics.Height = PixelExtent(metrics.Height);
-            metrics.SpacingBefore = PixelExtent(metrics.SpacingBefore);
-            if (metrics.DividerBefore) metrics.SpacingBefore = max(metrics.SpacingBefore, PixelExtent(dividerThickness));
-            return metrics;
+            f32 BodyOffset = 0.0f;
+            f32 Height = 0.0f;
+            f32 SpacingBefore = 0.0f;
+            u8 DividerBefore : 1 = false;
+        };
+
+        RowLayout LayoutRow(const RowMetrics& metrics, f32 dividerThickness)
+        {
+            f32 spacing = PixelExtent(metrics.SpacingBefore);
+            if (metrics.DividerBefore) spacing = max(spacing, PixelExtent(dividerThickness));
+            return { spacing, (f32)PhysicalPixels(metrics.Height), spacing, metrics.DividerBefore };
         }
 
-        RowMetrics ResolveIndexedMetrics(const State* state, i64 rowIndex)
+        RowLayout LayoutIndexedRow(const State* state, i64 rowIndex)
         {
-            if (!state->ResolveRowMetricsFn || rowIndex < 0 || rowIndex >= state->ItemCount) return {};
-            return NormalizeRowMetrics(state->ResolveRowMetricsFn(rowIndex, state->RowMetricsContext), state->RowDividerThickness);
+            if (!state->ResolveRowMetricsFn) return {};
+            return LayoutRow(state->ResolveRowMetricsFn(rowIndex, state->RowMetricsContext), state->RowDividerThickness);
         }
 
         void RefreshIndexedExtents(State* state)
@@ -368,9 +375,9 @@ namespace UI::ListCore
             state->MinRowHeight = UINT16_MAX;
             for (i64 row = 0; row < state->ItemCount; row++)
             {
-                const RowMetrics metrics = ResolveIndexedMetrics(state, row);
-                state->MinRowHeight = min(state->MinRowHeight, metrics.Height);
-                ExtentSet(&state->Extents, row, metrics.SpacingBefore + metrics.Height);
+                const RowLayout layout = LayoutIndexedRow(state, row);
+                state->MinRowHeight = min(state->MinRowHeight, layout.Height);
+                ExtentSet(&state->Extents, row, layout.BodyOffset + layout.Height);
             }
             ExtentRebuild(&state->Extents);
         }
@@ -381,14 +388,6 @@ namespace UI::ListCore
         {
             return SpaceAbove(state, row) + state->MeasuredRows.Data[row].Height + SpaceBelow(state, row);
         }
-
-        struct RowLayout
-        {
-            f32 BodyOffset = 0.0f;
-            f32 Height = 0.0f;
-            f32 SpacingBefore = 0.0f;
-            u8 DividerBefore : 1 = false;
-        };
 
         RowLayout ResolveRowLayout(const State* state, i64 rowIndex)
         {
@@ -402,15 +401,7 @@ namespace UI::ListCore
                 return row;
             }
 
-            if (state->Indexed)
-            {
-                const RowMetrics metrics = ResolveIndexedMetrics(state, rowIndex);
-                row.BodyOffset = metrics.SpacingBefore;
-                row.Height = metrics.Height;
-                row.SpacingBefore = metrics.SpacingBefore;
-                row.DividerBefore = metrics.DividerBefore;
-                return row;
-            }
+            if (state->Indexed) return LayoutIndexedRow(state, rowIndex);
 
             row.BodyOffset = 0.0f;
             row.Height = state->RowHeight;
@@ -530,7 +521,7 @@ namespace UI::ListCore
                 }
                 if (old < 0)
                 {
-                    synced[row].Height = PixelExtent(params.RowHeight);
+                    synced[row].Height = (f32)PhysicalPixels(params.RowHeight);
                     continue;
                 }
                 synced[row] = rows.Data[old];
@@ -810,8 +801,8 @@ namespace UI::ListCore
 
     f32 MeasureRow(const RowMetrics& metrics, f32 dividerThickness)
     {
-        RowMetrics normalized = NormalizeRowMetrics(metrics, dividerThickness);
-        return normalized.SpacingBefore + normalized.Height;
+        const RowLayout layout = LayoutRow(metrics, dividerThickness);
+        return layout.BodyOffset + layout.Height;
     }
 
     f32 SettleHorizontal(State* state, f32 contentWidth)
@@ -1025,7 +1016,7 @@ namespace UI::ListCore
         {
             state->RowMetricsRevision = 0;
             state->ItemCount = max(0LL, params.ItemCount);
-            state->RowHeight = PixelExtent(params.RowHeight);
+            state->RowHeight = (f32)PhysicalPixels(params.RowHeight);
             const f32 dividerHeight = 2.0f * PixelExtent(style.DividerSpacing) + PixelExtent(style.DividerThickness);
             needsDividers = dividerHeight > 0.0f;
             state->RowGap = (f32)ToPhysical(params.RowGap) + dividerHeight;
@@ -1037,7 +1028,7 @@ namespace UI::ListCore
         if (options.Region)
         {
             auto& layout = GetCurrentParent()->Layout;
-            options.Region->FitRows(ToLogical(state->Indexed ? state->MinRowHeight : state->RowHeight));
+            options.Region->FitRows(SizePhysical((u32)(state->Indexed ? state->MinRowHeight : state->RowHeight)));
             layout.Padding = ToPhysical(options.Region->Insets);
             if (params.FitHeight)
             {
@@ -1419,7 +1410,7 @@ namespace UI::ListCore
         return body;
     }
 
-    ElementOptions Body::RowOptions(f32 height, bool selected, const ElementOptions& options) const
+    ElementOptions Body::RowOptions(Size height, bool selected, const ElementOptions& options) const
     {
         ElementOptions row = {};
         if (!Columns) row.Width(SizeFill()).Row().AlignItems(AlignItems::Center);

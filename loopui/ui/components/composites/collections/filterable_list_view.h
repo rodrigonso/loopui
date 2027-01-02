@@ -67,7 +67,7 @@ namespace UI::FilterableListView
         }
     };
 
-    f32 ComputeHeight(const Options& options, const ListView::Model& rows);
+    Size ComputeHeight(const Options& options, const ListView::Model& rows);
 
     ListView::State* List(State* state);
 

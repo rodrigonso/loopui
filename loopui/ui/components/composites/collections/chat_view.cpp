@@ -366,7 +366,7 @@ namespace UI::ChatView
         ListCore::Begin(S("__chat_scroll"), state->Core,
             {
                 .ItemCount = params.Count,
-                .RowHeight = (f32)options._EstimatedRowHeight.Or(Sp(80)),
+                .RowHeight = options._EstimatedRowHeight.Or(SizePixels(Sp(80))),
                 .RowGap = options._RowGap.Or(Sp(Theme::Spacing::L)),
                 .PaddingTop = options._PaddingTop,
                 .PaddingBottom = options._PaddingBottom,

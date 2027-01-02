@@ -11,7 +11,7 @@ so their state persists. For signatures, options and results, run `loopui docs <
 UI::TextInput::Result r = UI::TextInput::Build(S("search"), input);
 
 UI::ListView::RowInfo rows[] = {
-    { .Key = note.Id, .Height = rowHeight },
+    { .Key = note.Id, .Height = UI::ControlMinHeight() },
 };
 UI::ListView::Begin(S("notes"), list, { .Rows = { .Rows = rows, .Count = 1 } });
 {
@@ -65,7 +65,8 @@ Behaviour shared by families:
 ```cpp
 UI::GridView::Begin(S("files"), grid,
     { .Items = fileItems, .ItemCount = count, .ItemsRevision = revision,
-      .Columns = 4, .MinItemWidth = UI::Sp(120), .ItemHeight = UI::Sp(80), .Gap = UI::Sp(6) },
+      .Columns = 4, .MinItemWidth = UI::SizePixels(UI::Sp(120)),
+      .ItemHeight = UI::SizePixels(UI::Sp(80)), .Gap = UI::Sp(6) },
     UI::GridView::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(320))));
 for (i64 i = UI::GridView::FirstVisibleItem(grid); i < UI::GridView::LastVisibleItem(grid); ++i)
     UI::GridView::BuildItem(grid, i, files[i].Name);
@@ -126,7 +127,9 @@ See [styling](styling.md) and the [composition contract](composition.md).
 Style rows with `.Row({ ... })`, `.Divider(thickness, color)` and `.AlternatingRows()`; options on
 `BeginRow` win. Tables and trees also take `.Header(...)`, `.DividerSpacing(...)` and `.ColumnDivider(...)`.
 `.Bare()` removes the surface and inset, and `.Padding(...)` replaces the inset. Pass the same options to
-`FilterableListView::ComputeHeight`, which returns physical pixels, and `Begin`.
+`FilterableListView::ComputeHeight` and `Begin`.
+
+For a column width that follows the font size, use `UI::SizePixels(UI::Sp(130))`.
 
 ### Options do something
 
@@ -301,11 +304,15 @@ neighbours share an edge. Everything it gives back is physical: `element->Geomet
 or render callback receives. `Renderer` draws in physical pixels, except for font sizes, text decoration
 thickness and shadows.
 
+Widths and heights are a `UI::Size`, which carries its unit, so pass one from `UI::ControlMinHeight()` or
+`UI::TableView::RowHeight(table)` straight to an option. Don't read its `Value` to do so.
+
 | To | Use |
 |---|---|
 | Mix a design value with geometry | `UI::ToPhysical(UI::Sp(8))`. Integers round to at least 1; a `float` isn't rounded. |
 | Size an element from geometry | `UI::SizePhysical(rect.Right - rect.Left)` |
-| Turn geometry into an option | `UI::ToLogical(pixels)`, or set it on the element after `BeginContainer` |
+| Turn geometry or a `UI::Size` into a plain number for an option | `UI::ToLogical(value)`, or set it on the element after `BeginContainer` |
+| Get the height of a line of text | `UI::LineHeight::Multiplier(1.3f).Resolve(font)`, or `Auto()` for the font's own |
 | Measure the window | `UI::GetWindowSize()` in logical pixels, `UI::GetWindowPixels()` in physical ones |
 | Round a computed position | `RoundToPixel(x)` |
 

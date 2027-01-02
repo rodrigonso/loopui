@@ -52,7 +52,7 @@ namespace UI::AppBar
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
 
-    u16 Height();
+    Size Height();
 
     Result Build(const SChar* id, SString title = {}, const Options& options = {});
     Element& Begin(const SChar* id, const Options& options = {});

@@ -40,7 +40,7 @@ namespace Controls
             g->Nodes = SArena_PushArray<UI::TreeView::Node>(g->PermanentArena, c_maxRows);
             for (u32 i = 0; i < c_maxRows; i++)
             {
-                g->ListRows[i] = { .Key = (u64)i + 1, .Height = i % 5 == 0 ? 48.0f : 32.0f };
+                g->ListRows[i] = { .Key = (u64)i + 1, .Height = UI::SizePixels(i % 5 == 0 ? 48 : 32) };
                 g->TableIDs[i] = (u64)i + 1;
                 g->Nodes[i] = { (u64)i + 1, i % 10 == 0 ? 0 : (u64)(i / 10 * 10) + 1, i % 10 == 0 };
             }

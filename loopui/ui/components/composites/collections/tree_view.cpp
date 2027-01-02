@@ -430,7 +430,7 @@ namespace UI::TreeView
 
     i64 LastVisibleRow(const State* state) { return state ? ListCore::LastVisibleRow(state->Core) : 0; }
 
-    f32 RowHeight(const State* state) { return state ? ListCore::RowHeight(state->Core) : 0.0f; }
+    Size RowHeight(const State* state) { return state ? SizePhysical((u32)ListCore::RowHeight(state->Core)) : Size{}; }
 
     RowInfo Row(const State* state, i64 visibleRow)
     {
@@ -599,7 +599,7 @@ namespace UI::TreeView
         const bool hasColumns = params.ColumnCount > 0;
         ElementOptions outerOpts = ListCore::Surface(options, options._Bare, hasColumns);
         auto body = ListCore::ResolveBody(outerOpts, options._Body, options._Bare, hasColumns);
-        if (!hasColumns && params.RowHeight > 0) body.Region.FitRows(params.RowHeight);
+        if (!hasColumns && params.RowHeight.Value) body.Region.FitRows(params.RowHeight);
         return BeginBody(id, state, params, outerOpts, body, &options);
     }
 
@@ -623,7 +623,7 @@ namespace UI::TreeView
             .IndentWidth = params.IndentWidth > 0.0f ? params.IndentWidth : (f32)Sp(Theme::Spacing::S),
             .Focus = focus,
         };
-        if (state->Frame.Tree.RowHeight <= 0.0f) state->Frame.Tree.RowHeight = ToLogical(ControlMinHeight(treeSize).Value);
+        if (!state->Frame.Tree.RowHeight.Value) state->Frame.Tree.RowHeight = ControlMinHeight(treeSize);
         if (params.RevealCursor) SelectionCore::RequestReveal(&state->Sel, state->Sel.Cursor);
 
         if (state->PendingRevealNodeID != 0)
@@ -689,7 +689,7 @@ namespace UI::TreeView
         const u16 chevronWidth = state->Frame.ChevronWidth;
         if (vr->HasChildren)
         {
-            const f32 rowHeight = ToLogical(ListCore::RowHeight(state->Core));
+            const Size rowHeight = RowHeight(state);
             const u16 rowCR = CornerRadiusForHeight(rowHeight);
             const ElementResult chevron = Button::BuildIcon(S("__tv_chevron"), vr->IsExpanded ? IconId::ChevronDown : IconId::ChevronRight,
                 Button::Options{}
@@ -700,7 +700,7 @@ namespace UI::TreeView
                     .Height(SizeFill())
                     .Padding(Padding(0))
                     .Border(Border(0))
-                    .BorderRadius(BorderRadius(ClampCornerRadius(rowCR, ToLogical(chevronWidth), rowHeight)))
+                    .BorderRadius(BorderRadius(ClampCornerRadius(rowCR, ToLogical(chevronWidth), ToLogical(rowHeight))))
                     .FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary))
                     .FontSize(fontSize));
 

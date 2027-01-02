@@ -17,7 +17,7 @@ namespace UI::ChatView
     struct Options : OptionsBase<Options, OptionCap::Box | OptionCap::Place | OptionCap::Surface | OptionCap::Interaction>
     {
         Opt<u16> _RowGap = {};
-        Opt<u16> _EstimatedRowHeight = {};
+        Opt<UI::Size> _EstimatedRowHeight = {};
         u16 _PaddingTop = 0;
         u16 _PaddingBottom = 0;
 
@@ -32,7 +32,7 @@ namespace UI::ChatView
             _PaddingBottom = bottom;
             return *this;
         }
-        Options& EstimatedRowHeight(u16 height)
+        Options& EstimatedRowHeight(UI::Size height)
         {
             _EstimatedRowHeight = height;
             return *this;

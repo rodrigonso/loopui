@@ -87,7 +87,7 @@ namespace UI
             if (!style.Shadow) return {};
             if (!style.GlassShadow) return *style.Shadow;
 
-            const f32 thickness = Materials::Internal::GlassThickness(ToLogical((f32)(rect.Right - rect.Left)), ToLogical((f32)(rect.Bottom - rect.Top)));
+            const f32 thickness = Materials::Internal::GlassThickness(ToLogical(rect.Right - rect.Left), ToLogical(rect.Bottom - rect.Top));
             const f32 depth = 0.45f + 0.55f * thickness;
             const bool clear = *style.GlassShadow == GlassOptics::Clear;
             const f32 regularOpacity = Settings::IsEffectiveThemeDark() ? 0.27f : 1.0f;
@@ -1610,11 +1610,12 @@ namespace UI
     }
     f32 GetScale() { return g_Context ? g_Context->FrameContext->Scale : 1.0f; }
 
-    f32 LineHeight::Resolve(f32 naturalHeight, u16 fontSize) const
+    u32 LineHeight::Resolve(const Renderer::FontSpec& font) const
     {
-        if (Encoded > 0.0f) return ToPhysical(Encoded);
-        if (Encoded < 0.0f) return -Encoded * (fontSize > 0 ? ToPhysical((f32)fontSize) : naturalHeight);
-        return naturalHeight;
+        if (!IsSet()) return Renderer::MeasureInlineLineHeight(font);
+        const f32 fontSize = font.Size > 0 ? font.Size : Theme::FontSize();
+        const f32 height = Encoded > 0.0f ? ToPhysical(Encoded) : -Encoded * ToPhysical(fontSize);
+        return (u32)max(1.0f, ceilf(height));
     }
     Layer GetCurrentFloatingLayer() { return g_Context->Floating.CurrentLayer; }
     Cursor Internal::GetFrameCursor() { return g_Context->FrameCursor; }

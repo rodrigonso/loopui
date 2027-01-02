@@ -1035,8 +1035,8 @@ namespace UI::Tabs
                 UpdateRailHover(state, options);
                 if (!m.TabAxis.Vertical) return;
 
-                const u16 expanded = ToPhysical(options.Bar.VerticalWidth.Or(Sp(c_railWidthDesign)));
-                const u16 collapsed = options.Bar.CollapsedWidth ? ToPhysical(*options.Bar.CollapsedWidth)
+                const u16 expanded = (u16)PhysicalPixels(options.Bar.VerticalWidth.Or(SizePixels(Sp(c_railWidthDesign))));
+                const u16 collapsed = options.Bar.CollapsedWidth ? (u16)PhysicalPixels(*options.Bar.CollapsedWidth)
                                                                  : (u16)(m.TabHeight + m.BarPad.Left + m.BarPad.Right);
                 const bool wantCollapsed = options._Collapsed && !state->HoverExpandActive;
                 const f32 width = Animation::To(&state->CollapseAnim, (f32)(wantCollapsed ? collapsed : expanded),
@@ -1247,9 +1247,9 @@ namespace UI::Tabs
                 const DesignMetrics& design = c_sizeMetrics[(u32)size];
                 m.ActionSize = Sp((u16)(Theme::Spacing::L + design.V));
                 m.BorderRadius = metrics.CornerRadius;
-                m.MinTabWidth = ToPhysical(options.Tab.HorizontalMinWidth.Or(Sp(c_minTabWidthDesign)));
-                m.ShrinkTabWidth = min(m.MinTabWidth, ToPhysical(options.Tab.HorizontalShrinkWidth.Or(Sp(c_shrinkTabWidthDesign))));
-                m.MaxLabelWidth = ToPhysical(options.Tab.MaxLabelWidth.Or(Sp(c_maxLabelWidthDesign)));
+                m.MinTabWidth = (u16)PhysicalPixels(options.Tab.HorizontalMinWidth.Or(SizePixels(Sp(c_minTabWidthDesign))));
+                m.ShrinkTabWidth = min(m.MinTabWidth, (u16)PhysicalPixels(options.Tab.HorizontalShrinkWidth.Or(SizePixels(Sp(c_shrinkTabWidthDesign)))));
+                m.MaxLabelWidth = (u16)PhysicalPixels(options.Tab.MaxLabelWidth.Or(SizePixels(Sp(c_maxLabelWidthDesign))));
                 m.TabIconSize = options.Tab.IconSize.Or((u16)Theme::FontSize());
 
                 const u16 contentHeight = (u16)(metrics.Height.Value - ToPhysical(insets.Top) - ToPhysical(insets.Bottom));
@@ -1258,7 +1258,7 @@ namespace UI::Tabs
                 m.TabPad = ToPhysical(options.Tab.Padding.Or(insets));
                 m.TabHeight = (u16)(contentHeight + m.TabPad.Top + m.TabPad.Bottom);
                 if (!isVertical && options.Bar.Height)
-                    FitBarHeight(m, ToPhysical(*options.Bar.Height), contentHeight, (bool)barPadding);
+                    FitBarHeight(m, (u16)PhysicalPixels(*options.Bar.Height), contentHeight, (bool)barPadding);
 
                 if (options._ShowCloseButtons)
                 {
@@ -1309,7 +1309,7 @@ namespace UI::Tabs
                 else
                 {
                     o.Row().Width(SizeFill()).AlignItems(m.ShowCoverStrip ? AlignItems::End : AlignItems::Center).Overflow(Overflow::Hidden)
-                        .Height(options.Bar.Height ? SizePixels(*options.Bar.Height) : SizeFit())
+                        .Height(options.Bar.Height.Or(SizeFit()))
                         .MinHeight(options.Bar.Height ? SizeFit() : SizePhysical((u32)(m.BarPad.Top + m.BarPad.Bottom + m.TabHeight)));
                 }
                 o.Style.BackgroundColor = options.Bar.BackgroundColor;
@@ -1422,7 +1422,7 @@ namespace UI::Tabs
                 state->Window = window;
                 const Axis axis = b.Metrics.TabAxis;
                 const Physical::Rect view = GetElement(state->ListElementID)->Geometry.ContentRect;
-                const f32 extent = ToLogical((f32)(axis.MainEnd(view) - axis.MainStart(view)));
+                const f32 extent = ToLogical(axis.MainEnd(view) - axis.MainStart(view));
                 if (state->Closing.NextKey == b.ActiveKey() && state->Closing.Release.Target == 0.0f)
                 {
                     state->ViewportExtent = -1.0f;

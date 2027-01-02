@@ -2,6 +2,7 @@
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/checkbox.h"
 #include "loopui/ui/components/controls/split_view.h"
+#include "loopui/ui/components/controls/text_editor.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
 
@@ -67,6 +68,51 @@ namespace UiTests
         CHECK(IsText(Json::Get(Automation::Result(DO(engine, "ink --at 22,40")), S("color")), S("#ff0000ff")));
         click({ 22, 40 }, true);
         click({ 73, 40 }, false);
+        Close(app);
+    }
+
+    struct LayoutUnitsApp
+    {
+        static constexpr u16 c_fontSize = 13;
+        static inline UI::TextEditor::State* Editor = nullptr;
+
+        static void Initialize(SArena*, SArena*, const SChar*) { Editor = UI::TextEditor::MakeState(); }
+        static void Shutdown() { UI::TextEditor::ReleaseState(Editor); }
+
+        static void Build()
+        {
+            using namespace UI;
+            BeginContainer(S("root"), ElementOptions{}.Column().AlignItems(AlignItems::Start).FontSize(c_fontSize));
+            const SString text = SString_Literal(GetArena(), S("x"));
+            Text(S("auto"), text);
+            Text(S("multiplier"), text, TextOptions{}.LineHeight(1.3f));
+            Text(S("pixels"), text, TextOptions{}.LineHeightPixels(15));
+            TextEditor::Build(S("editor"), Editor, TextEditor::Options{}.FontSize(c_fontSize).LineHeight(1.3f).Width(SizePixels(200)).Height(SizePixels(80)));
+            EndContainer();
+        }
+    };
+
+    void Layout_FractionalScale_MeasuresLinesAndSizesInTheRightPixels()
+    {
+        using App = LayoutUnitsApp;
+        Session* app = OpenFor<App>({ 400, 300 });
+        auto* engine = app->Engine;
+        DO(engine, "prefer scale 1.5");
+        DO(engine, "step 2");
+
+        const Renderer::FontSpec font = { .Size = App::c_fontSize };
+        const auto height = [&](const SChar* id)
+        {
+            const Physical::Rect box = QueryBorderBox(engine, id);
+            return (u32)(box.Bottom - box.Top);
+        };
+        CHECK(UI::LineHeight::Auto().Resolve(font) == height(S("auto")));
+        CHECK(UI::LineHeight::Multiplier(1.3f).Resolve(font) == 26 && height(S("multiplier")) == 26);
+        CHECK(UI::LineHeight::Pixels(15).Resolve(font) == 23 && height(S("pixels")) == 23);
+        CHECK(UI::TextEditor::Viewport(App::Editor).LineHeight == 26.0f);
+
+        CHECK(UI::ToLogical(UI::SizePhysical(30)) == 20.0f);
+        CHECK(UI::ToLogical(UI::SizePixels(30)) == 30.0f);
         Close(app);
     }
 

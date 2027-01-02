@@ -245,7 +245,7 @@ namespace UiTests
             case OnCalendar: UI::Calendar::Build(S("calendar"), CalendarState, UI::Calendar::Date{ 2026, 5, 10 }); break;
             case OnList:
             {
-                static ListView::RowInfo rows[] = { { .Key = 1, .Height = 24.0f }, { .Key = 2, .Height = 24.0f } };
+                static ListView::RowInfo rows[] = { { .Key = 1, .Height = UI::SizePixels(24) }, { .Key = 2, .Height = UI::SizePixels(24) } };
                 ListView::Begin(S("list"), ListState, { .Rows = { rows, 2 } }, ListView::Options{}.Width(width).Height(height).FlexShrink(0));
                 for (i64 row = 0; row < 2; ++row)
                 {
@@ -271,7 +271,7 @@ namespace UiTests
             {
                 static const u64 ids[] = { 1, 2 };
                 TableView::Column column = { .Header = S("Name") };
-                TableView::Begin(S("table"), TableState, { .ItemCount = 2, .RowIDs = ids, .RowHeight = 24, .Columns = &column, .ColumnCount = 1 }, TableView::Options{}.Width(width).Height(height).FlexShrink(0));
+                TableView::Begin(S("table"), TableState, { .ItemCount = 2, .RowIDs = ids, .RowHeight = UI::SizePixels(24), .Columns = &column, .ColumnCount = 1 }, TableView::Options{}.Width(width).Height(height).FlexShrink(0));
                 for (i64 row = TableView::FirstVisibleRow(TableState); row < TableView::LastVisibleRow(TableState); ++row)
                 {
                     TableView::BeginRow(TableState, row, ids[row]);
@@ -283,7 +283,7 @@ namespace UiTests
             case OnGrid:
             {
                 static const GridView::ItemInfo items[] = { { .Key = 1 }, { .Key = 2 } };
-                GridView::Begin(S("grid"), GridState, { .Items = items, .ItemCount = 2, .Columns = 2, .ItemHeight = 40 }, GridView::Options{}.Width(width).Height(height).FlexShrink(0));
+                GridView::Begin(S("grid"), GridState, { .Items = items, .ItemCount = 2, .Columns = 2, .ItemHeight = UI::SizePixels(40) }, GridView::Options{}.Width(width).Height(height).FlexShrink(0));
                 for (i64 i = GridView::FirstVisibleItem(GridState); i < GridView::LastVisibleItem(GridState); ++i)
                 {
                     GridView::BeginItem(GridState, i);

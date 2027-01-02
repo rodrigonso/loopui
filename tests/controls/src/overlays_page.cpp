@@ -314,7 +314,7 @@ namespace Controls
             UI::DropdownMenu::End(g->DlgMenu);
 
             UI::DropdownMenu::Begin(S("long_menu"), g->LongMenu, { .AnchorRect = g->LongMenuAnchor },
-                UI::DropdownMenu::Options{}.PanelMaxHeight(UI::Sp(240)));
+                UI::DropdownMenu::Options{}.PanelMaxHeight(UI::SizePixels(UI::Sp(240))));
             if (UI::DropdownMenu::AcceptsContent(g->LongMenu))
             {
                 for (u32 i = 0; i < 30; i++)

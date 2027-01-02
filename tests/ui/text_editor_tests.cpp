@@ -1127,16 +1127,16 @@ namespace UiTests
                 { 10, 1, Color(60, 60, 60, 255) },
             };
             const UI::TextEditor::GutterColumn allCols[] = {
-                { UI::TextEditor::GutterSide::BeforeNumbers, 10, 4, DrawBeforeNum, nullptr },
-                { UI::TextEditor::GutterSide::AfterNumbers, 8, 6, DrawAfterNum, nullptr },
-                { UI::TextEditor::GutterSide::LeftEdge, 0, 0, DrawLeftEdge, nullptr },
+                { UI::TextEditor::GutterSide::BeforeNumbers, UI::SizePixels(10), 4, DrawBeforeNum, nullptr },
+                { UI::TextEditor::GutterSide::AfterNumbers, UI::SizePixels(8), 6, DrawAfterNum, nullptr },
+                { UI::TextEditor::GutterSide::LeftEdge, {}, 0, DrawLeftEdge, nullptr },
             };
             const UI::TextEditor::GutterColumn leftOnly[] = {
-                { UI::TextEditor::GutterSide::LeftEdge, 0, 0, DrawLeftEdge, nullptr },
+                { UI::TextEditor::GutterSide::LeftEdge, {}, 0, DrawLeftEdge, nullptr },
             };
             const UI::TextEditor::GutterColumn beforeOnly[] = {
-                { UI::TextEditor::GutterSide::BeforeNumbers, 10, 12, DrawBeforeNum, nullptr },
-                { UI::TextEditor::GutterSide::LeftEdge, 0, 0, DrawLeftEdge, nullptr },
+                { UI::TextEditor::GutterSide::BeforeNumbers, UI::SizePixels(10), 12, DrawBeforeNum, nullptr },
+                { UI::TextEditor::GutterSide::LeftEdge, {}, 0, DrawLeftEdge, nullptr },
             };
             const UI::TextEditor::GutterColumn* cols = OnlyLeftEdge ? leftOnly : (OnlyBeforeNum ? beforeOnly : allCols);
             const u32 colCount = OnlyLeftEdge ? 1u : (OnlyBeforeNum ? 2u : 3u);

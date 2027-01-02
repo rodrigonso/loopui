@@ -24,7 +24,7 @@ namespace UI::TableView
     void SelectAll(State* state);
     void RequestFocus(State* state);
     bool Navigate(State* state, i64 itemCount, const Input::NavigateInfo& nav);
-    f32 RowHeight(const State* state);
+    Size RowHeight(const State* state);
     i64 FirstVisibleRow(const State* state);
     i64 LastVisibleRow(const State* state);
 
@@ -34,12 +34,11 @@ namespace UI::TableView
         const u64* RowIDs = nullptr;
         const u8* RowSelectable = nullptr;
         u64 RowsRevision = 0;
-        f32 RowHeight = 0.0f;
+        Size RowHeight = {};
         Column* Columns = nullptr;
         u32 ColumnCount = 0;
         ColumnLayoutMode ColumnLayout = ColumnLayoutMode::Flex;
-        u32 FrozenColumnCount =
-            0;
+        u32 FrozenColumnCount = 0;
         i32 SortColumnIndex = -1;
         SortDirection SortDirection = SortDirection::None;
         u8 RowSnap : 1 = false;

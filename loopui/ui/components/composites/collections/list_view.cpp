@@ -82,9 +82,9 @@ namespace UI::ListView
             return (f32)pointer.Y - top + ListCore::ScrollPixels(state->Core, FlexDirection::Column);
         }
 
-        bool IsUniform(const Model& model) { return !model.Rows && model.Count > 0 && model.UniformRowHeight > 0.0f; }
+        bool IsUniform(const Model& model) { return !model.Rows && model.Count > 0 && model.UniformRowHeight.Value; }
 
-        bool IsValid(const Model& model) { return model.Count > 0 && (model.Rows != nullptr || model.UniformRowHeight > 0.0f); }
+        bool IsValid(const Model& model) { return model.Count > 0 && (model.Rows || model.UniformRowHeight.Value); }
 
         RowInfo RowAt(const Model& model, i64 rowIndex)
         {
@@ -145,7 +145,7 @@ namespace UI::ListView
         bool IsSelectable(const Model& model, i64 rowIndex)
         {
             if (rowIndex < 0 || rowIndex >= model.Count) return false;
-            return model.Rows ? model.Rows[rowIndex].Selectable != 0 : model.UniformRowHeight > 0.0f;
+            return model.Rows ? model.Rows[rowIndex].Selectable != 0 : model.UniformRowHeight.Value != 0;
         }
 
         i64 FindRow(const Model& model, u64 key)
@@ -399,24 +399,25 @@ namespace UI::ListView
     {
         if (IsUniform(rows))
         {
-            return { (f32)rows.Count * ListCore::PixelExtent(rows.UniformRowHeight), rows.UniformRowHeight };
+            const f32 height = (f32)PhysicalPixels(rows.UniformRowHeight);
+            return { (f32)rows.Count * height, height };
         }
         RowMeasurement result = {};
         for (i64 index = 0; index < rows.Count; index++)
         {
-            result.MinHeight = min(result.MinHeight, rows.Rows[index].Height);
+            result.MinHeight = min(result.MinHeight, (f32)PhysicalPixels(rows.Rows[index].Height));
             result.Height += ListCore::MeasureRow(MetricsOf(rows.Rows[index]), dividerThickness);
         }
         return result;
     }
 
-    f32 MeasureContentHeight(const Model& rows, f32 dividerThickness) { return MeasureRows(rows, dividerThickness).Height; }
+    Size MeasureContentHeight(const Model& rows, f32 dividerThickness) { return SizePhysical((u32)MeasureRows(rows, dividerThickness).Height); }
 
     f32 MeasureBodyHeight(const Model& rows, const ListCore::Body& body)
     {
         const auto measured = MeasureRows(rows, body.Style.DividerThickness);
         auto region = body.Region;
-        region.FitRows(measured.MinHeight);
+        region.FitRows(SizePhysical((u32)measured.MinHeight));
         const Physical::Edges insets = ToPhysical(region.Insets);
         return measured.Height + insets.Top + insets.Bottom;
     }
@@ -441,7 +442,7 @@ namespace UI::ListView
     Element& BeginBody(const SChar* id, State* state, const Params& params, ElementOptions outerOptions, const ListCore::Body& body)
     {
         S_FAIL_IF(params.Rows.Count < 0);
-        S_FAIL_IF(params.Rows.Count > 0 && !params.Rows.Rows && params.Rows.UniformRowHeight <= 0.0f);
+        S_FAIL_IF(params.Rows.Count > 0 && !params.Rows.Rows && !params.Rows.UniformRowHeight.Value);
 
         auto focus = UI::Internal::TakeFocusOptions(outerOptions.Behavior);
         focus.AcceptsText = focus.AcceptsText.Or(params.LabelAt != nullptr);
@@ -483,7 +484,7 @@ namespace UI::ListView
         state->RevisedRows = params.Rows.Rows;
         ListCore::Params coreParams = {
             .ItemCount = params.Rows.Count,
-            .RowHeight = uniform ? params.Rows.UniformRowHeight : 0.0f,
+            .RowHeight = uniform ? params.Rows.UniformRowHeight : Size{},
             .Style = body.Style,
             .ResolveRowMetrics = uniform ? nullptr : ResolveMetrics,
             .RowMetricsContext = uniform ? nullptr : &state->Frame.Rows,
@@ -516,10 +517,10 @@ namespace UI::ListView
         S_FAIL_IF(state->Frame.CurrentRow >= 0, S("ListView: missing EndRow"));
         state->Frame.CurrentRow = rowIndex;
         const RowInfo info = RowAt(state->Frame.Rows, rowIndex);
-        f32 height = ListCore::RowHeightAt(state->Core, rowIndex);
+        const Size height = SizePhysical((u32)ListCore::RowHeightAt(state->Core, rowIndex));
 
-        ElementOptions merged = state->Frame.Body.RowOptions(ToLogical(height), info.Selectable && rowIndex == state->CursorIndex, options);
-        merged.Layout.Height = SizePhysical((u32)height);
+        ElementOptions merged = state->Frame.Body.RowOptions(height, info.Selectable && rowIndex == state->CursorIndex, options);
+        merged.Layout.Height = height;
         merged.Behavior.Hoverable = info.Selectable;
         merged.Behavior.MouseClickable = true;
         if (state->Frame.AllowReorder && info.Reorderable && options.Behavior.Draggable.Or(true)) merged.Draggable(DragMode::Threshold);

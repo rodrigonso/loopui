@@ -38,9 +38,9 @@ namespace UI::GridView
         i64 ItemCount = 0;
         u64 ItemsRevision = 0;
         u16 Columns = 0;
-        u16 MinItemWidth = 0;
-        u16 ItemWidth = 0;
-        u16 ItemHeight = 0;
+        Size MinItemWidth = {};
+        Size ItemWidth = {};
+        Size ItemHeight = {};
         u16 Gap = 0;
         u8 MultiSelect : 1 = false;
         u8 RowSnap : 1 = false;

@@ -127,7 +127,7 @@ namespace App
                                           .Height(UI::SizeFill())
                                           .Column()
                                           .Gap(UI::Sp(UI::Theme::Spacing::L))
-                                          .Padding(UI::Padding((u16)(UI::AppBar::Height() + gutter), gutter, gutter, gutter))
+                                          .Padding(UI::Padding((u16)(UI::ToLogical(UI::AppBar::Height()) + gutter), gutter, gutter, gutter))
                                           .Overflow(UI::Overflow::Auto));
         {
             TopBar();

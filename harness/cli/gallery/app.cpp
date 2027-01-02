@@ -513,8 +513,8 @@ namespace Harness::Cli::GalleryApp
             tabs[i] = { .Label = Label(page.Items[i].Tab), .StableID = (u32)page.Items[i].Id, .Closable = false };
         auto options = UI::Tabs::Options{}.Height(UI::SizeFit()).ShowCoverStrip(false);
         options.Bar.Padding = UI::Padding(0);
-        options.Tab.HorizontalMinWidth = UI::Sp(count == 2 ? 144 : 120);
-        options.Tab.HorizontalShrinkWidth = UI::Sp(104);
+        options.Tab.HorizontalMinWidth = UI::SizePixels(UI::Sp(count == 2 ? 144 : 120));
+        options.Tab.HorizontalShrinkWidth = UI::SizePixels(UI::Sp(104));
         UI::Tabs::Begin(S("example_tabs"), g->Examples, options);
         const auto bar = UI::Tabs::BuildBar(g->Examples, tabs, count, (i32)g->ActiveTab);
         UI::Tabs::End(g->Examples);

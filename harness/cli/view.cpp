@@ -301,7 +301,7 @@ namespace Harness::Cli::ViewApp
         {
             auto* menu = g_view->SessionMenu;
             UI::DropdownMenu::Begin(S("session_menu"), menu, UI::DropdownMenu::Params::FromResult(anchor),
-                UI::DropdownMenu::Options{}.PanelMinWidth(UI::Sp(280)).PanelMaxHeight(UI::Sp(360)));
+                UI::DropdownMenu::Options{}.PanelMinWidth(UI::SizePixels(UI::Sp(280))).PanelMaxHeight(UI::SizePixels(UI::Sp(360))));
             if (UI::DropdownMenu::AcceptsContent(menu))
             {
                 if (!g_view->SessionCount)

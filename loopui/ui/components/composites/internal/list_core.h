@@ -57,7 +57,7 @@ namespace UI::ListCore
 
     struct RowMetrics
     {
-        f32 Height = 0.0f;
+        Size Height = {};
         f32 SpacingBefore = 0.0f;
         u8 DividerBefore : 1 = false;
     };
@@ -70,7 +70,7 @@ namespace UI::ListCore
     struct Params
     {
         i64 ItemCount = 0;
-        f32 RowHeight = 0.0f;
+        Size RowHeight = {};
         u16 RowGap = 0;
         u16 PaddingTop = 0;
         u16 PaddingBottom = 0;
@@ -160,7 +160,7 @@ namespace UI::ListCore
         Collections::BodyStyle Style = {};
         bool Columns = false;
 
-        ElementOptions RowOptions(f32 height, bool selected, const ElementOptions& options) const;
+        ElementOptions RowOptions(Size height, bool selected, const ElementOptions& options) const;
     };
 
     ElementOptions Surface(const ElementOptionsData& options, bool bare, bool columns = false);

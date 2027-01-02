@@ -787,13 +787,8 @@ namespace UI::TextEditor
         const ElementText mergedText = IsComponentPart(id) ? options.Text : options.Text.WithDefaults(GetInheritedStyle().Text);
         const Renderer::FontSpec font = mergedText.ToFontSpec((u16)Theme::FontSize());
         const u8 decorations = options.Text.ResolvedDecorations();
-        f32 lineHeightOverride = 0.0f;
-        const UI::LineHeight resolvedLineHeight = mergedText.ResolvedLineHeight();
-        if (resolvedLineHeight.IsSet())
-        {
-            const f32 naturalLineHeight = Renderer::MeasureFontMetrics(font).LineHeight;
-            lineHeightOverride = max(1.0f, ceilf(resolvedLineHeight.Resolve(naturalLineHeight, font.Size)));
-        }
+        const UI::LineHeight lineHeight = mergedText.ResolvedLineHeight();
+        const f32 lineHeightOverride = lineHeight.IsSet() ? (f32)lineHeight.Resolve(font) : 0.0f;
 
         ElementOptions defaults = Chrome::FieldFrame(options._Size, options._Style, options._Status)
                                       .Width(SizeFill())
@@ -840,7 +835,7 @@ namespace UI::TextEditor
             placedCols = SArena_PushArray<PlacedGutterColumn>(GetArena(), colCount);
             for (u32 i = 0; i < colCount; i++)
             {
-                placedCols[i] = { options._GutterColumns[i], 0, ToPhysical(options._GutterColumns[i].Width) };
+                placedCols[i] = { options._GutterColumns[i], 0, (u16)PhysicalPixels(options._GutterColumns[i].Width) };
                 if (options._GutterColumns[i].Side != GutterSide::LeftEdge) hasDedicatedCol = true;
             }
         }

@@ -91,6 +91,13 @@ namespace UI
         return { (u16)(font * m.Box + 0.5f), (u16)(font * m.Glyph + 0.5f) };
     }
 
+    inline u32 PhysicalPixels(Size size)
+    {
+        const Size physical = ToPhysical(size);
+        S_FAIL_IF(physical.Kind != SizeKind::PhysicalPixels, LOOPUI_S("Expected a size in pixels"));
+        return physical.Value;
+    }
+
     inline Border ControlBorder() { return Border(c_controlBorderWidth); }
 
     inline u16 MeasureControlHeight(Padding padding, Border border)
@@ -262,12 +269,12 @@ namespace UI
 
         ElementOptions CompactControl(ComponentSize size);
 
-        inline Padding ChipFieldPadding(ComponentSize size, u16 contentHeight)
+        inline Physical::Edges ChipFieldPadding(ComponentSize size, u16 contentHeight)
         {
             const Padding padding = ComponentPadding(size);
             const u16 innerHeight = MeasureControlHeight(padding, Border(0));
-            const u16 inset = innerHeight > contentHeight ? (u16)ToLogical((innerHeight - contentHeight) / 2) : 0;
-            return Padding(inset, padding.Right, inset, inset);
+            const u16 inset = innerHeight > contentHeight ? (u16)((innerHeight - contentHeight) / 2) : (u16)0;
+            return { inset, ToPhysical(padding.Right), inset, inset };
         }
 
         template <PixelSpace Space> u16 LargestCorner(CornersIn<Space> c)

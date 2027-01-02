@@ -123,7 +123,7 @@ namespace UI::PickerCore
         ComponentSize Size = ComponentSize::Medium;
         ValidationState Status = ValidationState::None;
         u16 ItemFontSize = 0;
-        i32 RowHeight = 0;
+        UI::Size RowHeight = {};
         i64 FirstVisibleRow = 0;
         i64 LastVisibleRow = 0;
         u8 TriggerOpen : 1 = false;

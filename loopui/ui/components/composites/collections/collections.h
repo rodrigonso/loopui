@@ -88,9 +88,9 @@ namespace UI::Collections
     {
         const SChar* Header = nullptr;
         f32 FlexWeight = 1.0f;
-        u16 PixelWidth = 0;
-        u16 GridWidth = 0;
-        u16 MinWidth = 0;
+        Size PixelWidth = {};
+        Size GridWidth = {};
+        Size MinWidth = {};
         u32 ColumnKey = 0;
         ColumnSizeKind SizeKind = ColumnSizeKind::Flex;
         Renderer::TextAlign Alignment = Renderer::TextAlign::MiddleLeft;

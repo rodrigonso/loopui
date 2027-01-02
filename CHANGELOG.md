@@ -17,7 +17,12 @@ scaled display. In code that draws, measures text or reads `element->Geometry`:
 
 1. Wrap fixed sizes in `UI::ToPhysical(...)`.
 2. Size elements from geometry with `UI::SizePhysical`, and pass other measurements to options through `UI::ToLogical`.
-3. Check each screen with `loopui start --scale 1.5`. These mistakes don't show at 100%.
+3. Give table and tree column widths as `UI::SizePixels(UI::Sp(130))`. They no longer grow with the font size on
+   their own.
+4. Replace `SizeKind::Pixels` with `SizeKind::PhysicalPixels` where you check a size on `element->Layout`.
+5. Replace your own line height maths with `LineHeight::Resolve(font)`. Custom line heights now round up to whole
+   physical pixels, so text on a scaled display can be a pixel taller or shorter.
+6. Check each screen with `loopui start --scale 1.5`. These mistakes don't show at 100%.
 
 ### Added
 
@@ -36,12 +41,11 @@ scaled display. In code that draws, measures text or reads `element->Geometry`:
     pixels.
   - Everything `Renderer` takes and returns, except font sizes, text decoration thickness and shadows.
   - `LayoutMeasureFn` constraints and results, `TextEditor::Viewport`, `SetScroll`, `CaretRect` and
-    `OffsetAtPoint`, `Markdown::OffsetRect`, `ListView::MeasureContentHeight` and
-    `FilterableListView::ComputeHeight`.
+    `OffsetAtPoint`, and `Markdown::OffsetRect`.
   - The anchor rectangles of flyouts, popovers and dropdowns, `Overlay::ScreenRect`, `PanelRect` and
     `Placement::PanelOffset`, `AppBar::AddControlArea` and `AddDragArea`, and the `Tabs` bar's rectangles and
     `HitTestBar`.
-  - The radius and offset `DrawFocusRing` takes, and what `LineHeight::Resolve` returns.
+  - The radius and offset `DrawFocusRing` takes.
 - **Breaking:** geometry types are in the `Logical` and `Physical` namespaces, which say which pixels they count:
 
   | Before | Now |
@@ -58,6 +62,24 @@ scaled display. In code that draws, measures text or reads `element->Geometry`:
 - **Breaking:** `ControlMetrics::Height`, `ControlMinHeight`, `Chip::Height`, `Button::IconExtent` and
   `Tabs::DefaultBarHeight` return a `UI::Size`. Pass it straight to `.Height(...)`.
   `Overlay::FlyoutParams` and `Overlay::Placement` hold their widths and heights as `UI::Size` too.
+- **Breaking:** collections take and return row and item sizes as a `UI::Size`, so a height you read from one can go
+  straight into another:
+  - `ListView::RowInfo::Height` and `UniformRowHeight`, `TableView` and `TreeView` `RowHeight`, `GridView`
+    `ItemHeight`, `ItemWidth` and `MinItemWidth`, and `ChatView` `EstimatedRowHeight`. Wrap a number in
+    `UI::SizePixels`.
+  - `TableView::RowHeight`, `TreeView::RowHeight`, `ListView::MeasureContentHeight` and
+    `FilterableListView::ComputeHeight`.
+  - `Chrome::RowPadding`, `RowRegion::FitRows`, `RowRegion::RowRadius` and the limits `Chrome::InsetRegion` takes.
+- **Breaking:** these widths and heights are a `UI::Size` too:
+  - The `Tabs` bar's `Height`, `VerticalWidth` and `CollapsedWidth`, and a tab's `HorizontalMinWidth`,
+    `HorizontalShrinkWidth` and `MaxLabelWidth`.
+  - `DropdownMenu` `PanelMinWidth`, `PanelMaxWidth` and `PanelMaxHeight`, and what `Overlay::DefaultMinWidth` and
+    `DefaultMaxWidth` return.
+  - What `AppBar::Height` returns. To use it as padding, write `(u16)UI::ToLogical(UI::AppBar::Height())`.
+  - `TextEditor::GutterColumn` `Width`.
+- **Breaking:** table and tree columns take `PixelWidth`, `GridWidth` and `MinWidth` as a `UI::Size`, and no longer
+  scale them with the font size. A width of `UI::Sp(130)` used to scale twice.
+- **Breaking:** `LineHeight::Resolve` takes the font, and returns the height of a line in whole physical pixels.
 - **Breaking:** make a `UI::Size` with `SizePixels`, `SizePhysical` and the like, not `{ value, kind }`.
 - **Breaking:** `Renderer::LogicalRectIntersectsCurrentClip` is now `RectIntersectsCurrentClip`, and
   `LayoutNode::ContentMaxSize` is now `Geometry.MaxContentSize`.
@@ -97,6 +119,7 @@ scaled display. In code that draws, measures text or reads `element->Geometry`:
   reference links and soft line breaks.
 - `Markdown` WYSIWYG mode hides YAML front matter and keeps it in the source, instead of turning it into a heading.
 - Deleting a selection that starts or ends inside a table in `Markdown` WYSIWYG mode keeps the rest of the table.
+- `loopui stop` no longer fails with `not_responding` when Windows takes more than five seconds to end a stuck app.
 - macOS Release builds turn off SLP vectorisation, which could lose zeroed struct fields with AppleClang 17.
 
 ## [0.8.2] - 2026-12-31

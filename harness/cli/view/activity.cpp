@@ -86,14 +86,14 @@ namespace Harness::Cli::ViewApp
 
         i64 ClipRun(UI::ListView::RowInfo* infos, i64 first, i64 end, f32 reveal)
         {
-            f32 height = 0.0f;
-            for (i64 i = first; i < end; ++i) height += infos[i].Height;
-            f32 remaining = roundf(height * reveal);
+            u32 height = 0;
+            for (i64 i = first; i < end; ++i) height += UI::ToPhysical(infos[i].Height).Value;
+            u32 remaining = (u32)roundf((f32)height * reveal);
             i64 i = first;
-            for (; i < end && remaining > 0.0f; ++i)
+            for (; i < end && remaining; ++i)
             {
-                infos[i].Height = min(infos[i].Height, remaining);
-                remaining -= infos[i].Height;
+                infos[i].Height = UI::SizePhysical(min((u32)UI::ToPhysical(infos[i].Height).Value, remaining));
+                remaining -= infos[i].Height.Value;
             }
             return i;
         }
@@ -117,14 +117,14 @@ namespace Harness::Cli::ViewApp
                     {
                         const bool divider = count > 0;
                         rows[count] = { .Run = &run };
-                        infos[count++] = { .Key = (1ULL << 62) | runIndex, .Height = (f32)UI::Sp(30),
+                        infos[count++] = { .Key = (1ULL << 62) | runIndex, .Height = UI::SizePixels(UI::Sp(30)),
                             .SpacingBefore = divider ? (f32)UI::Sp(12) : 0.0f, .DividerBefore = divider };
                     }
                     if (e.Failed) rows[header].HasErrors = true;
                     if (reveal == 0.0f) continue;
                     const f32 detail = AnimateReveal(e.Reveal, e.Expanded) * e.DetailHeight;
                     rows[count] = { .Entry = &e };
-                    infos[count++] = { .Key = e.Id, .Height = rowHeight + UI::ToLogical(roundf(detail)) };
+                    infos[count++] = { .Key = e.Id, .Height = UI::SizePhysical(UI::ToPhysical((u32)rowHeight) + (u32)roundf(detail)) };
                 }
                 if (count > header && reveal > 0.0f && reveal < 1.0f)
                     count = ClipRun(infos, header + 1, count, reveal);
@@ -236,7 +236,7 @@ namespace Harness::Cli::ViewApp
             const UI::ListView::RowInfo* infos, i64 count, u16 rowHeight)
         {
             UI::ListView::Params params = {};
-            params.Rows = { infos, count, 0.0f };
+            params.Rows = { infos, count };
             params.AnchorScroll = true;
             UI::ListView::Begin(S("log_list"), log.List, params, UI::ListView::Options{}.Bare().Divider(1.0f, p.Border)
                 .Width(UI::SizeFill()).Height(UI::SizeFill())
@@ -264,7 +264,7 @@ namespace Harness::Cli::ViewApp
                     if (e.Expanded) options.SuppressHoverOverlay().SuppressPressedOverlay().SetCursor(UI::Cursor::Arrow);
                     UI::ListView::BeginRow(log.List, i, options.Column().Padding(UI::Padding(0))
                         .AlignItems(UI::AlignItems::Stretch).Overflow(UI::Overflow::Hidden));
-                    const i32 height = (i32)RoundToPixel(UI::ToPhysical(infos[i].Height));
+                    const i32 height = (i32)UI::ToPhysical(infos[i].Height).Value;
                     if (i > 0 && rows[i - 1].Entry) UI::MakeElement(S("connector_before"), connector).Layout.Inset =
                         Physical::Inset(0, UI::InsetAuto, max(0, height - nodeTop), centerX);
                     if (i + 1 < count && rows[i + 1].Entry) UI::MakeElement(S("connector_after"), connector).Layout.Inset =

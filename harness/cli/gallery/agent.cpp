@@ -347,7 +347,7 @@ namespace Harness::Cli::GalleryApp
             const bool frozen = !driver.Authorized || live.Style.Frozen;
             const bool showPress = !frozen && (animate || g->Settings.Ripple);
             const Physical::Point target = driver.HasPointer ? driver.PointerPosition
-                : Physical::Point{ (i32)UI::GetWindowPixels().Width - UI::ToPhysical(UI::Sp(40)), UI::ToPhysical((u16)(UI::AppBar::Height() + UI::Sp(16))) };
+                : Physical::Point{ (i32)UI::GetWindowPixels().Width - UI::ToPhysical(UI::Sp(40)), (i32)UI::ToPhysical(UI::AppBar::Height()).Value + UI::ToPhysical(UI::Sp(16)) };
             const f32 toX = (f32)target.X, toY = (f32)target.Y;
             const bool moved = live.X.Target != toX || live.Y.Target != toY;
             if (!showPress || moved)

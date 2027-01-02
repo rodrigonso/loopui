@@ -7,6 +7,7 @@ namespace Harness::Cli
     namespace
     {
         constexpr u32 c_replyTimeoutMs = 30000;
+        constexpr u32 c_terminateTimeoutMs = 30000;
 
         SArena* g_replyArena = nullptr;
         Ipc::Connection g_connection = {};
@@ -632,7 +633,7 @@ namespace Harness::Cli
             if ((connected || identified) && exited == Result::Timeout)
             {
                 Platform::Terminate(process);
-                exited = Platform::WaitForExit(process, 5000, &code);
+                exited = Platform::WaitForExit(process, c_terminateTimeoutMs, &code);
                 Set(&g_result, S("forced"), Json::MakeBool(true));
             }
             Platform::Release(&process);
@@ -738,7 +739,7 @@ namespace Harness::Cli
             Disconnect();
             int code = 0;
             Platform::Terminate(process);
-            if (Platform::WaitForExit(process, 5000, &code) == Result::Success) g_session.Pid = 0;
+            if (Platform::WaitForExit(process, c_terminateTimeoutMs, &code) == Result::Success) g_session.Pid = 0;
             else Detail(S("pid"), Json::MakeNumber((f64)g_session.Pid));
             SaveSession();
         }

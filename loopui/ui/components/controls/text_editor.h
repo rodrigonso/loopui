@@ -38,7 +38,7 @@ namespace UI::TextEditor
     struct GutterColumn
     {
         GutterSide Side = GutterSide::AfterNumbers;
-        u16 Width = 0;
+        Size Width = {};
         u16 Gap = 0;
         GutterDrawCallback Draw = nullptr;
         void* UserData = nullptr;

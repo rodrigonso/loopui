@@ -127,9 +127,9 @@ namespace UI::Tabs
         Opt<Color> BackgroundColor = {};
         Opt<Padding> Padding = {};
         Opt<u16> Gap = {};
-        Opt<u16> Height = {};
-        Opt<u16> VerticalWidth = {};
-        Opt<u16> CollapsedWidth = {};
+        Opt<Size> Height = {};
+        Opt<Size> VerticalWidth = {};
+        Opt<Size> CollapsedWidth = {};
         Opt<u16> OverflowFadeWidth = {};
     };
 
@@ -159,9 +159,9 @@ namespace UI::Tabs
         Opt<Margin> Margin = {};
         Opt<UI::BorderRadius> BorderRadius = {};
         Opt<UI::BorderRadius> ActiveCornerRadius = {};
-        Opt<u16> HorizontalMinWidth = {};
-        Opt<u16> HorizontalShrinkWidth = {};
-        Opt<u16> MaxLabelWidth = {};
+        Opt<Size> HorizontalMinWidth = {};
+        Opt<Size> HorizontalShrinkWidth = {};
+        Opt<Size> MaxLabelWidth = {};
         Opt<Renderer::TextOverflow> TextOverflow = {};
         Opt<u16> IconSize = {};
         Opt<Color> IconColor = {};

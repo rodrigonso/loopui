@@ -597,7 +597,7 @@ namespace UiTests
         static inline UI::TreeSelect::State* Tree = nullptr;
         static inline UI::CommandPalette::State* Palette = nullptr;
         static inline UI::TreeView::Node Nodes[2] = { { 1, 0, true }, { 2, 1, false } };
-        static inline UI::ListView::RowInfo Rows[2] = { { .Key = 1, .Height = 28.0f, .Selectable = true }, { .Key = 2, .Height = 28.0f, .Selectable = true } };
+        static inline UI::ListView::RowInfo Rows[2] = { { .Key = 1, .Height = UI::SizePixels(28), .Selectable = true }, { .Key = 2, .Height = UI::SizePixels(28), .Selectable = true } };
         static inline bool AllowRing = false;
         static inline const SChar* FocusedName = nullptr;
         static inline bool FocusedSuppressed = false;

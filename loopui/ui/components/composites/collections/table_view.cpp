@@ -144,7 +144,7 @@ namespace UI::TableView
         if (state) state->_FocusRequested = true;
     }
 
-    f32 RowHeight(const State* state) { return state ? ListCore::RowHeight(state->Core) : 0.0f; }
+    Size RowHeight(const State* state) { return state ? SizePhysical((u32)ListCore::RowHeight(state->Core)) : Size{}; }
 
     i64 FirstVisibleRow(const State* state) { return state ? ListCore::FirstVisibleRow(state->Core) : 0; }
 
@@ -308,7 +308,7 @@ namespace UI::TableView
         GridCore::BeginFrame(state->GridState, state->Core, GridCore::ParamsOf(params, options, opaqueBase), outer);
 
         state->_FrameParams = params;
-        if (state->_FrameParams.RowHeight <= 0.0f) state->_FrameParams.RowHeight = ToLogical(ControlMinHeight(options._Size).Value);
+        if (!state->_FrameParams.RowHeight.Value) state->_FrameParams.RowHeight = ControlMinHeight(options._Size);
         state->_FrameOuter = &outer;
         state->_FrameBodyStarted = false;
 
