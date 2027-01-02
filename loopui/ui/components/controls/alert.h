@@ -84,7 +84,7 @@ namespace UI::Alert
             bool Banner = false;
             bool Dismissible = false;
             ComponentSize Size = ComponentSize::Medium;
-            u16 LineInset = 0;
+            Physical::Edges BodyPadding = {};
             bool Tall = false;
             SString ActionLabel = {};
         };

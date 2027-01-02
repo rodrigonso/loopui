@@ -119,6 +119,7 @@ scaled display. In code that draws, measures text or reads `element->Geometry`:
   reference links and soft line breaks.
 - `Markdown` WYSIWYG mode hides YAML front matter and keeps it in the source, instead of turning it into a heading.
 - Deleting a selection that starts or ends inside a table in `Markdown` WYSIWYG mode keeps the rest of the table.
+- `loopui stop` no longer fails with `not_responding` when Windows takes more than five seconds to end a stuck app.
 - macOS Release builds turn off SLP vectorisation, which could lose zeroed struct fields with AppleClang 17.
 
 ## [0.8.2] - 2026-12-31

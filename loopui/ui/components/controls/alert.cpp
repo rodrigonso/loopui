@@ -21,9 +21,10 @@ namespace UI::Alert
     Element& BeginBody()
     {
         const auto& data = GetCurrentParent()->DataAs<Result>();
-        return BeginContainer(S("__body"), ElementOptions{}
-            .Width(SizeFill()).Height(data.Tall ? SizeFill() : SizeFit()).Column()
-            .Gap(Sp(Theme::Spacing::XXS)).Padding(Padding(data.LineInset, 0, data.LineInset, 0)));
+        Element& body = BeginContainer(S("__body"), ElementOptions{}
+            .Width(SizeFill()).Height(data.Tall ? SizeFill() : SizeFit()).Column().Gap(Sp(Theme::Spacing::XXS)));
+        body.Layout.Padding = data.BodyPadding;
+        return body;
     }
 
     void EndBody()
@@ -62,8 +63,10 @@ namespace UI::Alert
 
         const u16 textPadV = (u16)(metrics.Padding.Top + metrics.Gap);
         const bool trailing = custom || hasAction || options._Dismissible;
-        const u16 firstRow = trailing ? (u16)metrics.Height.Value : lineHeight;
-        const u16 lineInset = firstRow > lineHeight ? (u16)ToLogical((firstRow - lineHeight) / 2) : (u16)0;
+        const u16 firstRow = trailing ? max((u16)metrics.Height.Value, lineHeight) : lineHeight;
+        const u16 room = (u16)(firstRow - lineHeight);
+        const Physical::Edges bodyPadding = { (u16)(room / 2), 0, (u16)(room - room / 2), 0 };
+        const u16 lineInset = (u16)ToLogical(bodyPadding.Top);
         const u16 padV = textPadV > lineInset + Sp(Theme::Spacing::XS) ? (u16)(textPadV - lineInset) : Sp(Theme::Spacing::XS);
         const u16 padH = (u16)(metrics.Padding.Left + metrics.Gap);
         const u16 radius = banner ? (u16)0 : PanelCornerRadius(size);
@@ -85,15 +88,14 @@ namespace UI::Alert
             co.Layout.Padding = Chrome::SafePadding(Chrome::InnerCorners(co), *co.Layout.Padding);
 
         Element& element = BeginContainer<Result>(id, co);
-        element.DataAs<Result>() = { {}, {}, options._Kind, banner, (bool)options._Dismissible, size, lineInset,
+        element.DataAs<Result>() = { {}, {}, options._Kind, banner, (bool)options._Dismissible, size, bodyPadding,
             options.Layout.Height || options.Layout.MinHeight, CopyFrameString(options._ActionLabel) };
 
         Icon(S("__icon"), Chrome::StatusIcon(StatusOf(options._Kind)),
             IconOptions{}
                 .FontColor(kindColor)
                 .FontSize((u16)Em(Theme::Type::Large))
-                .Height(SizePhysical(lineHeight))
-                .Margin(Margin(lineInset, 0, 0, 0))
+                .Height(SizePhysical(firstRow))
                 .FlexShrink(0));
 
         return element;

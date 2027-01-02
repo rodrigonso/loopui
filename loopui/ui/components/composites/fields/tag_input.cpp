@@ -173,7 +173,7 @@ namespace UI::TagInput
                                            .Width(SizeFill())
                                            .MinWidth(SizePixels(Sp(c_minFieldWidthDesign)))
                                            .Height(SizeFit())
-                                           .Padding(Padding(0, 0, 0, frame.FieldInset))
+                                           .Padding(0)
                                            .Border(Border(0))
                                            .FontSize(frame.FontSize);
             field.Behavior = frame.Focus;
@@ -287,7 +287,7 @@ namespace UI::TagInput
         const u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
 
         const u16 lineHeight = Renderer::MeasureInlineLineHeight(options.Text.ToFontSpec(fontSize));
-        const Padding padding = Chrome::ChipFieldPadding(size, max((u16)Chip::Height(size).Value, lineHeight));
+        const Physical::Edges padding = Chrome::ChipFieldPadding(size, max((u16)Chip::Height(size).Value, lineHeight));
 
         ElementOptions defaults = Chrome::FieldFrame(size, options._Style, options._Status, options.Layout)
                                       .Width(SizeFill())
@@ -298,8 +298,7 @@ namespace UI::TagInput
                                       .Clickable()
                                       .Hoverable()
                                       .SetCursor(disabled ? Cursor::Arrow : Cursor::IBeam)
-                                      .Gap(Sp(Theme::Spacing::XS))
-                                      .Padding(padding);
+                                      .Gap(Sp(Theme::Spacing::XS));
 
         ElementOptions co = options.WithDefaults(defaults);
         co.SuppressHoverOverlay().SuppressPressedOverlay();
@@ -309,6 +308,7 @@ namespace UI::TagInput
         auto& frame = *state->Frame;
         frame.Focus = UI::Internal::TakeFocusOptions(co.Behavior);
         frame.Root = &BeginContainer<Result>(id, co);
+        if (!options.Layout.Padding) frame.Root->Layout.Padding = padding;
         frame.Delimiters = CopyFrameText(options._Delimiters);
         frame.Placeholder = CopyFrameText(options._Placeholder);
         frame.FieldText = options.Text;
@@ -363,6 +363,7 @@ namespace UI::TagInput
         const bool disabled = frame.Root->Behavior.Disabled;
 
         Element& field = TextInput::Begin(S("__tag_input_field"), state->Field, FieldOptions(frame, state->Count > 0));
+        field.Layout.Padding.Left = frame.FieldInset;
         const TextInput::Result fieldResult = TextInput::End(state->Field);
         UI::Internal::ApplyFocusedBorder(*frame.Root, field.State.IsKeyboardActive());
         const f32 fieldFocusT = field.State.SampleFocusT();

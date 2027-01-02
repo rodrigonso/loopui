@@ -388,6 +388,58 @@ namespace UiTests
         Close(app);
     }
 
+    struct InsetApp
+    {
+        static inline UI::TagInput::State* Tags = nullptr;
+        static inline UI::ElementID Chip = {};
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Tags = UI::TagInput::MakeState();
+            UI::TagInput::Add(Tags, S("one"), 3);
+        }
+
+        static void Shutdown() { UI::TagInput::ReleaseState(Tags); }
+
+        static void Build()
+        {
+            using namespace UI;
+            BeginContainer(S("root"), ElementOptions{}.Column().AlignItems(AlignItems::Start).Width(SizeFill()).Height(SizeFill()));
+            Checkbox::Build(S("check"), true, {}, Checkbox::Options{}.Framed());
+            Alert::Build(S("alert"), SString_Literal(GetArena(), S("Saved")), {}, Alert::Options{}.Dismissible());
+            TagInput::Begin(S("tags"), Tags);
+            Chip = TagInput::BeginItem(Tags, 0).ID;
+            TagInput::EndItem(Tags);
+            TagInput::End(Tags);
+            EndContainer();
+        }
+    };
+
+    void Insets_AcrossScales_StayEven()
+    {
+        using namespace UI;
+        Session* app = OpenFor<InsetApp>({ 640, 480 });
+        for (const SChar* scale : { S("prefer scale 1"), S("prefer scale 1.25"), S("prefer scale 1.5"), S("prefer scale 1.75") })
+            for (const ComponentSize size : { ComponentSize::Small, ComponentSize::Medium, ComponentSize::Large })
+            {
+                Do(app->Engine, scale, __LINE__);
+                Settings::SetDefaultComponentSize(size);
+                DO(app->Engine, "step 2");
+
+                const Physical::Rect check = QueryBorderBox(app->Engine, S("check"));
+                CHECK(check.Right - check.Left == check.Bottom - check.Top);
+
+                const Physical::Rect title = QueryBorderBox(app->Engine, S("__title --in alert"));
+                const Physical::Rect dismiss = QueryBorderBox(app->Engine, S("__dismiss --in alert"));
+                CHECK(abs((title.Top + title.Bottom) - (dismiss.Top + dismiss.Bottom)) <= 1);
+
+                const Physical::Rect tags = QueryBorderBox(app->Engine, S("tags"));
+                const Physical::Rect chip = ShownRect(InsetApp::Chip);
+                CHECK(chip.Left - tags.Left == chip.Top - tags.Top);
+            }
+        Close(app);
+    }
+
     struct CustomWidgetOptions : UI::OptionsBase<CustomWidgetOptions, UI::OptionCap::Control> {};
 
     struct ControlGeometryApp

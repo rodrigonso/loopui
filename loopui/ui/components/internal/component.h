@@ -269,12 +269,12 @@ namespace UI
 
         ElementOptions CompactControl(ComponentSize size);
 
-        inline Padding ChipFieldPadding(ComponentSize size, u16 contentHeight)
+        inline Physical::Edges ChipFieldPadding(ComponentSize size, u16 contentHeight)
         {
             const Padding padding = ComponentPadding(size);
             const u16 innerHeight = MeasureControlHeight(padding, Border(0));
-            const u16 inset = innerHeight > contentHeight ? (u16)ToLogical((innerHeight - contentHeight) / 2) : 0;
-            return Padding(inset, padding.Right, inset, inset);
+            const u16 inset = innerHeight > contentHeight ? (u16)((innerHeight - contentHeight) / 2) : (u16)0;
+            return { inset, ToPhysical(padding.Right), inset, inset };
         }
 
         template <PixelSpace Space> u16 LargestCorner(CornersIn<Space> c)

@@ -80,15 +80,6 @@ namespace UI::Checkbox
                 ? Chrome::FieldFrame(size, FieldStyle::Outlined, ValidationState::None, options.Layout)
                 : Chrome::Control(size, options.Layout).Padding(0);
             checkboxDefaults.Width(SizeFit()).Clickable().Hoverable().KeyboardFocusable();
-            if (framed && !options.Layout.Padding)
-            {
-                const i32 room = ControlMinHeight(size, Border(0)).Value - ToPhysical(metrics.Box);
-                const u16 boxInset = room > 0 ? (u16)ToLogical(room / 2) : (u16)0;
-                Padding& padding = *checkboxDefaults.Layout.Padding;
-                padding.Top = padding.Bottom = min(padding.Top, boxInset);
-                if (!labelLeft) padding.Left = boxInset;
-                if (!hasLabel || labelLeft) padding.Right = boxInset;
-            }
             ElementOptions outerOpts = options.WithDefaults(checkboxDefaults);
             outerOpts.Row().AlignItems(AlignItems::Center).SetCursor(Cursor::Hand);
             if (!framed) outerOpts.SuppressHoverOverlay().SuppressPressedOverlay();
@@ -104,9 +95,17 @@ namespace UI::Checkbox
             }
 
             Element& outer = BeginContainer<Result>(id, outerOpts);
+            Physical::Edges& padding = outer.Layout.Padding;
+            if (framed && !options.Layout.Padding)
+            {
+                const u16 room = (u16)max(0, (i32)ControlMinHeight(size, Border(0)).Value - ToPhysical(metrics.Box));
+                const u16 inset = room / 2;
+                padding.Top = padding.Bottom = min(padding.Top, inset);
+                if (!labelLeft) padding.Left = inset;
+                if (!hasLabel || labelLeft) padding.Right = (u16)(room - inset);
+            }
             if (folded)
             {
-                Physical::Edges& padding = outer.Layout.Padding;
                 (labelLeft ? padding.Right : padding.Left) += ToPhysical(metrics.Box) + (hasLabel ? outer.Layout.Gap : 0);
                 outer.ContentMinHeightIsNatural = 1;
             }
